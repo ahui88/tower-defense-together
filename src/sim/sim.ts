@@ -1,0 +1,552 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// SIM: the whole game without a picture.
+//
+// It moves in ticks, 20 per second. Players change it only by sending commands.
+// Same commands on the same ticks = exactly the same match, on every computer.
+// That's what makes online play, replays and scripted test players possible, so:
+// no clock, no randomness, whole numbers only, and nothing from the screen.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import {
+  CELL, ENEMIES, FIELD, RULES, TICKS_PER_SECOND, TOWERS, WAVES,
+  type EnemyKind, type TowerKind,
+} from "../config/gameData";
+import {
+  CELL_COUNT, GATE_CELLS, UNREACHABLE, cellAt, cellX, cellY, isCore, measureDistances, nextCell,
+} from "./paths";
+
+export type Command =
+  | { type: "build"; player: number; kind: TowerKind; x: number; y: number }
+  | { type: "upgrade"; player: number; id: number }
+  | { type: "sell"; player: number; id: number }
+  | { type: "callWave"; player: number };
+
+export interface Tower {
+  id: number;
+  kind: TowerKind;
+  owner: number;
+  /** Top left of its 2 × 2 cells. */
+  x: number;
+  y: number;
+  level: number;
+  /** All the gold in it, for the refund. */
+  spent: number;
+  /** Ticks until it can fire again. */
+  wait: number;
+  /** The last enemy it fired at (0 = none), so the picture can turn the barrel. */
+  aim: number;
+}
+
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  wave: number;
+  health: number;
+  maxHealth: number;
+  /** Walking from the center of one cell to the center of another. */
+  from: number;
+  to: number;
+  walked: number;
+  stepLength: number;
+  /** Where it is now, and where it was a tick ago (for smooth drawing). */
+  x: number;
+  y: number;
+  lastX: number;
+  lastY: number;
+  slow: number;
+  slowTicks: number;
+  /** Damage already flying toward it, so towers don't waste shots. */
+  incoming: number;
+}
+
+export interface Shot {
+  id: number;
+  kind: TowerKind;
+  level: number;
+  target: number;
+  fromX: number;
+  fromY: number;
+  /** Follows the target until it lands. */
+  toX: number;
+  toY: number;
+  ticks: number;
+  ticksLeft: number;
+}
+
+interface ActiveWave {
+  wave: number;
+  /** Still to come through the gate: [group, how many of it have come]. */
+  group: number;
+  sent: number;
+  wait: number;
+  /** Not yet dead or through, including those still to come. */
+  left: number;
+}
+
+export type Phase = "ready" | "break" | "wave" | "won" | "lost";
+
+/** Things worth showing. Never read by the rules. */
+export type SimEvent =
+  | { type: "hit"; kind: TowerKind; x: number; y: number }
+  | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number }
+  | { type: "leak"; lives: number }
+  | { type: "waveStart"; wave: number; bonus: number }
+  | { type: "waveClear"; wave: number; bonus: number };
+
+export type Refusal =
+  | "outside" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
+  | "missing" | "notYours" | "maxLevel" | "spawning" | "lastWave";
+
+export const TOWER_SIZE = 2;
+export const MAX_LEVEL = 3;
+
+const isWhole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
+
+export class Sim {
+  tick = 0;
+  phase: Phase = "ready";
+  lives = RULES.startLives;
+  gold: number[];
+  /** The last wave that started. */
+  wave = 0;
+  breakLeft = 0;
+  kills = 0;
+  towers: Tower[] = [];
+  enemies: Enemy[] = [];
+  shots: Shot[] = [];
+  readonly blocked = new Uint8Array(CELL_COUNT);
+  distance: Int32Array;
+  /** What happened in the latest tick. */
+  events: SimEvent[] = [];
+
+  private active: ActiveWave[] = [];
+  private nextId = 1;
+  private enemyById = new Map<number, Enemy>();
+
+  constructor(players = 1) {
+    this.gold = Array.from({ length: players }, () => RULES.startGold);
+    this.distance = measureDistances(this.blocked);
+  }
+
+  // ── Questions the screen may ask ───────────────────────────────────────────
+
+  get isOver(): boolean {
+    return this.phase === "won" || this.phase === "lost";
+  }
+
+  get isBetweenWaves(): boolean {
+    return this.phase === "ready" || this.phase === "break";
+  }
+
+  /** Steps from the gate to the core, in cells. */
+  get routeLength(): number {
+    return Math.round(this.distance[GATE_CELLS[0]!]! / 10);
+  }
+
+  enemy(id: number): Enemy | undefined {
+    return this.enemyById.get(id);
+  }
+
+  towerAt(x: number, y: number): Tower | undefined {
+    return this.towers.find((t) => x >= t.x && x < t.x + TOWER_SIZE && y >= t.y && y < t.y + TOWER_SIZE);
+  }
+
+  /** Why the ground can't take a tower here, whatever it costs. Null = it can. */
+  whyNotHere(x: number, y: number): Refusal | null {
+    if (!isWhole(x) || !isWhole(y)) return "outside";
+    const { width, length, clearRows } = FIELD;
+    if (x < 0 || y < clearRows || x + TOWER_SIZE > width || y + TOWER_SIZE > length - clearRows) return "outside";
+    const footprint = footprintOf(x, y);
+    if (footprint.some((cell) => this.blocked[cell])) return "occupied";
+    if (this.enemies.some((e) => usesAny(e, footprint))) return "enemy";
+
+    const distance = this.distancesWith(x, y);
+    if (distance[GATE_CELLS[0]!] === UNREACHABLE) return "sealed";
+    if (this.enemies.some((e) => distance[e.to] === UNREACHABLE)) return "trapped";
+    return null;
+  }
+
+  whyNotBuild(player: number, kind: TowerKind, x: number, y: number): Refusal | null {
+    if (this.isOver) return "over";
+    if (!Object.hasOwn(TOWERS, kind) || this.gold[player] === undefined) return "missing";
+    const ground = this.whyNotHere(x, y);
+    if (ground) return ground;
+    return this.gold[player] < TOWERS[kind].cost ? "gold" : null;
+  }
+
+  whyNotUpgrade(player: number, id: number): Refusal | null {
+    if (this.isOver) return "over";
+    const tower = this.towers.find((t) => t.id === id);
+    if (!tower) return "missing";
+    if (tower.owner !== player) return "notYours";
+    if (tower.level >= MAX_LEVEL) return "maxLevel";
+    return this.gold[player]! < upgradeCost(tower) ? "gold" : null;
+  }
+
+  whyNotSell(player: number, id: number): Refusal | null {
+    if (this.isOver) return "over";
+    const tower = this.towers.find((t) => t.id === id);
+    if (!tower) return "missing";
+    return tower.owner === player ? null : "notYours";
+  }
+
+  whyNotCall(): Refusal | null {
+    if (this.isOver) return "over";
+    if (this.wave >= RULES.waves) return "lastWave";
+    return this.active.some((w) => w.group < WAVES[w.wave - 1]!.length) ? "spawning" : null;
+  }
+
+  refundFor(tower: Tower): number {
+    const percent = this.isBetweenWaves ? RULES.refundBetweenWaves : RULES.refundDuringWave;
+    return Math.trunc((tower.spent * percent) / 100);
+  }
+
+  /** The gold for calling the next wave right now. */
+  get earlyBonus(): number {
+    const ticks = this.phase === "wave" ? RULES.breakTicks : this.phase === "break" ? this.breakLeft : 0;
+    return Math.ceil(ticks / TICKS_PER_SECOND) * RULES.earlyGoldPerSecond;
+  }
+
+  /** Distances as they would be with one more tower. */
+  distancesWith(x: number, y: number): Int32Array {
+    return measureDistances(this.blockedWith(x, y));
+  }
+
+  blockedWith(x: number, y: number): Uint8Array {
+    const blocked = this.blocked.slice();
+    for (const cell of footprintOf(x, y)) blocked[cell] = 1;
+    return blocked;
+  }
+
+  // ── One tick ───────────────────────────────────────────────────────────────
+
+  step(commands: readonly Command[] = []): void {
+    this.events = [];
+    if (this.isOver) return;
+    for (const command of commands) this.obey(command);
+    this.sendEnemies();
+    this.moveEnemies();
+    if (this.lives <= 0) {
+      this.lives = 0;
+      this.phase = "lost";
+    } else {
+      this.landShots();
+      this.fireTowers();
+      this.advanceWaves();
+    }
+    this.tick += 1;
+  }
+
+  /** Commands that make no sense are ignored: they may come from someone else's computer. */
+  private obey(command: Command): void {
+    const player = command.player;
+    if (!isWhole(player) || this.gold[player] === undefined) return;
+    switch (command.type) {
+      case "build": {
+        const { kind, x, y } = command;
+        if (this.whyNotBuild(player, kind, x, y)) return;
+        const cost = TOWERS[kind].cost;
+        this.gold[player]! -= cost;
+        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, spent: cost, wait: 0, aim: 0 });
+        this.setGround(x, y, 1);
+        return;
+      }
+      case "upgrade": {
+        if (this.whyNotUpgrade(player, command.id)) return;
+        const tower = this.towers.find((t) => t.id === command.id)!;
+        const cost = upgradeCost(tower);
+        this.gold[player]! -= cost;
+        tower.spent += cost;
+        tower.level += 1;
+        return;
+      }
+      case "sell": {
+        if (this.whyNotSell(player, command.id)) return;
+        const tower = this.towers.find((t) => t.id === command.id)!;
+        this.gold[player]! += this.refundFor(tower);
+        this.towers = this.towers.filter((t) => t !== tower);
+        this.setGround(tower.x, tower.y, 0);
+        return;
+      }
+      case "callWave":
+        if (!this.whyNotCall()) this.startWave(this.earlyBonus);
+    }
+  }
+
+  private setGround(x: number, y: number, value: 0 | 1): void {
+    for (const cell of footprintOf(x, y)) this.blocked[cell] = value;
+    this.distance = measureDistances(this.blocked);
+  }
+
+  private startWave(bonus: number): void {
+    this.wave += 1;
+    this.breakLeft = 0;
+    this.phase = "wave";
+    this.payEveryone(bonus);
+    const left = WAVES[this.wave - 1]!.reduce((sum, g) => sum + g.count, 0);
+    this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, left });
+    this.events.push({ type: "waveStart", wave: this.wave, bonus });
+  }
+
+  private payEveryone(gold: number): void {
+    for (let i = 0; i < this.gold.length; i++) this.gold[i]! += gold;
+  }
+
+  private sendEnemies(): void {
+    for (const active of this.active) {
+      const groups = WAVES[active.wave - 1]!;
+      const group = groups[active.group];
+      if (!group) continue;
+      if (active.wait > 0) {
+        active.wait -= 1;
+        continue;
+      }
+      this.spawn(group.kind, active.wave);
+      active.sent += 1;
+      active.wait = group.gap - 1;
+      if (active.sent >= group.count) {
+        active.group += 1;
+        active.sent = 0;
+      }
+    }
+  }
+
+  private spawn(kind: EnemyKind, wave: number): void {
+    const id = this.nextId++;
+    const cell = GATE_CELLS[id % GATE_CELLS.length]!;
+    const health = healthInWave(kind, wave);
+    const x = centerX(cell);
+    const y = centerY(cell);
+    const enemy: Enemy = {
+      id, kind, wave, health, maxHealth: health,
+      from: cell, to: cell, walked: 0, stepLength: 0,
+      x, y, lastX: x, lastY: y, slow: 0, slowTicks: 0, incoming: 0,
+    };
+    this.enemies.push(enemy);
+    this.enemyById.set(id, enemy);
+  }
+
+  private moveEnemies(): void {
+    const through: Enemy[] = [];
+    for (const enemy of this.enemies) {
+      enemy.lastX = enemy.x;
+      enemy.lastY = enemy.y;
+      let walk = ENEMIES[enemy.kind].speed;
+      if (enemy.slowTicks > 0) {
+        walk = Math.trunc((walk * (100 - enemy.slow)) / 100);
+        enemy.slowTicks -= 1;
+        if (enemy.slowTicks === 0) enemy.slow = 0;
+      }
+      enemy.walked += walk;
+      while (enemy.walked >= enemy.stepLength) {
+        if (isCore(enemy.to)) {
+          through.push(enemy);
+          break;
+        }
+        enemy.walked -= enemy.stepLength;
+        enemy.from = enemy.to;
+        enemy.to = nextCell(this.blocked, this.distance, enemy.from);
+        enemy.stepLength = stepLength(enemy.from, enemy.to);
+      }
+      const part = Math.min(enemy.walked, enemy.stepLength);
+      const span = Math.max(1, enemy.stepLength);
+      enemy.x = centerX(enemy.from) + Math.trunc(((centerX(enemy.to) - centerX(enemy.from)) * part) / span);
+      enemy.y = centerY(enemy.from) + Math.trunc(((centerY(enemy.to) - centerY(enemy.from)) * part) / span);
+    }
+    for (const enemy of through) {
+      const lives = ENEMIES[enemy.kind].lives;
+      this.lives -= lives;
+      this.events.push({ type: "leak", lives });
+      this.remove(enemy);
+    }
+  }
+
+  private remove(enemy: Enemy): void {
+    this.enemies = this.enemies.filter((e) => e !== enemy);
+    this.enemyById.delete(enemy.id);
+    const active = this.active.find((w) => w.wave === enemy.wave);
+    if (active) active.left -= 1;
+  }
+
+  private landShots(): void {
+    const landed: Shot[] = [];
+    for (const shot of this.shots) {
+      const target = this.enemyById.get(shot.target);
+      if (target) {
+        shot.toX = target.x;
+        shot.toY = target.y;
+      }
+      shot.ticksLeft -= 1;
+      if (shot.ticksLeft <= 0) landed.push(shot);
+    }
+    if (landed.length === 0) return;
+    this.shots = this.shots.filter((s) => s.ticksLeft > 0);
+    for (const shot of landed) this.land(shot);
+  }
+
+  private land(shot: Shot): void {
+    const data = TOWERS[shot.kind];
+    const damage = data.damage[shot.level - 1]!;
+    const target = this.enemyById.get(shot.target);
+    if (target) target.incoming -= damage;
+    this.events.push({ type: "hit", kind: shot.kind, x: shot.toX, y: shot.toY });
+
+    const struck = data.splash > 0
+      ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, data.splash))
+      : target ? [target] : [];
+    for (const enemy of struck) {
+      const slow = data.slow[shot.level - 1]!;
+      if (slow > 0 && slow >= enemy.slow) {
+        enemy.slow = slow;
+        enemy.slowTicks = data.slowTicks;
+      }
+      enemy.health -= damage;
+      if (enemy.health <= 0) this.kill(enemy);
+    }
+  }
+
+  private kill(enemy: Enemy): void {
+    const gold = ENEMIES[enemy.kind].gold;
+    this.kills += 1;
+    this.payEveryone(gold);
+    this.events.push({ type: "kill", kind: enemy.kind, x: enemy.x, y: enemy.y, gold });
+    this.remove(enemy);
+  }
+
+  private fireTowers(): void {
+    for (const tower of this.towers) {
+      if (tower.wait > 0) {
+        tower.wait -= 1;
+        continue;
+      }
+      const target = this.chooseTarget(tower);
+      if (!target) continue;
+      const data = TOWERS[tower.kind];
+      const x = towerCenter(tower.x);
+      const y = towerCenter(tower.y);
+      // Square roots are exact enough to be the same everywhere; sines and cosines are not.
+      const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
+      const ticks = Math.max(1, Math.ceil(reach / data.shotSpeed));
+      this.shots.push({
+        id: this.nextId++, kind: tower.kind, level: tower.level, target: target.id,
+        fromX: x, fromY: y, toX: target.x, toY: target.y, ticks, ticksLeft: ticks,
+      });
+      target.incoming += data.damage[tower.level - 1]!;
+      tower.aim = target.id;
+      tower.wait = data.cooldown - 1;
+    }
+  }
+
+  /** The enemy closest to the core. Frost prefers one that isn't slowed yet. */
+  private chooseTarget(tower: Tower): Enemy | undefined {
+    const data = TOWERS[tower.kind];
+    const x = towerCenter(tower.x);
+    const y = towerCenter(tower.y);
+    const slows = data.slowTicks > 0;
+    let best: Enemy | undefined;
+    let bestScore = UNREACHABLE;
+    for (const enemy of this.enemies) {
+      if (enemy.incoming >= enemy.health) continue;
+      if (!isWithin(enemy.x - x, enemy.y - y, data.range)) continue;
+      let score = this.wayLeft(enemy);
+      if (slows && enemy.slowTicks > 0) score += 1_000_000;
+      if (score < bestScore) {
+        bestScore = score;
+        best = enemy;
+      }
+    }
+    return best;
+  }
+
+  private wayLeft(enemy: Enemy): number {
+    return this.distance[enemy.to]! * (CELL / 10) + enemy.stepLength - enemy.walked;
+  }
+
+  private advanceWaves(): void {
+    for (const active of this.active) {
+      if (active.left > 0) continue;
+      const bonus = RULES.clearBonus(active.wave);
+      this.payEveryone(bonus);
+      this.events.push({ type: "waveClear", wave: active.wave, bonus });
+    }
+    this.active = this.active.filter((w) => w.left > 0);
+
+    if (this.phase === "wave" && this.active.length === 0) {
+      if (this.wave >= RULES.waves) {
+        this.phase = "won";
+      } else {
+        this.phase = "break";
+        this.breakLeft = RULES.breakTicks;
+      }
+    } else if (this.phase === "break") {
+      this.breakLeft -= 1;
+      if (this.breakLeft <= 0) this.startWave(0);
+    }
+  }
+
+  // ── The fingerprint ────────────────────────────────────────────────────────
+
+  /** One number that sums up the whole match. Two computers that agree on it agree on everything. */
+  fingerprint(): number {
+    let hash = 0x811c9dc5;
+    const add = (n: number) => {
+      hash = Math.imul(hash ^ (n | 0), 0x01000193);
+      hash ^= hash >>> 15;
+    };
+    const addText = (text: string) => {
+      for (let i = 0; i < text.length; i++) add(text.charCodeAt(i));
+    };
+    add(this.tick);
+    addText(this.phase);
+    [this.lives, this.wave, this.breakLeft, this.kills, this.nextId, ...this.gold].forEach(add);
+    for (const t of this.towers) {
+      addText(t.kind);
+      [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.aim].forEach(add);
+    }
+    for (const e of this.enemies) {
+      addText(e.kind);
+      [e.id, e.wave, e.health, e.from, e.to, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming].forEach(add);
+    }
+    for (const s of this.shots) {
+      addText(s.kind);
+      [s.id, s.level, s.target, s.toX, s.toY, s.ticksLeft].forEach(add);
+    }
+    for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
+    return hash >>> 0;
+  }
+}
+
+// ── Small helpers ────────────────────────────────────────────────────────────
+
+export function footprintOf(x: number, y: number): number[] {
+  return [cellAt(x, y), cellAt(x + 1, y), cellAt(x, y + 1), cellAt(x + 1, y + 1)];
+}
+
+/** The middle of a tower, along one axis. */
+export const towerCenter = (corner: number) => (corner + TOWER_SIZE / 2) * CELL;
+
+export const upgradeCost = (tower: Tower) => TOWERS[tower.kind].upgradeCost[tower.level - 1] ?? 0;
+
+export function healthInWave(kind: EnemyKind, wave: number): number {
+  let health = ENEMIES[kind].health * 100;
+  for (let i = 1; i < wave; i++) health = Math.trunc((health * (100 + RULES.healthGrowth)) / 100);
+  return Math.trunc(health / 100);
+}
+
+const centerX = (cell: number) => cellX(cell) * CELL + CELL / 2;
+const centerY = (cell: number) => cellY(cell) * CELL + CELL / 2;
+
+const isWithin = (dx: number, dy: number, reach: number) => dx * dx + dy * dy <= reach * reach;
+
+function stepLength(from: number, to: number): number {
+  const isDiagonal = cellX(from) !== cellX(to) && cellY(from) !== cellY(to);
+  return isDiagonal ? 1414 : CELL;
+}
+
+/** Is this enemy on, or stepping onto or past, any of these cells? */
+function usesAny(enemy: Enemy, footprint: number[]): boolean {
+  if (footprint.includes(enemy.from) || footprint.includes(enemy.to)) return true;
+  // A diagonal step brushes the two cells beside it.
+  return footprint.includes(cellAt(cellX(enemy.from), cellY(enemy.to)))
+    || footprint.includes(cellAt(cellX(enemy.to), cellY(enemy.from)));
+}

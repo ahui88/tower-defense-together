@@ -1,0 +1,155 @@
+# Game Design Document: Tower Defense (working title)
+
+_Living document. Created 2026-12-25. Owner: Anthony Hui. Lives in the repo at `docs/game-design-document.md`._
+
+**Status:** draft for Anthony's approval. Lines marked **Decided** are approved. Everything else is a proposal.
+
+## 1. Vision
+
+A bright, stylized fantasy tower defense in the spirit of the Warcraft III custom maps. You build on open ground, your towers are the maze, and the waves never end. Play alone, or send friends a link and hold the line together.
+
+**Purpose:** fun to play ourselves, easy to share, and a way to keep learning game development.
+
+## 2. Design pillars (in priority order)
+
+1. **The maze is yours.** The best moment is watching a wave walk the long way round because of where you put one tower.
+2. **Better together.** Friends matter to each other's survival, not just play side by side.
+3. **Every run is different.** Drafted elements push you to a new plan each time.
+4. **A joy to watch.** Readable first, beautiful second, and both by the end.
+
+When scope gets tight, cut from the bottom of this list. Exception: readability is never cut.
+
+## 3. Core decisions
+
+| Area | Decision | Status |
+|---|---|---|
+| Format | Co-op mazing on open ground | **Decided** 2026-12-25 |
+| Look | Bright, stylized, low-poly fantasy | **Decided** 2026-12-25 |
+| Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
+| Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
+| Length | Endless; the score is the best wave reached | **Decided** 2026-12-25 |
+| Originality | Our own names, creatures, art and maps. Nothing copied from Warcraft or its custom maps | **Decided** 2026-12-25 |
+| Platform | Desktop browser first; phones playable with touch | Proposed |
+| Camera | Tilted top-down, with pan and zoom | Proposed |
+| Technology | Babylon.js, TypeScript, Vite, GitHub Pages. No physics engine | Proposed |
+
+## 4. How a match works
+
+1. **Build:** place, upgrade and sell towers on your lane.
+2. **Wave:** enemies walk the shortest open path from the gate to the core. You can keep building.
+3. **Reward:** gold for each kill, plus a bonus for clearing the wave.
+4. **Draft:** every 5 waves, choose an element.
+5. **Boss:** every 10 waves.
+6. The match ends when the shared core runs out of lives.
+
+### 4.1 Mazing rules
+
+- The ground is a grid. A tower covers 2 × 2 cells and can sit on any cell, so half-steps make tight corners possible.
+- **You can never seal the path.** A tower that would close the last route, or trap an enemy already walking, can't be placed. The preview turns red and says why.
+- When a tower changes the route, enemies reroute at once, and the new path is drawn on the ground.
+- Enemies walk diagonally, but never squeeze between two towers that touch at a corner.
+
+### 4.2 Co-op
+
+- One lane per player. All lanes empty into the **Commons**, a shared last stretch before the core.
+- Anyone can build in the Commons, so a strong player can cover a struggling one.
+- Lives are shared. Gold is personal, and can be given to a teammate.
+- If someone drops out, their towers keep fighting and their kill gold is split. They can rejoin by the same link.
+
+### 4.3 Greed
+
+- **Call early:** start the next wave before the timer ends for a gold bonus.
+- **Interest:** unspent gold earns a little after each wave, up to a cap. The cap stops hoarding from being the only smart plan.
+
+### 4.4 Elements and hybrids (Milestone 3)
+
+- Four elements: **Fire** (damage over time), **Frost** (slowing), **Storm** (jumps between enemies), **Grove** (support and gold).
+- Draft the same one again to deepen it, or a second one to unlock their hybrid.
+- Four elements make six pairs, so six hybrids. That's ten special towers, enough variety without becoming impossible to balance.
+
+### 4.5 Enemies
+
+| Type | Question it asks you | Arrives |
+|---|---|---|
+| Walker | Do you have enough damage? | M0 |
+| Runner (fast, weak) | Is your maze long enough? | M0 |
+| Brute (slow, tough) | Can you focus one target? | M0 |
+| Swarm | Do you have splash? | M3 |
+| Flyer (ignores the maze) | Did you rely only on the maze? | M3 |
+| Boss | Is your whole plan sound? | M3 |
+
+Flyers are always announced several waves ahead. A surprise nobody could prepare for isn't difficulty.
+
+### 4.6 Endless mode
+
+After wave 30, enemies keep growing and every fifth wave adds a permanent modifier, such as "enemies regenerate" or "frost lasts half as long". Players choose one of two, so the end of a run is partly their own fault.
+
+## 5. Milestone 0 spec: is mazing fun?
+
+One player, one lane, plain shapes. No story, no elements, no internet.
+
+**All numbers are starting guesses.** Scripted players will test them, then your playtest decides.
+
+**Field:** 20 cells wide, 28 long. 200 starting gold, 20 lives, 10 waves, 20 seconds between waves.
+
+| Tower | Cost | Damage | Shots per second | Range (cells) | Job |
+|---|---|---|---|---|---|
+| Bolt | 20 | 5 | 1.0 | 5 | Cheap damage, and the bricks of your maze |
+| Cannon | 60 | 12, splash 1.5 cells | 0.75 | 5 | Groups |
+| Frost | 50 | 3, slows 35% for 2 s | 1.0 | 4 | Makes every other tower better |
+
+- Two upgrades per tower. Each costs 1.5 × the previous price and doubles the damage.
+- Towers aim at the enemy closest to the core. Other aiming choices come later.
+
+| Enemy | Health in wave 1 terms | Speed (cells per second) | Gold | Lives lost |
+|---|---|---|---|---|
+| Walker | 30 | 1.5 | 4 | 1 |
+| Runner | 18 | 2.6 | 4 | 1 |
+| Brute | 120 | 1.0 | 12 | 3 |
+
+- Health grows 18% per wave.
+- Runners first appear in wave 3, Brutes in wave 5. Wave 10 mixes all three.
+
+**Controls:** 1, 2, 3 pick a tower; left click places it, and Shift keeps placing. Click a tower to upgrade (U) or sell (X). Space calls the next wave. F switches between normal and double speed. WASD or the screen edge pans, and the wheel zooms.
+
+**Done when**
+- You can play all 10 waves, and win or lose, on the live link.
+- No sequence of building and selling can seal the path or trap an enemy.
+- The same match, replayed from its recorded actions, ends in exactly the same state. Multiplayer depends on this.
+- A scripted player with a maze gets clearly further than one with the same gold and no maze.
+- **You want to play it again.** If not, we change the rules before adding anything.
+
+### Open question: rerouting tricks
+
+By selling and rebuilding one tower, a player can make a wave walk back and forth forever. Mazing fans call this juggling.
+
+| Option | Effect |
+|---|---|
+| **A. Soft limit (recommended)** | Sell for 100% between waves, 50% during a wave. Experimenting is free, juggling costs money |
+| B. Allow it freely | Highest skill ceiling, but one trick can beat endless mode |
+| C. No selling during waves | Simple and safe, but mistakes feel harsh |
+
+## 6. Roadmap
+
+| Milestone | You can play | Move on when |
+|---|---|---|
+| **0. The maze** | Gray-box field, 3 towers, 10 waves | Mazing is fun with plain shapes |
+| **1. Together** | Two players online, still gray-box | A full match stays in sync, including a reconnect |
+| **2. The look** | One finished-looking map section | Anthony likes the look |
+| **3. The depth** | Elements, hybrids, bosses, endless mode | Scripted players find no single best strategy |
+| **4. The party** | 4 players, lobby codes, sound, records | Friends want another round |
+
+**The gate:** no milestone starts until Anthony has played the one before it and said go.
+
+## 7. Technical principles
+
+1. **One simulation, no pictures inside it.** The rules run without a screen, so tests and scripted players can play hundreds of matches.
+2. **Same inputs, same result, on every computer.** Whole-number maths, a seeded random generator, and no use of the clock inside the rules.
+3. **Send actions, not enemies.** Online, each computer runs the full match and only "build here" or "sell that" travels, stamped with the moment it happens. The relay server puts them in order.
+4. **Check for drift.** Computers regularly compare a fingerprint of the match. If one differs, it reloads the correct state.
+5. **The rules tick 20 times a second** and the picture is smoothed in between. Tower defense doesn't need Fable in Space's 60, and fewer ticks means lighter work and more slack for slow connections.
+6. **Numbers live in data files.** Changing a price never needs programming.
+
+## 8. Out of scope for now
+
+Competitive modes, accounts, purchases, a map editor, a campaign, and native apps.

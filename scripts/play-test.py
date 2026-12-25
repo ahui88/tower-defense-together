@@ -1,0 +1,109 @@
+# Browser test: plays with a real mouse and keyboard, and takes screenshots.
+# Usage: npm run build && npm run preview, then
+#        python3 scripts/play-test.py http://localhost:4173/ /tmp/shots
+# Needs: pip install playwright, and Chrome at /usr/bin/google-chrome.
+# It checks that things work. How they feel is for a person to judge.
+import asyncio, os, sys
+from playwright.async_api import async_playwright
+
+URL, OUT = sys.argv[1], sys.argv[2]
+os.makedirs(OUT, exist_ok=True)
+FLAGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+failed = []
+
+def check(name, ok, detail=""):
+    print(("ok    " if ok else "FAIL  ") + name, detail)
+    if not ok: failed.append(name)
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=FLAGS)
+        page = await browser.new_page(viewport={"width": 1280, "height": 720})
+        errors = []
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(URL)
+        await page.wait_for_function("window.game")
+        await page.wait_for_timeout(1500)
+        shot = lambda name: page.screenshot(path=f"{OUT}/{name}.png")
+        ev = page.evaluate
+        at = lambda x, y: ev(f"game.screenOf({x + 1}, {y + 1})")  # middle of a tower whose corner is x, y
+        async def click(x, y, **kw):
+            s = await at(x, y); await page.mouse.click(s["x"], s["y"], **kw); await page.wait_for_timeout(400)
+        async def drag(a, b):
+            s, e = await at(*a), await at(*b)
+            await page.mouse.move(s["x"], s["y"]); await page.mouse.down()
+            await page.mouse.move((s["x"] + e["x"]) / 2, (s["y"] + e["y"]) / 2); await page.mouse.move(e["x"], e["y"])
+            await page.mouse.up(); await page.wait_for_timeout(400)
+
+        await shot("1-start")
+        await page.click(".start .play")
+        await page.keyboard.press("1")
+        await click(8, 12)
+        check("1 and a click build a Bolt", await ev("game.sim.towers.length") == 1)
+        await drag((6, 12), (0, 12))
+        check("dragging builds a wall", await ev("game.sim.towers.length") == 5, await ev("game.sim.towers.map(t => [t.x, t.y].join()).join(' ')"))
+        s = await at(10, 12); await page.mouse.move(s["x"], s["y"]); await page.wait_for_timeout(500)
+        await shot("2-ghost")
+        check("the preview tells how much longer the path gets", "Path +" in (await page.text_content(".hint")), await page.text_content(".hint"))
+        await page.keyboard.press("Escape")
+        await click(8, 12)
+        await page.wait_for_selector(".tower:not([hidden])")
+        await shot("3-selected")
+        await page.keyboard.press("u"); await page.wait_for_timeout(400)
+        check("U upgrades", await ev("game.sim.towers.some(t => t.level === 2)"))
+        gold = await ev("game.sim.gold[0]")
+        await page.click('[data-do="sell"]'); await page.wait_for_timeout(400)
+        check("selling between waves returns everything", await ev("game.sim.gold[0]") == gold + 50)
+        await page.keyboard.press("3"); await click(8, 12)
+        await page.keyboard.press("Escape")
+        await page.keyboard.press("Space"); await page.wait_for_timeout(400)
+        check("Space starts the wave", await ev("game.sim.wave") == 1)
+        await page.keyboard.press("p"); t = await ev("game.sim.tick"); await page.wait_for_timeout(500)
+        check("P pauses", await ev("game.sim.tick") == t)
+        await page.keyboard.press("p")
+        await page.mouse.move(640, 300); await page.mouse.wheel(0, -600); await page.wait_for_timeout(300)
+        check("the wheel zooms", await ev("game.zoom") < 0.9)
+        await page.wait_for_function("game.sim.enemies.some(e => e.y > 9000)", timeout=60000)
+        await shot("4-zoomed-fight")
+        await page.mouse.wheel(0, 2000)
+
+        # A big, messy wave: give ourselves gold and build a real maze.
+        await ev("""(() => { const s = game.sim; s.gold[0] = 6000; s.lives = 500;
+          const kinds = ['bolt', 'cannon', 'bolt', 'frost'];
+          [15, 9, 18, 6].forEach((y) => { for (let i = 0; i < 9; i++)
+            game.match.send({ type: 'build', player: 0, kind: kinds[i % 4], x: y % 2 ? 18 - i * 2 : i * 2, y }); }); game.speed = 8; })()""")
+        await page.wait_for_function("game.sim.wave >= 2 && game.sim.towers.length > 20", timeout=120000)
+        await ev("game.sim.towers.forEach((t, i) => { if (i % 3 === 0) t.level = 1 + i % 2 + 1; })")
+        for _ in range(60):
+            if await ev("game.sim.wave >= 9 || game.sim.isOver"): break
+            await page.keyboard.press("Space"); await page.wait_for_timeout(700)
+        await ev("game.speed = 1")
+        try: await page.wait_for_function("game.sim.enemies.length > 14", timeout=60000)
+        except Exception: pass
+        await shot("5-big-wave")
+        await ev("game.sim.lives = 1; game.sim.towers = []; game.sim.blocked.fill(0); game.speed = 8")
+        for _ in range(80):
+            if await ev("game.sim.isOver"): break
+            await page.keyboard.press("Space"); await page.wait_for_timeout(500)
+        await page.wait_for_selector(".end:not([hidden])")
+        await shot("6-end")
+        await page.click(".end .play"); await page.wait_for_timeout(400)
+        check("Play again starts fresh", await ev("game.sim.wave === 0 && game.sim.gold[0] === 200"))
+
+        phone = await (await browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)).new_page()
+        phone.on("pageerror", lambda e: errors.append("phone: " + str(e)))
+        await phone.goto(URL); await phone.wait_for_function("window.game"); await phone.wait_for_timeout(1000)
+        await phone.screenshot(path=f"{OUT}/7-phone-start.png")
+        await phone.tap(".start .play"); await phone.tap('[data-kind="bolt"]')
+        s = await phone.evaluate("game.screenOf(9, 13)")
+        await phone.touchscreen.tap(s["x"], s["y"]); await phone.wait_for_timeout(400)
+        await phone.screenshot(path=f"{OUT}/8-phone-ghost.png")
+        check("one tap only shows the tower", await phone.evaluate("game.sim.towers.length") == 0)
+        await phone.touchscreen.tap(s["x"], s["y"]); await phone.wait_for_timeout(500)
+        check("a second tap builds it", await phone.evaluate("game.sim.towers.length") == 1)
+        check("no errors", not errors, "; ".join(errors)[:600])
+        await browser.close()
+    sys.exit(1 if failed else 0)
+
+asyncio.run(main())
