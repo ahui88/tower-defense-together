@@ -121,7 +121,7 @@ export class Hud {
     const call = this.find(".call") as HTMLButtonElement;
     const refusal = sim.whyNotCall();
     call.disabled = refusal !== null;
-    const label = sim.phase === "ready" ? "Start wave 1" : refusal === "lastWave" ? "Last wave" : `Call wave ${sim.wave + 1}`;
+    const label = sim.phase === "ready" ? "Start wave 1" : sim.wave >= RULES.waves ? "Last wave" : `Call wave ${sim.wave + 1}`;
     this.set(".call span", label);
     const wait = Math.ceil(sim.breakLeft / TICKS_PER_SECOND);
     this.set(".call small",
@@ -170,7 +170,7 @@ export class Hud {
     const step = (values: number[], unit = "") =>
       `${values[now]}${unit}${isMax ? "" : ` <span class="up">→ ${values[now + 1]}${unit}</span>`}`;
     box.innerHTML = `
-      <h2>${data.name} · level ${tower.level}<button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      <h2><span>${data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <dl>
         <dt>Damage</dt><dd>${step(data.damage)}</dd>
         ${data.slowTicks ? `<dt>Slows by</dt><dd>${step(data.slow, "%")}</dd>` : ""}

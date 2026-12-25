@@ -30,7 +30,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .call small { display: block; font-weight: 500; }
 .call:disabled { background: #8d9a8f !important; border-color: #78857a !important; cursor: default !important; }
 
-.tower { position: absolute; right: 10px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 232px; padding: 10px 12px; pointer-events: auto; }
+.tower { position: absolute; right: 10px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 232px; padding: 10px 12px; pointer-events: auto; z-index: 1; }
 .tower h2 { margin: 0 0 4px; font-size: 17px; display: flex; justify-content: space-between; }
 .tower dl { margin: 0 0 8px; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-variant-numeric: tabular-nums; }
 .tower dt { opacity: .75; } .tower dd { margin: 0; text-align: right; }
@@ -44,7 +44,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-weight: 700; text-align: center; transition: opacity .25s; }
 .float { position: absolute; transform: translate(-50%, -50%); font-weight: 800; font-size: 14px; color: #ffe27a; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
 
-.cover { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(43, 34, 51, .45); pointer-events: auto; padding: 14px; overflow: auto; }
+.cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; background: rgba(43, 34, 51, .45); pointer-events: auto; padding: 14px; overflow: auto; }
 .cover .panel { width: min(500px, 100%); padding: 22px 26px; }
 .cover h1 { margin: 0 0 6px; font-size: 28px; }
 .cover p { margin: 0 0 10px; }
@@ -61,6 +61,12 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .card { width: auto; flex: 1; max-width: 130px; padding: 7px 9px; }
   .call { min-width: 96px; padding: 6px 10px; }
   .tower { bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+/* Small screens: the tower's buttons take the place of the cards, so they never hide the maze. */
+@media (max-width: 1000px), (max-height: 560px) {
+  .tower { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 12px)); padding: 6px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; }
+  .tower h2 { grid-column: 1 / -1; font-size: 14px; margin: 0; align-items: center; } .tower dl { display: none; }
+  .tower button { margin: 0; padding: 6px 9px; } .tower .close { padding: 0 8px; }
 }
 @media (max-width: 560px) {
   .top { flex-wrap: wrap; } .wave { order: 3; width: 100%; }

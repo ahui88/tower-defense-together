@@ -168,7 +168,7 @@ export class Sim {
 
   whyNotBuild(player: number, kind: TowerKind, x: number, y: number): Refusal | null {
     if (this.isOver) return "over";
-    if (!Object.hasOwn(TOWERS, kind) || this.gold[player] === undefined) return "missing";
+    if (typeof kind !== "string" || !Object.hasOwn(TOWERS, kind) || this.gold[player] === undefined) return "missing";
     const ground = this.whyNotHere(x, y);
     if (ground) return ground;
     return this.gold[player] < TOWERS[kind].cost ? "gold" : null;
@@ -239,6 +239,7 @@ export class Sim {
 
   /** Commands that make no sense are ignored: they may come from someone else's computer. */
   private obey(command: Command): void {
+    if (typeof command !== "object" || command === null) return;
     const player = command.player;
     if (!isWhole(player) || this.gold[player] === undefined) return;
     switch (command.type) {

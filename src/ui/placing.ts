@@ -20,11 +20,17 @@ export function snap(unitsX: number, unitsY: number): Spot | null {
   return { x: Math.max(0, Math.min(maxX, x)), y: Math.max(minY, Math.min(maxY, y)) };
 }
 
+export type Direction = "across" | "along";
+
+/** Which way a drag is heading. */
+export const directionOf = (from: Spot, to: Spot): Direction =>
+  Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) ? "across" : "along";
+
 /** A straight row of towers side by side, from where the drag began toward the mouse. */
-export function wallBetween(from: Spot, to: Spot): Spot[] {
+export function wallBetween(from: Spot, to: Spot, direction = directionOf(from, to)): Spot[] {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  const isAcross = Math.abs(dx) >= Math.abs(dy);
+  const isAcross = direction === "across";
   const reach = isAcross ? dx : dy;
   const spots: Spot[] = [];
   for (let i = 0; i <= Math.trunc(Math.abs(reach) / TOWER_SIZE); i++) {

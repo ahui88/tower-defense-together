@@ -2,7 +2,7 @@
 
 _Living document. Created 2026-12-25. Owner: Anthony Hui. Lives in the repo at `docs/game-design-document.md`._
 
-**Status:** draft for Anthony's approval. Lines marked **Decided** are approved. Everything else is a proposal.
+**Status:** approved by Anthony on 2026-12-25. Anything after Milestone 0 gets its own spec before we build it.
 
 ## 1. Vision
 
@@ -29,9 +29,9 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
 | Length | Endless; the score is the best wave reached | **Decided** 2026-12-25 |
 | Originality | Our own names, creatures, art and maps. Nothing copied from Warcraft or its custom maps | **Decided** 2026-12-25 |
-| Platform | Desktop browser first; phones playable with touch | Proposed |
-| Camera | Tilted top-down, with pan and zoom | Proposed |
-| Technology | Babylon.js, TypeScript, Vite, GitHub Pages. No physics engine | Proposed |
+| Platform | Desktop browser first; phones playable with touch | **Decided** 2026-12-25 |
+| Camera | Tilted top-down, with pan and zoom | **Decided** 2026-12-25 |
+| Technology | Babylon.js, TypeScript, Vite, GitHub Pages. No physics engine | **Decided** 2026-12-25 |
 
 ## 4. How a match works
 
@@ -88,17 +88,17 @@ After wave 30, enemies keep growing and every fifth wave adds a permanent modifi
 
 One player, one lane, plain shapes. No story, no elements, no internet.
 
-**All numbers are starting guesses.** Scripted players will test them, then your playtest decides.
+**Numbers tuned with scripted players on 2026-12-25.** With the first guesses, players without any maze won every match without losing a life. Now none of them get past wave 10, and long mazes win. The live numbers are in `src/config/gameData.ts`; `npm run balance` prints how each strategy does. Your playtest decides the rest.
 
 **Field:** 20 cells wide, 28 long. 200 starting gold, 20 lives, 10 waves, 20 seconds between waves.
 
 | Tower | Cost | Damage | Shots per second | Range (cells) | Job |
 |---|---|---|---|---|---|
 | Bolt | 20 | 5 | 1.0 | 5 | Cheap damage, and the bricks of your maze |
-| Cannon | 60 | 12, splash 1.5 cells | 0.75 | 5 | Groups |
-| Frost | 50 | 3, slows 35% for 2 s | 1.0 | 4 | Makes every other tower better |
+| Cannon | 60 | 14, splash 1.5 cells | 0.74 | 5 | Groups |
+| Frost | 40 | 3, slows 35% for 2 s, splash 1.5 cells | 1.0 | 4.5 | Makes every other tower better |
 
-- Two upgrades per tower. Each costs 1.5 × the previous price and doubles the damage.
+- Two upgrades per tower. Each costs 1.5 × the previous price and doubles the damage. Frost also slows more: 45%, then 55%.
 - Towers aim at the enemy closest to the core. Other aiming choices come later.
 
 | Enemy | Health in wave 1 terms | Speed (cells per second) | Gold | Lives lost |
@@ -107,10 +107,12 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 | Runner | 18 | 2.6 | 4 | 1 |
 | Brute | 120 | 1.0 | 12 | 3 |
 
-- Health grows 18% per wave.
+- Health grows 35% per wave.
+- Clearing a wave pays 10 gold plus 3 per wave. Calling a wave early pays 1 gold per second skipped, up to 20.
+- The first wave waits until you call it.
 - Runners first appear in wave 3, Brutes in wave 5. Wave 10 mixes all three.
 
-**Controls:** 1, 2, 3 pick a tower; left click places it, and Shift keeps placing. Click a tower to upgrade (U) or sell (X). Space calls the next wave. F switches between normal and double speed. WASD or the screen edge pans, and the wheel zooms.
+**Controls:** 1, 2, 3 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
 
 **Done when**
 - You can play all 10 waves, and win or lose, on the live link.
@@ -119,15 +121,11 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 - A scripted player with a maze gets clearly further than one with the same gold and no maze.
 - **You want to play it again.** If not, we change the rules before adding anything.
 
-### Open question: rerouting tricks
+### Rerouting tricks
 
-By selling and rebuilding one tower, a player can make a wave walk back and forth forever. Mazing fans call this juggling.
+By selling and rebuilding one tower, a player can make a wave walk back and forth. Mazing fans call this juggling.
 
-| Option | Effect |
-|---|---|
-| **A. Soft limit (recommended)** | Sell for 100% between waves, 50% during a wave. Experimenting is free, juggling costs money |
-| B. Allow it freely | Highest skill ceiling, but one trick can beat endless mode |
-| C. No selling during waves | Simple and safe, but mistakes feel harsh |
+**Decided 2026-12-25 (Anthony):** a soft limit. Selling returns 100% between waves and 50% during one, so experimenting is free and juggling costs gold.
 
 ## 6. Roadmap
 

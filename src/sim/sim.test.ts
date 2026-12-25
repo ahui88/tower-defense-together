@@ -188,6 +188,7 @@ describe("multiplayer promises", { timeout: 60_000 }, () => {
       { type: "build", player: 0, kind: "toString", x: 4, y: 4 }, { type: "build", player: 9, kind: "bolt", x: 4, y: 4 },
       { type: "build", player: 0, kind: "bolt", x: "4", y: 4 }, { type: "sell", player: 0, id: 77 },
       { type: "upgrade", player: -1, id: 1 }, { type: "dance", player: 0 }, { type: "sell", player: 0.5, id: 1 },
+      null, undefined, 7, { type: "build", player: 0, kind: ["bolt"], x: 4, y: 4 },
     ] as unknown as Command[];
     const sim = new Sim();
     const quiet = new Sim();

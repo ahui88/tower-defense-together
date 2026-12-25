@@ -9,7 +9,7 @@ import type { Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
 import { Stage, type Ghost } from "./view/stage";
 import { Hud, REFUSALS } from "./ui/hud";
-import { snap, wallBetween, type Spot } from "./ui/placing";
+import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
 
 const ME = 0;
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
@@ -35,6 +35,8 @@ let selected = 0;
 let spot: Spot | null = null;
 /** Where a wall drag began. */
 let wallStart: Spot | null = null;
+/** Fixed by the second tower, so a crooked drag doesn't leave stray ones behind. */
+let wallDirection: Direction | null = null;
 /** Placed during this drag, so a refused spot isn't tried on every mouse move. */
 let wallDone = new Set<string>();
 let mouse = { x: 0, y: 0, isInside: false };
@@ -127,8 +129,14 @@ function resize(): void {
   const height = Math.max(1, window.innerHeight);
   const top = hudRoot.querySelector(".top")!.getBoundingClientRect().bottom + 22;
   const bottom = height - hudRoot.querySelector(".bottom")!.getBoundingClientRect().top + 6;
+  const before = view as CameraView | undefined;
   fitted = fitField(width, height, top, bottom);
   view = { ...fitted, distance: fitted.distance * zoom };
+  if (before && zoom < 1) {
+    view.x = before.x;
+    view.z = before.z;
+    slide(0, 0); // back inside the field if needed
+  }
 }
 
 function zoomBy(factor: number): void {
@@ -175,7 +183,10 @@ function selectAt(px: number, py: number): void {
 
 function continueWall(): void {
   if (!wallStart || !spot) return;
-  for (const at of wallBetween(wallStart, spot)) {
+  const direction = wallDirection ?? directionOf(wallStart, spot);
+  const wall = wallBetween(wallStart, spot, direction);
+  if (wall.length > 1) wallDirection = direction;
+  for (const at of wall) {
     const key = `${at.x},${at.y}`;
     if (wallDone.has(key)) continue;
     wallDone.add(key);
@@ -202,6 +213,7 @@ canvas.addEventListener("pointerdown", (event) => {
       aimAt(event.clientX, event.clientY);
       if (!spot) return;
       wallStart = spot;
+      wallDirection = null;
       wallDone = new Set();
       continueWall();
     }
@@ -219,6 +231,8 @@ canvas.addEventListener("pointerdown", (event) => {
 canvas.addEventListener("pointermove", (event) => {
   if (event.pointerType !== "touch") {
     mouse = { x: event.clientX, y: event.clientY, isInside: true };
+    // Browsers report a second button as a move, not as a new press.
+    if (wallStart && event.buttons & 2) drop();
     if (picked) aimAt(event.clientX, event.clientY);
     continueWall();
     return;
@@ -289,7 +303,8 @@ window.addEventListener("keydown", (event) => {
     case "KeyF": return toggleSpeed();
     case "KeyP": return togglePause();
     case "Escape":
-      if (picked) drop();
+      if (isPaused) togglePause();
+      else if (picked) drop();
       else if (selected) selected = 0;
       else togglePause();
   }
@@ -384,6 +399,7 @@ function frame(now: number): void {
   stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected);
   if (sim.isOver && !endShown) {
     endShown = true;
+    selected = 0;
     drop();
     hud.showEnd(sim);
   }

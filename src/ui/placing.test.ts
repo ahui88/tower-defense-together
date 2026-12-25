@@ -14,4 +14,8 @@ describe("placing", () => {
     expect(wallBetween({ x: 4, y: 8 }, { x: 4, y: 4 })).toEqual([{ x: 4, y: 8 }, { x: 4, y: 6 }, { x: 4, y: 4 }]);
     expect(wallBetween({ x: 4, y: 8 }, { x: 4, y: 8 })).toEqual([{ x: 4, y: 8 }]);
   });
+
+  it("keeps its direction once the wall has one", () => {
+    expect(wallBetween({ x: 4, y: 8 }, { x: 12, y: 10 }, "along")).toEqual([{ x: 4, y: 8 }, { x: 4, y: 10 }]);
+  });
 });
