@@ -12,7 +12,7 @@ A bright, stylized fantasy tower defense in the spirit of the Warcraft III custo
 
 ## 2. Design pillars (in priority order)
 
-1. **The maze is yours.** The best moment is watching a wave walk the long way round because of where you put one tower.
+1. **The road is the puzzle.** On fixed mazes you find the spots that see the most road. On the open field you make the road yourself, and the best moment is a wave walking the long way round because of one tower.
 2. **Better together.** Friends matter to each other's survival, not just play side by side.
 3. **Every run is different.** Drafted elements push you to a new plan each time.
 4. **A joy to watch.** Readable first, beautiful second, and both by the end.
@@ -23,7 +23,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 
 | Area | Decision | Status |
 |---|---|---|
-| Format | Co-op mazing on open ground | **Decided** 2026-12-25 |
+| Format | Fixed mazes plus an open field to build your own maze; players pick a map. Replaces "co-op mazing on open ground" | **Decided** 2026-12-25 |
 | Look | Bright, stylized, low-poly fantasy | **Decided** 2026-12-25 |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
@@ -42,7 +42,18 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 5. **Boss:** every 10 waves.
 6. The match ends when the shared core runs out of lives.
 
-### 4.1 Mazing rules
+### 4.1 Maps
+
+| Map | Kind | What it asks |
+|---|---|---|
+| Switchback | Fixed road | Which corners see two stretches at once? |
+| Spiral | Fixed road | What belongs in the middle, where a tower sees everything? |
+| Open field | Your towers are the maze | How long can you make the walk? |
+
+- On fixed roads you build on the grass and never on the road. The preview counts the steps of road a tower covers.
+- Every map has a version for two. Enemy health is balanced per map, in `src/config/maps.ts`.
+
+### 4.1b Mazing rules (open field)
 
 - The ground is a grid. A tower covers 2 × 2 cells and can sit on any cell, so half-steps make tight corners possible.
 - **You can never seal the path.** A tower that would close the last route, or trap an enemy already walking, can't be placed. The preview turns red and says why.
@@ -53,8 +64,13 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 
 - One lane per player. All lanes empty into the **Commons**, a shared last stretch before the core.
 - Anyone can build in the Commons, so a strong player can cover a struggling one.
-- Lives are shared. Gold is personal, and can be given to a teammate.
-- If someone drops out, their towers keep fighting and their kill gold is split. They can rejoin by the same link.
+- Lives are shared: 20, plus 10 for the second player.
+- Gold is personal, and can be given to a teammate. **An enemy's gold goes to the player whose gate it came through, whoever stops it,** so covering for a friend never steals from them.
+- A wave starts early only when everyone present is ready.
+- Pause and double speed count for both players. Either one can change them.
+- If someone drops out, their towers keep fighting, their kill gold goes to the teammate, and the teammate may build in their lane. They can rejoin by the same link.
+
+_Claude's calls on 2026-12-25, because Anthony asked to keep building and edit afterwards: gold by lane, 10 extra lives, shared pause and speed._
 
 ### 4.3 Greed
 
@@ -132,19 +148,20 @@ By selling and rebuilding one tower, a player can make a wave walk back and fort
 | Milestone | You can play | Move on when |
 |---|---|---|
 | **0. The maze** | Gray-box field, 3 towers, 10 waves | Mazing is fun with plain shapes |
-| **1. Together** | Two players online, still gray-box | A full match stays in sync, including a reconnect |
+| **1. Together** | Three maps, and two players online, still gray-box | A full match stays in sync, including a reconnect |
 | **2. The look** | One finished-looking map section | Anthony likes the look |
 | **3. The depth** | Elements, hybrids, bosses, endless mode | Scripted players find no single best strategy |
 | **4. The party** | 4 players, lobby codes, sound, records | Friends want another round |
 
-**The gate:** no milestone starts until Anthony has played the one before it and said go.
+**The gate:** no milestone starts until Anthony has played the one before it and said go. On 2026-12-25 he chose to skip it for Milestone 1 and edit afterwards.
 
 ## 7. Technical principles
 
 1. **One simulation, no pictures inside it.** The rules run without a screen, so tests and scripted players can play hundreds of matches.
-2. **Same inputs, same result, on every computer.** Whole-number maths, a seeded random generator, and no use of the clock inside the rules.
+2. **Same inputs, same result, on every computer.** Whole-number maths, no randomness so far, and no use of the clock inside the rules.
 3. **Send actions, not enemies.** Online, each computer runs the full match and only "build here" or "sell that" travels, stamped with the moment it happens. The relay server puts them in order.
-4. **Check for drift.** Computers regularly compare a fingerprint of the match. If one differs, it reloads the correct state.
+4. **Check for drift.** Computers compare a fingerprint of the match every 5 seconds. If they differ, both replay the match from the list of commands.
+   A player who rejoins gets the same list, so there is no separate save to go wrong.
 5. **The rules tick 20 times a second** and the picture is smoothed in between. Tower defense doesn't need Fable in Space's 60, and fewer ticks means lighter work and more slack for slow connections.
 6. **Numbers live in data files.** Changing a price never needs programming.
 

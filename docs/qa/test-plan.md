@@ -6,6 +6,27 @@
 - `npm test`: the rules, replays, balance promises, camera and placing.
 - `npm run build && npm run preview`, then `python3 scripts/play-test.py http://localhost:4173/ /tmp/shots`: real mouse, keyboard and touch. Look at the screenshots too; a check once passed while buttons were hidden.
 
+## Milestone 1 (2026-12-25): failed first, then fixed
+
+| Done when | First pass | After the fixes |
+|---|---|---|
+| Three maps playable alone, to win or loss | Pass | Pass |
+| Nothing can be built on a fixed road, and it never changes | Pass: every cell tried | Pass |
+| Two players finish in sync, also with dropouts | **Fail**: no desync in 150 matches, but rejoining after about 8 minutes got you kicked, and rooms got stuck after a match | Pass in the automated tests, with a new test for each |
+| Nobody can cheat or crash the others | **Fail**: one odd message stopped the local relay; false reports forced endless replays | Pass in the automated tests |
+
+The fixes were checked by the builder with new tests and by replaying the two-window browser test, not by a second independent pass. For two windows on one computer: `npm run relay`, then `python3 scripts/duo-test.py "http://localhost:4173/?relay=local" /tmp/shots`.
+
+### Known, not fixed
+- **Cannon and Frost together win every fixed-map test**, without losing a life when placed well.
+- On the open field, a player can fill the shared ground for 1,780 gold and leave the friend no room there.
+- Towers built in an absent friend's lane stay the builder's; the friend can't sell them.
+- Placing towers in co-op on a phone is fiddly: a cell is about 10 pixels.
+- If both players lose their connection at once, the match can be lost.
+
+### Not tested
+The relay on Cloudflare itself (only its runtime on our side), two different kinds of browser playing together, smoothness on real hardware.
+
 ## Milestone 0 (2026-12-25): pass with notes
 
 | Done when | Result |

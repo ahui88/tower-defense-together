@@ -27,7 +27,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .card.on { border-color: #2f6fe0; background: #e9f1ff; }
 .card.poor { opacity: .62; }
 .call { padding: 8px 16px; font-weight: 700; background: #2a8f4c !important; border-color: #1d6b38 !important; color: #fff !important; min-width: 150px; }
-.call small { display: block; font-weight: 500; }
+.call small { display: block; font-weight: 500; overflow-wrap: anywhere; line-height: 1.2; }
 .call:disabled { background: #8d9a8f !important; border-color: #78857a !important; cursor: default !important; }
 
 .tower { position: absolute; right: 10px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 232px; padding: 10px 12px; pointer-events: auto; z-index: 1; }
@@ -44,7 +44,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-weight: 700; text-align: center; transition: opacity .25s; }
 .float { position: absolute; transform: translate(-50%, -50%); font-weight: 800; font-size: 14px; color: #ffe27a; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
 
-.cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; background: rgba(43, 34, 51, .45); pointer-events: auto; padding: 14px; overflow: auto; }
+.cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: safe center; background: rgba(43, 34, 51, .45); pointer-events: auto; padding: 14px; overflow: auto; }
 .cover .panel { width: min(560px, 100%); padding: 22px 26px; }
 .cover h1 { margin: 0 0 6px; font-size: 28px; }
 .cover p { margin: 0 0 10px; }
@@ -64,6 +64,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .invite { display: flex; gap: 8px; margin-bottom: 10px; } .invite input { margin: 0; } .invite .play.copy { font-size: 14px !important; padding: 6px 12px; white-space: nowrap; }
 .seats { margin: 0 0 12px; padding-left: 22px; } .seats li:nth-child(1)::marker { color: #2f6fe0; font-weight: 800; } .seats li:nth-child(2)::marker { color: #c96500; font-weight: 800; }
 .partner { padding: 5px 8px 5px 12px; display: flex; gap: 10px; align-items: center; min-height: 42px; font-weight: 600; }
+.partner .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
 .partner .gold b { color: var(--gold); font-variant-numeric: tabular-nums; }
 .partner button { border: 0; border-radius: 8px; background: #efe3c6; height: 30px; padding: 0 10px; font-weight: 600; } .partner button:disabled { opacity: .5; }
 .cover .play { padding: 10px 24px; border-radius: 10px; border: 2px solid #1d6b38; background: #2a8f4c; color: #fff !important; font-weight: 700; font-size: 17px !important; }
@@ -85,8 +86,16 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .tower button { margin: 0; padding: 6px 9px; } .tower .close { padding: 0 8px; }
 }
 @media (max-width: 560px) {
-  .top { flex-wrap: wrap; } .wave { order: 3; width: 100%; }
+  .top { flex-wrap: wrap; } .wave { order: 4; flex: 1 0 100%; } .partner:not([hidden]) ~ .wave { flex: 1; } .partner { order: 3; min-height: 0; padding: 4px 6px 4px 9px; gap: 7px; } .partner .who { max-width: 76px; }
+  .call { max-width: 130px; }
   .toast { top: 118px; width: max-content; max-width: 92vw; }
   .cover .panel { padding: 16px; } .maps { gap: 6px; } .map { padding: 5px; } .map small { display: none; }
   .bottom { gap: 5px; } .card .row { flex-direction: column; align-items: flex-start; gap: 0; }
+}
+/* Phones on their side: everything has to fit in very little height. */
+@media (max-height: 480px) {
+  .cover { padding: 6px; } .cover .panel { padding: 10px 16px; } .cover h1 { font-size: 19px; margin-bottom: 2px; } .cover p { margin-bottom: 5px; }
+  .cover .row { margin-top: 8px; } .cover .play { padding: 6px 18px; font-size: 15px !important; }
+  .map { padding: 4px 6px; } .map img { aspect-ratio: auto; height: 58px; } .map small { display: none; }
+  .seats { display: flex; gap: 34px; margin-bottom: 6px; } .invite { margin-bottom: 6px; } .cover input { padding: 5px 9px; }
 }

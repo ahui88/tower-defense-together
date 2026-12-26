@@ -6,7 +6,7 @@ GitHub Pages only hands out files, so it can't connect two players. The relay do
 
 ## Steps (Anthony, once)
 
-1. Make a free account at https://dash.cloudflare.com/sign-up. No card is needed for the free plan.
+1. Make a free account at https://dash.cloudflare.com/sign-up. Stay on the free plan.
 2. Open **Workers & Pages**, then **Create application**, then **Get started** next to **Import a repository**.
 3. Connect GitHub and allow access to **only** `tower-defense-together`. Choose that repository.
 4. Fill in:

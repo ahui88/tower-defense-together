@@ -262,7 +262,7 @@ describe("two players", () => {
     expect(sim.whyNotUpgrade(1, id)).toBe("notYours");
   });
 
-  it("start a wave when both are ready, or when the other one is gone", () => {
+  it("start a wave when both are ready, or when the one who stays says so", () => {
     const sim = new Sim(duo);
     sim.step([{ type: "callWave", player: 0 }]);
     expect(sim.wave).toBe(0);
@@ -273,6 +273,8 @@ describe("two players", () => {
     const alone = new Sim(duo);
     alone.step([{ type: "callWave", player: 0 }]);
     alone.step([{ type: "away", player: 1, away: true }]);
+    expect(alone.wave).toBe(0);
+    alone.step([{ type: "callWave", player: 0 }]);
     expect(alone.wave).toBe(1);
 
     const nobody = new Sim(duo);

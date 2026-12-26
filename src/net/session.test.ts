@@ -176,6 +176,63 @@ describe("two players", { timeout: 60_000 }, () => {
   });
 });
 
+describe("long and unlucky matches", { timeout: 60_000 }, () => {
+  /** Ends the match on every computer, as the rules would. */
+  const lose = (...friends: Friend[]) => friends.forEach((f) => (f.session.match!.sim.lives = 1));
+  const callBoth = ({ a, b }: { a: Friend; b: Friend }) => {
+    a.session.command({ type: "callWave", player: 0 });
+    b.session.command({ type: "callWave", player: 1 });
+  };
+
+  it("lets you back in after 20 minutes", () => {
+    const { net, a, b } = startTwo();
+    b.session.close();
+    pass(20 * 60_000, [a]);
+    const again = join(net, "Ben");
+    pass(3000, [a, again]);
+    expect(again.seen.refused).toBeNull();
+    expect(again.session.behind).toBeLessThan(20);
+    settle([a, again]);
+  });
+
+  it("frees the room when a friend closes the tab before the end", () => {
+    const game = startTwo();
+    const { net, a, b } = game;
+    callBoth(game);
+    pass(1000, [a, b]);
+    lose(a);
+    pass(40_000, [a]); // b's screen stands still, so b hasn't seen the end
+    expect(a.session.match!.sim.isOver).toBe(true);
+    b.session.close();
+    pass(25_000, [a]);
+    const c = join(net, "Cat");
+    pass(500, [a, c]);
+    expect(c.seen.refused).toBeNull();
+    expect(a.session.seats).toHaveLength(2);
+  });
+
+  it("shows the end to someone who was cut off at that moment, then frees the room", () => {
+    const game = startTwo();
+    const { net, a, b } = game;
+    callBoth(game);
+    pass(1000, [a, b]);
+    lose(a, b);
+    let isCut = false;
+    pass(60_000, [a, b], () => {
+      if (isCut || !a.session.match!.sim.isOver) return;
+      isCut = true;
+      net.cables.forEach((cable) => cable.cut());
+    });
+    expect(isCut).toBe(true);
+    expect([a, b].map((f) => f.session.match!.sim.isOver)).toEqual([true, true]);
+    const { lobbies } = a.seen;
+    expect(lobbies).toBeGreaterThan(2); // back in the lobby
+    a.session.tell({ t: "start" });
+    pass(1000, [a, b]);
+    expect(b.session.match!.sim.isOver).toBe(false);
+  });
+});
+
 describe("the door", () => {
   it("turns away a third player, an old version and a latecomer", () => {
     const net = new Net(() => 10);
@@ -209,11 +266,33 @@ describe("the door", () => {
     let isClosed = false;
     const connection: Connection = { send: () => {}, close: () => (isClosed = true) };
     room.open(connection);
-    for (const junk of ["", "{", "null", "[]", '{"t":"cmd"}', '{"t":"hello"}', "x".repeat(9999), 7]) room.hear(connection, junk);
+    for (const junk of ["", "{", "null", "[]", '{"t":"cmd"}', '{"t":"hello"}',
+      '{"t":"hello","version":{"toString":1,"valueOf":1},"name":{"toString":1}}', "x".repeat(9999), 7]) room.hear(connection, junk);
     expect(isClosed).toBe(false);
     for (let i = 0; i < 200; i++) room.hear(connection, '{"t":"ping"}');
     expect(isClosed).toBe(true);
     expect(room.isEmpty).toBe(true);
+  });
+
+  it("doesn't let a liar make a friend replay all the time, or fill the log", () => {
+    let now = 0;
+    const room = new Room(() => now);
+    const heard: string[] = [];
+    const [a, b] = ["a", "b"].map((id): Connection => {
+      const connection: Connection = { send: (text) => heard.push(id + text), close: () => {} };
+      room.open(connection);
+      room.hear(connection, JSON.stringify({ t: "hello", name: id, token: id.repeat(20), version: "1" }));
+      return connection;
+    });
+    room.hear(a!, '{"t":"start"}');
+    for (let i = 0; i < 1200; i++) {
+      now += 50;
+      room.pulse();
+      if (i % 20 === 0) for (const [f, c] of [[1, a!], [2, b!]] as const) room.hear(c, `{"t":"check","match":1,"n":${i / 2},"f":${f}}`);
+      room.hear(b!, '{"t":"cmd","c":{"type":"sell","id":1}}');
+    }
+    expect(heard.filter((text) => text.startsWith('a{"t":"resync"')).length).toBeLessThanOrEqual(5);
+    expect(heard.filter((text) => text.startsWith("a") && text.includes('"sell"')).length).toBeLessThan(400);
   });
 
   it("cleans names and checks codes", () => {

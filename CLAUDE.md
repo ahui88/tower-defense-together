@@ -1,6 +1,6 @@
 # Tower Defense: studio guide for Claude sessions
 
-A bright fantasy co-op tower defense for 1 to 4 players, inspired by Warcraft III custom maps and built in the browser with **Babylon.js + TypeScript + Vite**. You build the maze, and the waves never end. The method comes from Fable in Space (`ahui88/fable-in-space`), with the changes marked below.
+A bright fantasy co-op tower defense for 1 to 4 players, inspired by Warcraft III custom maps and built in the browser with **Babylon.js + TypeScript + Vite**. You defend fixed mazes or build your own, and the waves never end. The method comes from Fable in Space (`ahui88/fable-in-space`), with the changes marked below.
 
 ## Who's who
 
@@ -48,7 +48,8 @@ Everything in `src/sim/` must give the same result on every computer:
 
 - No Babylon imports, no page access, no sound.
 - No `Math.random`, `Date`, `performance.now`, `Math.sin`, `Math.cos` or similar. Use the seeded generator and whole-number maths.
-- State changes only through commands (`build`, `sell`, `upgrade`, `callWave`), each stamped with a tick.
+- State changes only through commands (`build`, `sell`, `upgrade`, `callWave`, `give`, `away`), each stamped with a tick.
+- `relay/` shares code with `src/`. Changing either redeploys the relay on push, once it is set up (`docs/relay-setup.md`).
 - Every rule change keeps the replay test passing: same commands, same final fingerprint.
 
 ## Originality

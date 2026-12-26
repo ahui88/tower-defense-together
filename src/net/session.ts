@@ -134,6 +134,7 @@ export class Session {
         this.info = message.match;
         if (!isSame) this.begin();
         this.fill(message.log, message.next);
+        this.toldOver = false; // the relay may have missed it while we were gone
         if (!isSame) this.events.onMatch(this.match!);
         return this.events.onState(message.you);
       }
@@ -152,6 +153,7 @@ export class Session {
         this.begin();
         this.fill(message.log, message.next);
         this.events.onMatch(this.match!);
+        this.events.onState(this.you);
         return this.events.onResync();
       case "no":
         this.close();
@@ -199,6 +201,15 @@ export class Session {
    */
   advance(seconds: number, onTick: () => void): number {
     if (!this.match) return 0;
+    const alpha = this.play(seconds, onTick);
+    if (this.match.sim.isOver && !this.toldOver && this.info && this.isConnected) {
+      this.toldOver = true;
+      this.tell({ t: "over", match: this.info.id });
+    }
+    return alpha;
+  }
+
+  private play(seconds: number, onTick: () => void): number {
     if (this.isCatchingUp) {
       for (let i = 0; i < TICKS_PER_FRAME && this.behind > COMFORT; i++) this.playTick();
       this.balance = 0;
@@ -220,17 +231,14 @@ export class Session {
     const match = this.match!;
     if (this.ticksLeft === 0) {
       const turn = this.turns.shift()!;
-      if (turn.n % CHECK_EVERY === 0 && !match.sim.isOver) {
-        this.tell({ t: "check", match: this.info!.id, n: turn.n, f: match.sim.fingerprint() });
+      // Not for old turns: after a long absence that would be hundreds of reports at once.
+      if (this.info && turn.n % CHECK_EVERY === 0 && !match.sim.isOver && !this.isCatchingUp) {
+        this.tell({ t: "check", match: this.info.id, n: turn.n, f: match.sim.fingerprint() });
       }
       for (const c of turn.c) match.send(c);
       this.ticksLeft = TICKS_PER_TURN;
     }
     match.step();
     this.ticksLeft -= 1;
-    if (match.sim.isOver && !this.toldOver && this.info) {
-      this.toldOver = true;
-      this.tell({ t: "over", match: this.info.id });
-    }
   }
 }

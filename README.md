@@ -1,10 +1,10 @@
 # Tower Defense Together *(working title)*
 
-A co-op tower defense in the browser, in the spirit of the Warcraft III custom maps. You build on open ground, and your towers are the maze.
+A co-op tower defense in the browser, in the spirit of the Warcraft III custom maps. Defend a fixed maze, or take the open field where your towers are the maze. Play alone or with a friend.
 
 **Play:** https://ahui88.github.io/tower-defense-together/
 
-**Now:** Milestone 0. One player, plain shapes, ten waves, and one question: is mazing fun? See the [Game Design Document](docs/game-design-document.md) for the plan.
+**Now:** Milestone 1. Three maps, ten waves, plain shapes, and two players online once the [relay is set up](docs/relay-setup.md). See the [Game Design Document](docs/game-design-document.md) for the plan.
 
 ## Controls
 
@@ -30,6 +30,7 @@ Needs [Node.js](https://nodejs.org) 22 or newer.
 | `npm run dev` | Runs the game with live reload |
 | `npm test` | Tests the rules; also runs before every deploy |
 | `npm run balance` | Scripted players play whole matches and print how far they get |
+| `npm run relay` | Runs the relay on your own computer; then open `/?relay=local` in two windows |
 | `npm run build` | Builds what GitHub Pages serves, into `dist/` |
 
 **Change a number:** everything is in `src/config/gameData.ts`. Then run `npm run balance` to see what it did.
@@ -38,6 +39,7 @@ Needs [Node.js](https://nodejs.org) 22 or newer.
 |---|---|
 | `src/sim/` | The rules, without a picture. Must give the same result on every computer |
 | `src/bots/` | Scripted players |
+| `src/net/`, `relay/` | Playing together: turns, reconnecting, and the server that connects friends |
 | `src/view/` | Camera, models and drawing |
 | `src/ui/` | Buttons, numbers and placing towers |
 

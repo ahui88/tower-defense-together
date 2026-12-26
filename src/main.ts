@@ -141,6 +141,7 @@ const linkTo = (code: string) => `${location.href.split("#")[0]}#room=${code}`;
 function meet(typed: string): void {
   const name = cleanName(typed);
   memory.write("name", name);
+  let isNew = room === null;
   room ??= secret(CODE_LENGTH, CODE_LETTERS);
   history.replaceState(null, "", linkTo(room));
   // Remembered per room, so reopening the link gives you your own seat back.
@@ -150,11 +151,14 @@ function meet(typed: string): void {
   session?.close();
   session = new Session(() => new WebSocket(`${relay}/room/${code}`) as unknown as Socket, { name, token, version: __VERSION__ }, {
     onLobby: () => {
-      if (!isPlaying || endShown === false) {
-        isPlaying = false;
-        hud.show("lobby");
-      }
+      // The room's creator brings the map they picked in the menu.
+      if (isNew && session!.map !== map) session!.tell({ t: "map", map });
+      isNew = false;
       showLobby();
+      if (isPlaying && match.sim.isOver) return; // look at the result first
+      if (isPlaying) hud.toast("The match ended while you were away", 4);
+      isPlaying = false;
+      hud.show("lobby");
     },
     onMatch: (next) => begin(next, session!.you),
     onState: (by) => {
@@ -623,9 +627,24 @@ const wanted = memory.read("map");
 updateHud();
 resize();
 chooseMap(isMapId(wanted) ? wanted : "switchback");
-const invited = /^#room=(.+)$/.exec(location.hash)?.[1] ?? "";
-if (relay && isCode(invited)) {
-  room = invited;
+const roomInLink = (): string | null => {
+  const code = /^#room=(.+)$/.exec(location.hash)?.[1] ?? "";
+  return relay && isCode(code) ? code : null;
+};
+room = roomInLink();
+// An invitation pasted into a tab that already has the game open.
+window.addEventListener("hashchange", () => {
+  const code = roomInLink();
+  if (!code || code === room) return;
+  leave();
+  room = code;
+  hud.askName(room, memory.read("name"));
+});
+// A hidden tab draws nothing, but the match goes on: keep up, so a friend never has to wait for us.
+setInterval(() => {
+  if (document.hidden) session?.advance(1, () => {});
+}, 1000);
+if (room) {
   hud.askName(room, memory.read("name"));
 } else {
   hud.askName(null, memory.read("name")); // fills in the name for later

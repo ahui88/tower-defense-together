@@ -4,6 +4,28 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-25: Maps and playing together (Milestone 1)
+
+**Decided (Anthony)**
+- Fixed mazes plus the open field; players pick a map.
+- Keep building now, edit afterwards. The playtest gate was skipped: Milestone 0 had not been playtested when this was built.
+
+**Built** (mode: Just build it, carried over)
+- Three maps, each for one or two players: Switchback, Spiral, Open field.
+- Two-player co-op: own lanes, shared ground, giving gold, pausing and rejoining by the same link.
+- The relay, tested on our side only. It goes online when Anthony has set up hosting (`docs/relay-setup.md`); until then the live game hides the button.
+
+**Learned (concepts)**
+- *Send the clicks, not the enemies:* the relay numbers tenths of a second and passes on who clicked what. Both computers work out the rest, and end up with exactly the same match.
+- *A list of clicks is also the save file:* someone who drops out gets the list and replays it in a moment.
+- *Endings are harder than middles:* 150 stormy matches stayed in sync, but rejoining after 8 minutes and matches that ended during a dropout were both broken. The testers found it, not the builder.
+
+**Decide after the playtest:** the open questions in `docs/qa/test-plan.md`.
+
+**Next:** Anthony sets up the relay and plays. Then Milestone 2, the look.
+
+---
+
 ## 2026-12-25: The maze (Milestone 0)
 
 **Built** (mode: Just build it)

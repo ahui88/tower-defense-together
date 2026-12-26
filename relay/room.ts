@@ -21,13 +21,24 @@ interface Player {
 
 interface Guard {
   allowance: number;
+  /** Commands have their own, tighter limit, because every one is kept for the whole match. */
+  commands: number;
   lastHeard: number;
 }
 
 /** Messages allowed at once, and per second after that. */
 const BURST = 80;
 const PER_SECOND = 30;
+const COMMAND_BURST = 40;
+const COMMANDS_PER_SECOND = 5;
 const MAX_MESSAGE = 600;
+/** When a match ends while someone's connection is down, wait this long for them to see it. */
+const FAREWELL_MS = 20_000;
+/** Replaying a match is heavy, so a client that lies about fingerprints can't ask for it all the time. */
+const RESYNC_PAUSE_MS = 15_000;
+const MAX_RESYNCS = 5;
+/** Fingerprints older than this many turns no longer count. */
+const CHECK_WINDOW = 600;
 /** After this long without a word, a connection counts as lost. */
 const SILENCE_MS = 15_000;
 /** Two hours. Nobody needs a longer match, and a forgotten one shouldn't run forever. */
@@ -47,6 +58,9 @@ export class Room {
   private paused = false;
   private over = new Set<number>();
   private checks = new Map<number, Map<number, number>>();
+  private overSince = 0;
+  private resyncs = 0;
+  private lastResync = 0;
   private beat = 0;
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -56,7 +70,7 @@ export class Room {
   }
 
   open(connection: Connection): void {
-    this.guards.set(connection, { allowance: BURST, lastHeard: this.now() });
+    this.guards.set(connection, { allowance: BURST, commands: COMMAND_BURST, lastHeard: this.now() });
   }
 
   close(connection: Connection): void {
@@ -67,6 +81,7 @@ export class Room {
     if (this.isPlaying) {
       this.waiting.push({ type: "away", player: seat, away: true });
       this.tellState(seat);
+      this.endIfSeen();
     } else {
       // Nothing to come back to, so the seat is free again.
       this.players = this.players.filter((p) => p.connection);
@@ -75,11 +90,22 @@ export class Room {
     }
   }
 
+  /** Whatever a stranger sends, it must never bring down the relay. */
   hear(connection: Connection, text: unknown): void {
+    try {
+      this.read(connection, text);
+    } catch {
+      this.refuse(connection, "busy");
+    }
+  }
+
+  private read(connection: Connection, text: unknown): void {
     const guard = this.guards.get(connection);
     if (!guard) return;
     const now = this.now();
-    guard.allowance = Math.min(BURST, guard.allowance + ((now - guard.lastHeard) / 1000) * PER_SECOND) - 1;
+    const passed = (now - guard.lastHeard) / 1000;
+    guard.allowance = Math.min(BURST, guard.allowance + passed * PER_SECOND) - 1;
+    guard.commands = Math.min(COMMAND_BURST, guard.commands + passed * COMMANDS_PER_SECOND);
     guard.lastHeard = now;
     if (guard.allowance < 0) return this.refuse(connection, "busy");
     if (typeof text !== "string" || text.length > MAX_MESSAGE) return;
@@ -93,13 +119,18 @@ export class Room {
     if (message.t === "ping") return this.tell(connection, { t: "pong" });
     if (message.t === "hello") return this.seat(connection, message);
     const seat = this.seatOf(connection);
-    if (seat >= 0) this.obey(seat, message);
+    if (seat < 0) return;
+    if (message.t === "cmd") {
+      if (guard.commands < 1) return;
+      guard.commands -= 1;
+    }
+    this.obey(seat, message);
   }
 
   private seat(connection: Connection, hello: Extract<ToRelay, { t: "hello" }>): void {
     if (this.seatOf(connection) >= 0) return;
     const token = typeof hello.token === "string" ? hello.token.slice(0, 64) : "";
-    const version = String(hello.version).slice(0, 64);
+    const version = typeof hello.version === "string" ? hello.version.slice(0, 64) : "";
     const known = token.length >= 16 ? this.players.findIndex((p) => p.token === token) : -1;
     if (this.players.length > 0 && version !== this.version) return this.refuse(connection, "version");
 
@@ -151,14 +182,21 @@ export class Room {
         return;
       case "over":
         if (!this.isPlaying || message.match !== this.matchId) return;
+        if (this.over.size === 0) this.overSince = this.now();
         this.over.add(seat);
-        // Back to the lobby once everyone still here has seen the end.
-        if (this.players.every((p, i) => !p.connection || this.over.has(i))) {
-          this.isPlaying = false;
-          this.players = this.players.filter((p) => p.connection);
-          this.tellLobby();
-        }
+        this.endIfSeen();
     }
+  }
+
+  /** Back to the lobby once everyone has seen the end, or has been gone too long to see it. */
+  private endIfSeen(): void {
+    if (!this.isPlaying || this.over.size === 0) return;
+    const isLate = this.now() - this.overSince >= FAREWELL_MS;
+    if (!this.players.every((p, i) => this.over.has(i) || (!p.connection && isLate))) return;
+    this.isPlaying = false;
+    this.players = this.players.filter((p) => p.connection);
+    if (this.players.length === 0) this.version = "";
+    this.tellLobby();
   }
 
   private start(): void {
@@ -171,6 +209,7 @@ export class Room {
     this.paused = false;
     this.over.clear();
     this.checks.clear();
+    this.resyncs = 0;
     this.players.forEach((_, seat) => this.tellMatch(seat));
   }
 
@@ -182,6 +221,7 @@ export class Room {
       connection.close();
       this.close(connection);
     }
+    this.endIfSeen();
     this.beat += 1;
     if (!this.isPlaying || this.paused || (this.speed === 1 && this.beat % 2 === 1)) return;
     if (this.next >= MAX_TURNS || !this.players.some((p) => p.connection)) return;
@@ -194,12 +234,16 @@ export class Room {
 
   /** With the same turns, everyone must get the same fingerprint. */
   private compare(seat: number, n: unknown, f: unknown): void {
-    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(f) || (n as number) > this.next) return;
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(f) || (n as number) > this.next || (n as number) < this.next - CHECK_WINDOW) return;
     let reports = this.checks.get(n as number);
     if (!reports) this.checks.set(n as number, (reports = new Map()));
     reports.set(seat, f as number);
     if (new Set(reports.values()).size > 1) {
       this.checks.clear();
+      const now = this.now();
+      if (this.resyncs >= MAX_RESYNCS || (this.resyncs > 0 && now - this.lastResync < RESYNC_PAUSE_MS)) return;
+      this.resyncs += 1;
+      this.lastResync = now;
       this.tellAll({ t: "resync", log: this.log, next: this.next });
     }
     for (const old of [...this.checks.keys()]) if (this.checks.size > 20) this.checks.delete(old);

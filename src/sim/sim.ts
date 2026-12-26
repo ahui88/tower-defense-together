@@ -326,7 +326,8 @@ export class Sim {
       }
       case "away":
         this.away[player] = command.away === true;
-        this.startIfEveryoneIsReady();
+        // Whoever stays decides again, so a short dropout never starts a wave by surprise.
+        this.ready.fill(false);
     }
   }
 
