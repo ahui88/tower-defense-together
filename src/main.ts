@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { isOnWarden, towerUnder } from "./view/pick";
-import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, hasBoss, statsOf, type PathId, type TowerKind } from "./config/gameData";
+import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, hasBoss, hasFlyers, statsOf, type PathId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -63,7 +63,7 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, train, selectWarden, sell, toggleSpeed, togglePause, chooseMap, chooseLight, playAlone, meet, startTogether, give, playAgain, leave,
+  pick, call, upgrade, train, selectWarden, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, playAlone, meet, startTogether, give, playAgain, leave,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
@@ -262,6 +262,7 @@ function give(): void {
 
 function pick(kind: TowerKind): void {
   if (!isPlaying || isPaused || match.sim.isOver) return;
+  if (kind === "wall" && match.sim.field.isFixed) return hud.toast(REFUSALS.noWalls);
   const wasPicked = picked === kind;
   drop();
   selected = 0;
@@ -293,6 +294,15 @@ function upgrade(path?: PathId): void {
   else send({ type: "upgrade", player: me, id: selected, ...(path && { path }) });
 }
 
+/** Turns the selected wall into a real tower. */
+function raise(kind: TowerKind): void {
+  const wall = match.sim.towers.find((t) => t.id === selected);
+  if (!wall || wall.kind !== "wall" || isPaused) return;
+  const refusal = match.sim.whyNotBuild(me, kind, wall.x, wall.y);
+  if (refusal) hud.toast(REFUSALS[refusal]);
+  else send({ type: "build", player: me, kind, x: wall.x, y: wall.y });
+}
+
 let trainedAt = 0;
 function train(): void {
   if (!isPlaying || isPaused) return;
@@ -313,6 +323,7 @@ function selectWarden(): void {
 /** Q, E and R at the level where a tower offers more than one way to go. */
 function choosePath(index: number): void {
   const tower = match.sim.towers.find((t) => t.id === selected);
+  if (tower?.kind === "wall") return raise(TOWER_KINDS[index]!);
   if (tower && hasChoice(tower)) upgrade(TOWERS[tower.kind].paths[index]?.id);
 }
 
@@ -395,6 +406,9 @@ function fieldAt(px: number, py: number, height = 0): { x: number; y: number } {
 function aimAt(px: number, py: number): void {
   const at = fieldAt(px, py);
   spot = snap(match.sim.field, at.x, at.y);
+  // Over your own wall, a real tower takes exactly its place.
+  const wall = picked && match.sim.towerAt(Math.floor(at.x / CELL), Math.floor(at.y / CELL));
+  if (wall && match.sim.wallFor(me, picked!, wall.x, wall.y)) spot = { x: wall.x, y: wall.y };
 }
 
 function selectAt(px: number, py: number): void {
@@ -512,7 +526,7 @@ window.addEventListener("keydown", (event) => {
   if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
   held.add(event.code);
   if (event.repeat) return;
-  const digit = /^(?:Digit|Numpad)([1-3])$/.exec(event.code);
+  const digit = /^(?:Digit|Numpad)([1-4])$/.exec(event.code);
   if (digit) return pick(TOWER_KINDS[Number(digit[1]) - 1]!);
   switch (event.code) {
     case "Space": return call();
@@ -575,7 +589,7 @@ function afterTick(): void {
       hud.toast(`${hasBoss(event.wave) ? "A Warlord is coming! " : ""}Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
     } else if (event.type === "waveClear") {
       const interest = event.interest[me]!;
-      hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold${interest ? `, +${interest} interest` : ""}${hasBoss(event.wave + 1) ? ". The rain brings a Warlord" : ""}`, hasBoss(event.wave + 1) ? 4 : undefined);
+      hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold${interest ? `, +${interest} interest` : ""}${hasBoss(event.wave + 1) ? ". The rain brings a Warlord" : hasFlyers(event.wave + 1) ? ". The snow brings flyers" : ""}`, hasBoss(event.wave + 1) || hasFlyers(event.wave + 1) ? 4 : undefined);
     } else if (event.type === "fall") {
       hud.toast(event.isLastStand ? "The Warden falls, and the crystal answers" : "The Warden is down");
     } else if (event.type === "rise") {
@@ -609,6 +623,8 @@ function updateGhost(): void {
     hintText = refusal ? REFUSALS[refusal] : null;
     if (field.isFixed && !refusal) {
       hintText = `Covers ${stepsInReach(picked, spot)} steps of road`;
+    } else if (sim.wallFor(me, picked, spot.x, spot.y)) {
+      hintText = refusal ? hintText : `In place of the wall · ${sim.priceOf(me, picked, spot.x, spot.y)} gold`;
     } else if (!refusal || refusal === "gold") {
       const distance = sim.distancesWith(spot.x, spot.y);
       const longer = field.gates.map((gate, i) => Math.round(distance[gate[0]!]! / 10) - sim.routeLength(i));
@@ -657,7 +673,7 @@ function frame(now: number): void {
   else if (isPlaying && !isPaused) alpha = loop.advance(seconds * speed);
   const { sim } = match;
   if (selected > 0 && !sim.towers.some((t) => t.id === selected)) selected = 0;
-  if (pending.length) pending = pending.filter((p) => now < p.until && !sim.towerAt(p.x, p.y));
+  if (pending.length) pending = pending.filter((p) => now < p.until && sim.towerAt(p.x, p.y)?.kind !== p.kind);
   if (isPlaying && !isPaused) moveCamera(seconds);
   updateGhost();
   updateHud();

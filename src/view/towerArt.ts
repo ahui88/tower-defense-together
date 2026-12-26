@@ -27,15 +27,17 @@ interface TowerInfo {
 }
 
 /** The names of the files. */
-const BUILDING: Record<TowerKind, string> = { bolt: "keep", cannon: "cannon", mage: "mage" };
+const BUILDING: Record<TowerKind, string> = { bolt: "keep", cannon: "cannon", mage: "mage", wall: "block" };
 
 /** People are bigger than they'd really be, or you couldn't see them from up here. */
 const PERSON_SIZE = 0.5;
 
 /** Buildings leave a strip of their ground free, so neighbors don't melt into one big castle. */
 const SLIM = 0.8;
+/** Except walls: a row of them has to read as one. */
+const slimOf = (kind: TowerKind) => (kind === "wall" ? 1.03 : SLIM);
 /** And they are lower than built, so a tower hides less of the one behind it. */
-const LOW: Record<TowerKind, number> = { bolt: 0.65, cannon: 0.74, mage: 0.7 };
+const LOW: Record<TowerKind, number> = { bolt: 0.65, cannon: 0.74, mage: 0.7, wall: 0.72 };
 
 /** Who stands where on the keep. */
 const CREW: Record<string, { who: Person; x: number; z: number }[]> = {
@@ -212,12 +214,15 @@ export class TowerArt {
     for (const copies of [this.walls, this.shades, this.runes]) {
       const part = copies[kind + look]?.next();
       part?.position.set(x, y, z);
-      part?.scaling.set(SLIM, LOW[kind], SLIM);
+      part?.scaling.set(slimOf(kind), LOW[kind], slimOf(kind));
+      // Turned one of four ways by where it stands, so a long wall doesn't repeat.
+      if (kind === "wall" && part) part.rotation.y = (Math.abs(Math.round(x * 3 + z * 7)) % 4) * (Math.PI / 2);
     }
     info.flames.forEach(([fx, fy, fz], i) => {
       this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: path === "pierce" && i < 2, isFlame: true, seed: id * 7 + i, size: path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: path === "fire" ? 1.1 - level * 0.2 : 1 });
     });
 
+    if (kind === "wall") return;
     let watch = this.watches.get(id);
     if (!watch) this.watches.set(id, (watch = { wait, shots: 0, at: -9, seen: 0 }));
     watch.seen = this.frame;
@@ -350,7 +355,9 @@ function shadeOf(kind: TowerKind, look: number | string, scene: Scene): Mesh {
   const box = (width: number, height: number) => MeshBuilder.CreateBox("p", { width, depth: width, height }, scene);
   const round = (bottom: number, top: number, height: number) =>
     MeshBuilder.CreateCylinder("p", { diameterBottom: bottom, diameterTop: top, height, tessellation: 12 }, scene);
-  if (kind === "bolt") {
+  if (kind === "wall") {
+    add(box(1.66, 0.6), 0, 0.3, 0);
+  } else if (kind === "bolt") {
     const top = isVolley ? 2.0 : [1.2, 1.55, 1.95, 2.3][level - 1]!;
     add(box(1.36, top), 0, top / 2, 0);
     add(box(1.62, 0.1), 0, top + 0.04, 0);

@@ -5,6 +5,7 @@
   walker: a hunched raider with a round shield and a hooked blade
   runner: a starved hound with a ridge of spines
   brute:  a troll whose back has grown over with stone, dragging a club
+  flyer:  a starved carrion bird with torn wings and a hooked bone mask
   boss:   the Warlord, a great dark troll with an antler crown, iron plates and torn banners
 
 Eight small meshes per kind, shown one after another, need no skeleton and can be drawn by
@@ -222,8 +223,57 @@ def troll(p, lord=False):
         b.limb([root + way * 0.10, root + way * 0.29], [0.035, 0.004], IRON, 4)
     return b
 
+def carrion(p):
+    """A starved bird of prey as big as a raider, on torn wings, with a hooked bone mask."""
+    b = Body()
+    fur, dark, skin, web = (0.20, 0.17, 0.16), (0.075, 0.06, 0.065), (0.34, 0.24, 0.19), (0.13, 0.055, 0.05)
+    beat = math.sin(p * math.tau)
+    late = math.sin(p * math.tau - 0.9)   # the tips follow the arm
+    up = -0.07 * beat
+    spine = [V((0, y, 0.9 + up + z)) for y, z in ((-0.42, 0.02), (-0.25, 0.03), (-0.02, 0.05), (0.20, 0.06), (0.36, 0.10), (0.50, 0.15))]
+    b.loft([[c + V((math.cos(t) * w, 0, math.sin(t) * h)) for t in [i * math.tau / 9 for i in range(9)]] for c, w, h in zip(spine, (0.05, 0.13, 0.17, 0.20, 0.13, 0.085), (0.05, 0.12, 0.17, 0.20, 0.13, 0.09))], fur)
+    for i in range(12):   # a ruff of quills
+        t = math.pi * (i / 11)
+        root = spine[4] + V((math.cos(t) * 0.12, 0, math.sin(t) * 0.12))
+        b.limb([root, root + V((math.cos(t) * 0.12, -0.20, math.sin(t) * 0.13 + 0.03))], [0.05, 0.004], dark if i % 2 else RUST, 4)
+    head = spine[5] + V((0, 0.10, 0.05))
+    b.ball(head, 0.105, fur, (0.95, 1.1, 1))
+    # The mask: a long hooked beak of bone.
+    b.loft([[head + V((math.cos(t) * r, y, z + math.sin(t) * r * 0.9)) for t in [i * math.tau / 8 for i in range(8)]] for y, z, r in ((0.0, 0.01, 0.12), (0.10, 0.0, 0.10), (0.24, -0.02, 0.055), (0.36, -0.07, 0.03), (0.40, -0.15, 0.006))], BONE)
+    for s in (1, -1):
+        b.ball(head + V((0.085 * s, 0.085, 0.04)), 0.032, EYE, sides=6, rows=4)
+        b.limb([head + V((0.07 * s, -0.02, 0.08)), head + V((0.13 * s, -0.17, 0.20))], [0.04, 0.005], BONE, 5)
+        # Wings: arm, forearm and three long fingers with torn skin between them.
+        shoulder = spine[3] + V((0.15 * s, 0.02, 0.09))
+        elbow = shoulder + V((0.42 * s, 0.10, 0.36 * beat + 0.06))
+        wrist = elbow + V((0.46 * s, 0.08, 0.30 * beat + 0.16 * late))
+        b.limb([shoulder, elbow, wrist], [0.075, 0.05, 0.034], skin, 6)
+        tips = [wrist + V((0.62 * s, 0.02, 0.34 * late)), wrist + V((0.46 * s, -0.36, 0.26 * late)), wrist + V((0.14 * s, -0.58, 0.14 * late))]
+        for tip in tips:
+            b.limb([wrist, wrist.lerp(tip, 0.55) + V((0, 0, 0.03)), tip], [0.026, 0.017, 0.004], skin, 4)
+        flank = spine[1] + V((0.10 * s, 0, 0.02))
+        edge = [wrist, tips[0], tips[1], tips[2], elbow + V((-0.02 * s, -0.46, -0.02)), flank]
+        hold = [wrist, wrist, wrist, wrist, elbow, shoulder]
+        for i in range(1, len(edge) - 1):
+            a, c = edge[i], edge[i + 1]
+            sag = a.lerp(c, 0.5).lerp(hold[i], 0.30)   # the skin is torn back between two fingers
+            for tri in ((hold[i], a, sag), (hold[i], sag, hold[i + 1]), (hold[i + 1], sag, c)):
+                if (tri[0] - tri[1]).length < 1e-4 or (tri[1] - tri[2]).length < 1e-4 or (tri[2] - tri[0]).length < 1e-4:
+                    continue
+                b.loft([[q + V((0, 0, d)) for q in tri] for d in (0.007, -0.007)], web)
+        # Talons, tucked under and swinging.
+        hip = spine[1] + V((0.08 * s, 0.03, -0.08))
+        foot = hip + V((0.02 * s, -0.10 - 0.04 * beat, -0.24))
+        b.limb([hip, foot], [0.06, 0.03], skin, 5)
+        for a in (-0.5, 0, 0.5):
+            b.limb([foot, foot + V((math.sin(a) * 0.09, 0.08, -0.05)), foot + V((math.sin(a) * 0.10, 0.09, -0.13))], [0.022, 0.018, 0.003], dark, 4)
+    for i in range(5):   # tail quills
+        a = (i - 2) * 0.24
+        b.limb([spine[0], spine[0] + V((math.sin(a) * 0.36, -0.42 + abs(a) * 0.12, -0.02 - 0.05 * beat))], [0.045, 0.010], dark, 4)
+    return b
+
 ONLY = sys.argv[2].split(",") if len(sys.argv) > 2 else None
-for kind, make in (("walker", raider), ("runner", hound), ("brute", troll), ("boss", lambda p: troll(p, True))):
+for kind, make in (("walker", raider), ("runner", hound), ("brute", troll), ("flyer", carrion), ("boss", lambda p: troll(p, True))):
     if ONLY and kind not in ONLY:
         continue
     for step in range(STEPS):

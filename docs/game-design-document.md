@@ -97,7 +97,7 @@ _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit a
 | Runner (fast, weak) | Is your maze long enough? | M0 |
 | Brute (slow, tough) | Can you focus one target? | M0 |
 | Swarm | Do you have splash? | M3 |
-| Flyer (ignores the maze) | Did you rely only on the maze? | M3 |
+| Flyer (ignores the maze) | Did you rely only on the maze? | Preview 2026-12-26 |
 | Boss | Is your whole plan sound? | M3 |
 
 Flyers are always announced several waves ahead. A surprise nobody could prepare for isn't difficulty.
@@ -126,6 +126,16 @@ _Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. Al
 - His levels open with the waves. Without that, he won the Spiral map alone, without a single tower.
 - With scripted players, training him first is one good plan among several, and no plan wins the open field without a maze.
 
+### 4.8 Walls and flyers
+
+_Claude's proposal of 2026-12-26, from the recordings Anthony sent._
+
+- **Walls** cost 5 gold and exist only on the open field. A real tower can take a wall's exact place for the difference in price, by clicking the wall or dragging a tower along a row. The ground stays closed the whole time.
+- **Flyers** go in a straight line from the gate to the core, over any maze. Bolts and Mages hit them, Cannons and burning ground don't. The Warden fights them when they come down to the crystal.
+- **Snow** starts before flyers, as rain does before a Warlord. The board says how many waves away each is.
+- The open field now has the same painted meadow and forest as the rivers.
+- With scripted players, big stone mazes win and small ones don't, and Cannons alone no longer win anywhere.
+
 ## 5. Milestone 0 spec: is mazing fun?
 
 One player, one lane, plain shapes. No story, no elements, no internet.
@@ -138,6 +148,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 |---|---|---|---|---|---|
 | Bolt | 20 | 5 | 1.0 | 5 | Cheap damage, and the bricks of your maze |
 | Cannon | 60 | 14, splash 1.5 cells | 0.74 | 5 | Groups |
+| Wall | 5 | none | | | Open field only. The brick of your maze; turns into any tower later |
 | Mage | 40 | 12, then fire, ice or lightning | 0.83 | 5 | Your choice; see below |
 
 - Bolt and Cannon: two upgrades. Each costs 1.5 × the previous price and doubles the damage.
@@ -165,14 +176,15 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 | Walker | 30 | 1.5 | 4 | 1 |
 | Runner | 18 | 2.6 | 4 | 1 |
 | Brute | 120 | 1.0 | 12 | 3 |
+| Flyer | 15 | 1.6 | 5 | 1 |
 | Warlord | 250 | 0.8 | 60 | 10 |
 
 - Health grows 35% per wave.
 - Clearing a wave pays 10 gold plus 3 per wave. Calling a wave early pays 1 gold per second skipped, up to 20.
 - The first wave waits until you call it.
-- Runners first appear in wave 3, Brutes in wave 5. Wave 10 mixes all three.
+- Runners first appear in wave 3, Flyers in 4, 7 and 9, Brutes in wave 5. Warlords come in 5 and 10.
 
-**Controls:** 1, 2, 3 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden. Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
+**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden. Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
 
 **Done when**
 - You can play all 10 waves, and win or lose, on the live link.

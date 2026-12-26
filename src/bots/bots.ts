@@ -85,7 +85,7 @@ const upgradeOf = (sim: Sim, me: number, tower: Tower, choice: Choice, mix: Item
 function upgradeBest(sim: Sim, me: number, choice: Choice = "both", mix: Item[] = []): Command | null {
   const route = routeOf(sim, me);
   const best = mine(sim, me)
-    .filter((t) => t.level < maxLevel(t.kind) && !(choice === "never" && t.kind === "bolt" && hasChoice(t)))
+    .filter((t) => t.kind !== "wall" && t.level < maxLevel(t.kind) && !(choice === "never" && t.kind === "bolt" && hasChoice(t)))
     .map((t) => ({ t, value: watched(sim, route, t.kind, t.x, t.y) / upgradeCost(t) }))
     .sort((a, b) => b.value - a.value)[0]?.t;
   return best && sim.gold[me]! >= upgradeCost(best) ? upgradeOf(sim, me, best, choice, mix) : null;
@@ -151,6 +151,30 @@ export function serpentine(walls: number, special: Item[] = [], choice: Choice =
     const isMiddle = index >= 9 && x >= 6 && x <= 12;
     const kind = isMiddle && special.length > 0 ? kindOf(special[(x / 2) % special.length]!) : "bolt";
     return build(sim, me, kind, x + left, y);
+  };
+}
+
+/**
+ * How you'd play it with walls: the whole maze from cheap blocks first, then real towers in place
+ * of the blocks that see the most of the way.
+ */
+export function masonry(walls: number, mix: Item[], choice: Choice = "both"): Plan {
+  const spots = wallSpots(walls);
+  return (sim, me) => {
+    const left = laneLeft(sim, me);
+    const real = mine(sim, me).filter((t) => t.kind !== "wall");
+    const route = routeOf(sim, me);
+    const raise = (): Command | null => {
+      const kind = kindOf(mix[real.length % mix.length]!);
+      const best = mine(sim, me).filter((t) => t.kind === "wall")
+        .map((t) => ({ t, seen: watched(sim, route, kind, t.x, t.y) })).sort((a, b) => b.seen - a.seen)[0]?.t;
+      return best ? build(sim, me, kind, best.x, best.y) : null;
+    };
+    const index = spots.findIndex(([x, y]) => !sim.towerAt(x + left, y));
+    // Two walls, then guns, then the rest of the maze between waves.
+    if (index >= 0 && (index < 18 || real.length >= 4 + (index / 9) * 2)) return build(sim, me, "wall", spots[index]![0] + left, spots[index]![1]);
+    if (real.length < 8 + sim.wave) return raise();
+    return upgradeBest(sim, me, choice, mix) ?? (sim.gold[me]! > 200 ? raise() : null);
   };
 }
 
@@ -250,6 +274,11 @@ export const OPEN_PLANS: Record<string, () => Plan> = {
   "3 walls, three mages": () => serpentine(3, ["fire", "ice", "storm"]),
   "6 walls, cannon + ice": () => serpentine(6, ["cannon", "ice"]),
   "6 walls, three mages": () => serpentine(6, ["fire", "ice", "storm"]),
+  "stone maze, bolts": () => masonry(6, ["bolt"]),
+  "stone maze, mixed": () => masonry(6, MIX),
+  "stone maze, three mages": () => masonry(6, ["fire", "ice", "storm"]),
+  "stone maze, cannon + ice": () => masonry(6, ["cannon", "ice"]),
+  "small stone maze, mixed": () => masonry(3, MIX),
   "beginner: beside the path": () => beginner(["bolt", "bolt", "cannon", "ice"]),
   "3 walls, cannon + ice, Warden": () => withWarden(serpentine(3, ["cannon", "ice"])),
   "no maze, mixed, Warden": () => withWarden(thoughtful(MIX, false)),

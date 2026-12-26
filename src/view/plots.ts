@@ -20,7 +20,7 @@ function dice(seed: number): () => number {
   };
 }
 
-export type Ground = "bolt" | "cannon" | "mage" | "fire" | "ice" | "storm";
+export type Ground = "bolt" | "cannon" | "mage" | "fire" | "ice" | "storm" | "wall";
 
 type Pen = CanvasRenderingContext2D;
 
@@ -91,6 +91,10 @@ const PAINT: Record<Ground, (pen: Pen, roll: () => number) => void> = {
   storm(pen, roll) {
     patch(pen, roll, 88, 0.05, "#38424a");
     rings(pen, roll, 72, 30, 14);
+  },
+  wall(pen, roll) {
+    patch(pen, roll, 90, 0.95, "#5f5a3c");
+    speckle(pen, roll, ["#4a4630", "#77704f", "#8a8672", "#3d3a29"], 130, 84);
   },
   ice(pen, roll) {
     patch(pen, roll, 90, 0.15, "#a9bccb");

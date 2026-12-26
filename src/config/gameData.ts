@@ -33,8 +33,9 @@ export const RULES = {
   clearBonus: (wave: number) => 10 + 3 * wave,
 };
 
-export type TowerKind = "bolt" | "cannon" | "mage";
-export const TOWER_KINDS: TowerKind[] = ["bolt", "cannon", "mage"];
+/** A wall doesn't shoot. It is the cheap brick of a maze, and can become any real tower later. */
+export type TowerKind = "bolt" | "cannon" | "mage" | "wall";
+export const TOWER_KINDS: TowerKind[] = ["bolt", "cannon", "mage", "wall"];
 
 /** What a tower can become. You choose once: the Bolt at level 4, the Mage at level 2. */
 export type PathId = "pierce" | "volley" | "fire" | "ice" | "storm";
@@ -123,6 +124,8 @@ export interface TowerData {
   /** The levels before the choice, or all of them. */
   levels: TowerLevel[];
   paths: TowerPath[];
+  /** It can't reach what flies. */
+  isGroundOnly?: boolean;
 }
 
 const MAGE = { cooldown: seconds(1.2), range: cells(5) };
@@ -150,7 +153,7 @@ export const TOWERS: Record<TowerKind, TowerData> = {
     ],
   },
   cannon: {
-    name: "Cannon", job: "Hits groups",
+    name: "Cannon", job: "Hits groups on the ground", isGroundOnly: true,
     levels: levels(
       { cost: 60, damage: 14, cooldown: seconds(1.35), range: cells(5), shotSpeed: cellsPerSecond(10), splash: cells(1.5) },
       { cost: 90, damage: 28, about: "A bigger gun" },
@@ -200,6 +203,11 @@ export const TOWERS: Record<TowerKind, TowerData> = {
       },
     ],
   },
+  wall: {
+    name: "Wall", job: "Cheap maze. Becomes a tower later",
+    levels: levels({ cost: 5, range: 0 }),
+    paths: [],
+  },
 };
 
 export const costOf = (kind: TowerKind) => TOWERS[kind].levels[0]!.cost;
@@ -223,7 +231,7 @@ export const BURN_BEAT = seconds(0.5);
 export const FIRM_TICKS = seconds(5);
 export const SHATTER_REACH = cells(1.5);
 
-export type EnemyKind = "walker" | "runner" | "brute" | "boss";
+export type EnemyKind = "walker" | "runner" | "brute" | "flyer" | "boss";
 
 export interface EnemyData {
   name: string;
@@ -235,6 +243,8 @@ export interface EnemyData {
   lives: number;
   /** How hard it hits the Warden, once a second, in wave 1 terms. */
   blow: number;
+  /** It goes straight over any maze, and Cannons can't hit it. */
+  flies?: boolean;
 }
 
 /** The Warlord can't be frozen or stunned, and slows only this many percent at most. */
@@ -248,6 +258,7 @@ export const ENEMIES: Record<EnemyKind, EnemyData> = {
   walker: { name: "Walker", health: 30, speed: cellsPerSecond(1.5), gold: 4, lives: 1, blow: 8 },
   runner: { name: "Runner", health: 18, speed: cellsPerSecond(2.6), gold: 4, lives: 1, blow: 5 },
   brute: { name: "Brute", health: 120, speed: cellsPerSecond(1), gold: 12, lives: 3, blow: 18 },
+  flyer: { name: "Flyer", health: 15, speed: cellsPerSecond(1.6), gold: 5, lives: 1, blow: 6, flies: true },
   boss: { name: "Warlord", health: 250, speed: cellsPerSecond(0.8), gold: 60, lives: 10, blow: 40 },
 };
 
@@ -261,6 +272,7 @@ export interface WaveGroup {
 const walkers = (count: number): WaveGroup => ({ kind: "walker", count, gap: seconds(0.8) });
 const runners = (count: number): WaveGroup => ({ kind: "runner", count, gap: seconds(0.5) });
 const brutes = (count: number): WaveGroup => ({ kind: "brute", count, gap: seconds(2) });
+const flyers = (count: number): WaveGroup => ({ kind: "flyer", count, gap: seconds(1.1) });
 const boss: WaveGroup = { kind: "boss", count: 1, gap: seconds(3) };
 
 /** Groups arrive one after another. */
@@ -268,16 +280,20 @@ export const WAVES: WaveGroup[][] = [
   [walkers(10)],
   [walkers(14)],
   [runners(14)],
-  [walkers(12), runners(8)],
+  [flyers(5), walkers(10)],
   [brutes(2), boss, walkers(8)],
   [walkers(22)],
-  [runners(26)],
+  [runners(14), flyers(8)],
   [brutes(8), runners(8)],
-  [walkers(18), brutes(5), runners(10)],
+  [walkers(18), flyers(9), brutes(5)],
   [runners(12), walkers(20), boss, brutes(8)],
 ];
 
-export const hasBoss = (wave: number) => WAVES[wave - 1]?.some((g) => g.kind === "boss") ?? false;
+const hasKind = (kind: EnemyKind) => (wave: number) => WAVES[wave - 1]?.some((g) => g.kind === kind) ?? false;
+export const hasBoss = hasKind("boss");
+export const hasFlyers = hasKind("flyer");
+/** The first wave after this one that has it, or 0. */
+export const nextWith = (has: (wave: number) => boolean, after: number) => WAVES.findIndex((_, i) => i >= after && has(i + 1)) + 1;
 
 // ── The Warden ───────────────────────────────────────────────────────────────
 

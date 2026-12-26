@@ -2,7 +2,7 @@
 
 import "./style.css";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { BURN_BEAT, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import type { RefusalReason, Seat } from "../net/protocol";
 import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
@@ -15,6 +15,8 @@ export interface HudActions {
   /** Makes the Warden stronger. */
   train(): void;
   selectWarden(): void;
+  /** Turns the selected wall into a real tower. */
+  raise(kind: TowerKind): void;
   sell(): void;
   deselect(): void;
   toggleSpeed(): void;
@@ -66,6 +68,7 @@ export const REFUSALS: Record<Refusal, string> = {
   missing: "That's gone",
   notYours: "That's not your tower",
   maxLevel: "Fully upgraded",
+  noWalls: "Walls only help on the open field",
   choose: "Choose one of the upgrades",
   chosen: "Already chosen",
   tooEarly: "Not yet",
@@ -99,7 +102,7 @@ export class Hud {
           <span class="who"></span><span class="gold">● <b></b></span>
           <button class="give" title="Give gold">Give ${GIFT}</button>
         </div>
-        <div class="wave panel"><b></b><small></small></div>
+        <div class="wave panel"><b></b><small class="next"></small><small class="soon"></small></div>
         <div class="tools panel">
           <button class="speed" title="Speed (F)">1×</button>
           <button class="pause" title="Pause (P)" aria-label="Pause">❚❚</button>
@@ -134,13 +137,14 @@ export class Hud {
             <li>A Mage picks its element at level 2. Fire wears down tough enemies, ice stops them, and lightning jumps through crowds.</li>
             <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
-            <li>On the open field your towers are the walls. Make the path long, but you can never close it.</li>
+            <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
+            <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
             <li>The Warden guards your crystal and fights whoever gets past the towers. Click him to train him. Everyone he can't stop costs lives.</li>
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train the Warden · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train the Warden · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
           <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>
@@ -206,12 +210,13 @@ export class Hud {
     window.addEventListener("pointerdown", (event) => (beganHere = this.find(".tower").contains(event.target as Node)), true);
     this.find(".tower").addEventListener("click", (event) => {
       if (!beganHere && event.detail > 0) return;
-      const { do: action, path } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
+      const { do: action, path, kind } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
       // The buttons just moved: a second quick tap on Upgrade must not sell or
       // choose for good, and one on Lightning must not buy level 3, which appears in its place.
       const isNew = performance.now() - this.levelSince < 700;
       if (isNew && (action === "sell" || path || this.justChose)) return;
       if (action === "upgrade") actions.upgrade(path as PathId | undefined);
+      if (action === "raise") actions.raise(kind as TowerKind);
       if (action === "train") actions.train();
       if (action === "sell") actions.sell();
       if (action === "close") actions.deselect();
@@ -240,9 +245,13 @@ export class Hud {
     this.set(".route b", `${sim.routeLength(me)}`);
     this.set(".speed", `${speed}×`);
 
-    this.set(".wave b", sim.wave === 0 ? `${RULES.waves} waves` : `Wave ${sim.wave} of ${RULES.waves}`);
+    this.set(".wave b", sim.wave === 0 ? `${RULES.waves} waves` : `Wave ${sim.wave} of ${RULES.waves}${sim.enemiesLeft ? ` · ${sim.enemiesLeft} left` : ""}`);
+    this.set(".wave .soon", [["Flyers", hasFlyers], ["Warlord", hasBoss]].flatMap(([name, has]) => {
+      const at = nextWith(has as (wave: number) => boolean, sim.wave);
+      return at ? [`${name as string} ${at === sim.wave + 1 ? "next" : `in ${at - sim.wave}`}`] : [];
+    }).join(" · "));
     this.find(".wave").classList.toggle("boss", sim.isBossHere || (sim.isBetweenWaves && hasBoss(sim.wave + 1)));
-    this.set(".wave small", sim.wave < RULES.waves ? `Next: ${describeWave(sim.wave + 1)}` : "The last one. Hold on!");
+    this.set(".wave .next", sim.wave < RULES.waves ? `Next: ${describeWave(sim.wave + 1)}` : "The last one. Hold on!");
 
     const call = this.find(".call") as HTMLButtonElement;
     const refusal = sim.whyNotCall(me);
@@ -261,6 +270,7 @@ export class Hud {
     for (const kind of TOWER_KINDS) {
       const card = this.find(`.card[data-kind=${kind}]`);
       card.classList.toggle("on", picked === kind);
+      card.hidden = kind === "wall" && sim.field.isFixed;
       card.classList.toggle("poor", gold < costOf(kind));
     }
     if (isWarden) this.showWarden(sim, me);
@@ -334,6 +344,7 @@ export class Hud {
       this.shownLevel = "";
       return;
     }
+    if (tower.kind === "wall") return this.showWall(sim, me, tower);
     const cost = upgradeCost(tower);
     const isMax = tower.level >= maxLevel(tower.kind);
     const refund = sim.refundFor(tower);
@@ -381,6 +392,24 @@ export class Hud {
       </dl>
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
       <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
+    box.hidden = false;
+  }
+
+  /** A wall can become any real tower. */
+  private showWall(sim: Sim, me: number, wall: Tower): void {
+    const kinds = TOWER_KINDS.filter((kind) => kind !== "wall");
+    const refund = sim.refundFor(wall);
+    const key = ["wall", wall.id, refund, ...kinds.map((kind) => sim.whyNotBuild(me, kind, wall.x, wall.y))].join();
+    if (key === this.shownTower) return;
+    this.shownTower = key;
+    this.shownLevel = "";
+    const box = this.find(".tower");
+    box.innerHTML = `
+      <h2><span>Wall</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      ${wall.owner !== me ? "<p>Your friend's wall</p>" : `<p class="choose">Turn it into</p>
+      ${kinds.map((kind, i) => `<button class="path" data-do="raise" data-kind="${kind}" ${sim.whyNotBuild(me, kind, wall.x, wall.y) ? "disabled" : ""}>
+        <span><b>${TOWERS[kind].name}</b> <kbd class="mouse-only">${PATH_KEYS[i]}</kbd><small>${TOWERS[kind].job}</small></span><span>−${sim.priceOf(me, kind, wall.x, wall.y)}</span></button>`).join("")}
+      <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>`}`;
     box.hidden = false;
   }
 

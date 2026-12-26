@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BOSS_SLOW_MOST, BURN_BEAT, CELL, FIRM_TICKS, RULES, TOWERS, WARDEN, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
-import { MAP_IDS, ROAD, SHARED, fieldFor } from "../config/maps";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, TOWERS, WARDEN, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
+import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
 import { OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, serpentine } from "../bots/bots";
 import { replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
@@ -92,6 +92,7 @@ describe("no way to seal the path or trap anyone", () => {
         sim.step(commands);
         expect(sim.distance[sim.field.gates[0]![0]!]).not.toBe(UNREACHABLE);
         for (const e of sim.enemies) {
+          if (ENEMIES[e.kind].flies) continue;
           expect(sim.distance[e.to]).not.toBe(UNREACHABLE);
           expect(sim.blocked[e.to]).toBe(0);
         }
@@ -518,6 +519,74 @@ describe("two players", () => {
   });
 });
 
+describe("walls and flyers", { timeout: 30_000 }, () => {
+  it("a wall costs little, blocks the way, and becomes a tower in place", () => {
+    const sim = new Sim();
+    sim.step([{ type: "build", player: 0, kind: "wall", x: 4, y: 10 }]);
+    expect(sim.gold[0]).toBe(RULES.startGold - costOf("wall"));
+    const { id } = sim.towers[0]!;
+    expect(sim.whyNotBuild(0, "wall", 4, 10)).toBe("occupied");
+    expect(sim.whyNotBuild(0, "bolt", 5, 10)).toBe("occupied"); // only exactly in its place
+    sim.step([build(4, 10, "cannon")]);
+    expect(sim.towers).toHaveLength(1);
+    expect(sim.towers[0]).toMatchObject({ id, kind: "cannon", level: 1, spent: costOf("cannon") });
+    expect(sim.gold[0]).toBe(RULES.startGold - costOf("cannon"));
+    sim.step([{ type: "sell", player: 0, id }]);
+    expect(sim.gold[0]).toBe(RULES.startGold);
+    expect(sim.whyNotHere(4, 10)).toBeNull();
+  });
+
+  it("belong to the one who built them, and don't exist on the rivers", () => {
+    const duo = rich({ map: "open", players: 2 });
+    const y = duo.field.length - 6;
+    duo.step([{ type: "build", player: 0, kind: "wall", x: 20, y }]);
+    expect(duo.towers).toHaveLength(1);
+    expect(duo.whyNotBuild(1, "bolt", 20, y)).toBe("occupied");
+    expect(rich({ map: "switchback", players: 1 }).whyNotBuild(0, "wall", 6, 7)).toBe("noWalls");
+  });
+
+  /** One flyer, a wave of its own. */
+  function flight(map: MapId, players = 1): Sim {
+    const sim = rich({ map, players });
+    sim.step(Array.from({ length: players }, (_, player) => ({ type: "callWave", player }) as Command));
+    while (sim.enemies.length < players) sim.step();
+    sim.enemies.length = 1;
+    Object.assign(sim.enemies[0]!, { kind: "flyer", health: 1e6, maxHealth: 1e6 });
+    return sim;
+  }
+
+  it("flyers go straight to the core on every map, whatever the maze", () => {
+    for (const map of MAP_IDS) for (const players of [1, 2]) {
+      const sim = flight(map, players);
+      sim.warden.down = 1e6;
+      const start = sim.tick;
+      let isThrough = false;
+      for (let i = 0; i < 1500 && !isThrough; i++) {
+        sim.step();
+        isThrough = sim.events.some((e) => e.type === "leak");
+      }
+      expect(isThrough, `${map} ${players}`).toBe(true);
+      expect(sim.tick - start, `${map} ${players}`).toBeLessThan(700);
+    }
+  });
+
+  it("Cannons ignore flyers, Bolts and Mages don't", () => {
+    for (const [kind, hits] of [["cannon", false], ["bolt", true], ["mage", true]] as const) {
+      const sim = flight("open");
+      sim.step([build(6, 6, kind)]);
+      for (let i = 0; i < 200; i++) sim.step();
+      expect(sim.enemies.some((e) => e.kind === "flyer" && e.health < 1e6), kind).toBe(hits);
+    }
+  });
+
+  it("nobody has to wait for a flyer to build", () => {
+    const sim = flight("open");
+    while (sim.enemies[0]!.y < 9 * CELL) sim.step();
+    const at = { x: Math.floor(sim.enemies[0]!.x / CELL), y: Math.floor(sim.enemies[0]!.y / CELL) };
+    expect(sim.whyNotHere(at.x, at.y)).toBeNull();
+  });
+});
+
 describe("the Warden", { timeout: 30_000 }, () => {
   const inside = (sim: Sim) => sim as unknown as { enchant(e: Enemy, stats: TowerStats, isGreat: boolean): void };
   /** One enemy of a kind, right in front of the Warden, and no towers. */
@@ -621,7 +690,9 @@ describe("balance", { timeout: 60_000 }, () => {
     for (const map of ["switchback", "spiral"] as const) for (const players of [1, 2]) {
       const team = (plan: string) => Array.from({ length: players }, ROAD_PLANS[plan]!);
       expect(play(team("beginner, bolts"), { map }).won, map).toBe(false);
-      expect(play(team("good spots, cannons + ice"), { map }).won, map).toBe(true);
+      expect(play(team("good spots, three mages"), { map }).won, map).toBe(true);
+      // Flyers come, and Cannons can't reach them.
+      expect(play(team("good spots, cannons"), { map }).won, map).toBe(false);
     }
   });
 });

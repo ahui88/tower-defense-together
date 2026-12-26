@@ -5,8 +5,8 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, ROAR, TICKS_PER_SECOND, WARDEN, hasBoss, statsOf, type TowerKind } from "../config/gameData";
-import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
+import { CELL, ENEMIES, ROAR, TICKS_PER_SECOND, WARDEN, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
+import { ROAD, ROCK, type Field } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { ALWAYS, Fires } from "./fires";
@@ -17,7 +17,7 @@ import { Landmarks } from "./landmarks";
 import { ModelFiles } from "./modelFiles";
 import { Models } from "./models";
 import { MOODS, type Mood, type MoodId } from "./moods";
-import { WATER, buildRiver } from "./river";
+import { WATER, buildMeadow, buildRiver } from "./river";
 import { Smoke } from "./smoke";
 import { Spells, reachOf } from "./spells";
 import { TowerArt, type Blast } from "./towerArt";
@@ -81,6 +81,8 @@ export class Stage {
   private readonly warden: WardenArt;
   /** 0 = clear, 1 = the full downpour that announces a Warlord. */
   private gloom = 0;
+  /** The same for the snow before flyers. */
+  private frost = 0;
   private gates: [number, number, number][] = [];
   private shrine: { spot: [number, number, number]; size: number } = { spot: [0, 0, 0], size: 1 };
   /** Simple shapes that make way for the detailed ones. */
@@ -246,7 +248,7 @@ export class Stage {
       this.low = WATER;
       this.water = buildRiver(scene, field, this.shadows, keep).water;
     } else {
-      this.buildFlatField(field, keep, paint);
+      buildMeadow(scene, field, this.shadows, keep);
     }
     this.placeRocks(field, stone, keep);
     const { low } = this;
@@ -293,52 +295,6 @@ export class Stage {
     this.core.material = glow;
   }
 
-  /** The open field: a meadow without a river, because there the way is yours to make. */
-  private buildFlatField(
-    field: Field, keep: <T extends { dispose(): void }>(thing: T) => T, paint: (name: string, hex: string) => StandardMaterial,
-  ): void {
-    const { scene } = this;
-    const { width, length } = field;
-    const land = keep(MeshBuilder.CreateGround("land", { width: 300, height: 300 }, scene));
-    land.position.y = -0.35;
-    land.material = paint("land", "#56813f");
-    const rim = keep(MeshBuilder.CreateBox("rim", { width: width + 1, height: 0.6, depth: length + 1 }, scene));
-    rim.position.y = -0.32;
-    rim.material = paint("rim", "#8d7a5c");
-
-    const px = 32;
-    const texture = keep(new DynamicTexture("grid", { width: width * px, height: length * px }, scene, true));
-    const pen = texture.getContext() as CanvasRenderingContext2D;
-    const colors = { grass: ["#7fa957", "#79a252"], shared: ["#90b563", "#8aae5e"], road: ["#d6bd8f", "#cfb587"], rock: ["#8f8a94", "#88838d"] };
-    const isRoad = (x: number, y: number) =>
-      x < 0 || y < 0 || x >= width || y >= length || field.ground[y * width + x] === ROAD;
-    for (let y = 0; y < length; y++) {
-      for (let x = 0; x < width; x++) {
-        const cell = y * width + x;
-        const ground = field.ground[cell];
-        const shades = ground === ROAD ? colors.road : ground === ROCK ? colors.rock
-          : field.lane[cell] === SHARED && field.gates.length > 1 ? colors.shared : colors.grass;
-        pen.fillStyle = shades[(x + y) % 2]!;
-        pen.fillRect(x * px, y * px, px, px);
-        if (ground !== ROAD) continue;
-        // A darker edge where the road meets the grass.
-        pen.fillStyle = "#a88a5c";
-        const edge = 4;
-        if (!isRoad(x - 1, y)) pen.fillRect(x * px, y * px, edge, px);
-        if (!isRoad(x + 1, y)) pen.fillRect((x + 1) * px - edge, y * px, edge, px);
-        if (!isRoad(x, y - 1)) pen.fillRect(x * px, y * px, px, edge);
-        if (!isRoad(x, y + 1)) pen.fillRect(x * px, (y + 1) * px - edge, px, edge);
-      }
-    }
-    texture.update();
-    texture.anisotropicFilteringLevel = 8;
-    const plain = keep(MeshBuilder.CreateGround("field", { width, height: length }, scene));
-    const grass = paint("grass", "#ffffff");
-    grass.diffuseTexture = texture;
-    plain.material = grass;
-    plain.receiveShadows = true;
-  }
-
   /** The ridge between two lanes. */
   private placeRocks(field: Field, stone: StandardMaterial, keep: (mesh: Mesh) => Mesh): void {
     for (let y = 0; y < field.length; y++) {
@@ -367,7 +323,7 @@ export class Stage {
     this.enemies.clear();
     this.smoke.clear();
     this.warden.clear();
-    this.gloom = 0;
+    this.gloom = this.frost = 0;
     this.dim();
     this.arrows.clear();
     this.spells.clear();
@@ -387,7 +343,7 @@ export class Stage {
         if (this.hasModels) this.spells.burst(worldX(this.field, event.x), this.low, worldZ(this.field, event.y));
       } else if (event.type === "kill") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
-        const wasIce = this.enemies.fell(event.kind, x, z, this.low ? this.low - 0.08 : 0);
+        const wasIce = this.enemies.fell(event.kind, x, z, ENEMIES[event.kind].flies ? this.spells.groundAt(x, z) : this.low ? this.low - 0.08 : 0);
         if (wasIce) {
           // Killed by an ice mage's level 4, its own burst is already in the list.
           if (!events.some((e) => e.type === "burst" && e.x === event.x && e.y === event.y)) this.spells.burst(x, this.low, z);
@@ -401,7 +357,7 @@ export class Stage {
           if (!spot) continue;
           const yaw = Math.atan2(spot.x - x, spot.z - z);
           this.enemies.struck(id, yaw, 0, id, false);
-          this.dust(spot.x, this.low + 0.8, spot.z, yaw);
+          this.dust(spot.x, spot.y + 0.8, spot.z, yaw);
         }
       } else if (event.type === "rise") {
         this.warden.rose();
@@ -437,7 +393,11 @@ export class Stage {
     const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
     const yaw = Math.atan2(event.x - from.x, from.y - event.y);
     for (const id of struck) this.enemies.struck(id, yaw, 0, id, false);
-    const chest = this.low + 0.7;
+    // Up in the air it bursts up there.
+    const first = struck.length ? this.enemies.spotOf(struck[0]!) : undefined;
+    const isUp = !!first && ENEMIES[first.kind].flies === true;
+    const floor = isUp ? first.y : this.low;
+    const chest = floor + 0.7;
     if (path === "fire" && isGreat) {
       this.explode(event.x, event.y, reachOf(event), false);
       this.spells.landMeteor(x, this.low, z, reachOf(event));
@@ -445,19 +405,19 @@ export class Stage {
     } else if (path === "fire") {
       this.spells.landFire(x, chest, z, level);
     } else if (path === "ice") {
-      this.spells.landIce(x, this.low, z, reachOf(event));
+      this.spells.landIce(x, floor, z, reachOf(event));
     } else if (path === "storm") {
       const [towerX, towerZ] = [worldX(this.field, from.x), worldZ(this.field, from.y)];
       const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, event.shot);
       const way = [new Vector3(towerX + ox, oy, towerZ + oz)];
       if (isGreat) {
-        way.push(new Vector3(x, this.low + 0.2, z));
+        way.push(new Vector3(x, floor + 0.2, z));
         if (this.low === 0) this.spells.addScorch(x, z, 1.7);
         this.explode(event.x, event.y, reachOf(event) * 0.7, false);
       } else {
         for (const id of struck) {
           const spot = this.enemies.spotOf(id);
-          if (spot) way.push(new Vector3(spot.x, this.low + this.enemies.chestOf(spot.kind), spot.z));
+          if (spot) way.push(new Vector3(spot.x, spot.y + this.enemies.chestOf(spot.kind), spot.z));
         }
       }
       this.spells.strike(way, isGreat ? 2.4 : 0.55 + level * 0.2, isGreat);
@@ -475,7 +435,7 @@ export class Stage {
       const pitch = 0.3 + chance(shot, 5) * 0.25;
       for (const id of struck) this.enemies.struck(id, yaw, pitch, shot, true);
       if (struck.length === 0) this.groundArrow(x, z, yaw, false);
-      else this.dust(x, this.low + 0.75, z, yaw);
+      else this.dust(x, (this.enemies.spotOf(struck[0]!)?.y ?? this.low) + 0.75, z, yaw);
       return;
     }
     const reach = Math.max(1, Math.hypot(dx, dy));
@@ -559,6 +519,7 @@ export class Stage {
     this.smoke.draw(seconds, view.yaw);
     this.fires.draw(this.towers.glows, this.mood.fire, this.time, view.yaw);
     this.gatherClouds(sim, seconds);
+    if (this.frost > 0) this.drawSnow(view, this.frost);
     if (this.mood.isRaining || this.gloom > 0) this.drawRain(view, (this.mood.isRaining ? 1 : 0) + this.gloom);
 
     for (const pool of this.models.pools) pool.finish();
@@ -571,6 +532,7 @@ export class Stage {
       this.routes = sim.field.gates.map((_, player) => traceRoute(sim.field, sim.blocked, sim.distance, player));
     }
     const { field } = sim;
+    const close = Math.min(1, Math.max(0.4, this.camera.position.y / 26)); // smaller up close
     this.routes.forEach((usual, player) => {
       const isNew = ghost?.newRoute && ghost.lane === player;
       const pool = isNew ? this.models.newDot : this.models.dot;
@@ -579,7 +541,7 @@ export class Stage {
         dot.position.set(cellX(field, cell) + 0.5 - field.width / 2, this.low + 0.04, field.length / 2 - cellY(field, cell) - 0.5);
         // A ripple that runs from the gate to the core.
         const phase = (((i - this.time * 9) % 9) + 9) % 9;
-        dot.scaling.setAll((1 + Math.max(0, phase - 6) * 0.45) * (field.isFixed ? 0.55 : 1));
+        dot.scaling.setAll((1 + Math.max(0, phase - 6) * 0.45) * (field.isFixed ? 0.55 : 0.85) * close);
       });
     });
   }
@@ -666,7 +628,7 @@ export class Stage {
         z += Math.cos(heading) * lunge;
       }
       const facing = this.turn(-enemy.id, heading, Math.min(1, seconds * 10));
-      const wade = this.low ? this.low - 0.08 : 0;
+      const wade = this.feetOf(enemy, x, z);
       if (this.hasModels) {
         this.enemies.draw(enemy.id, enemy.kind, x, wade, z, facing, this.mood.fire, this.towers.glows, enemy.frozen > 0);
         this.spells.drawSuffering(enemy, x, wade, z, facing);
@@ -685,7 +647,7 @@ export class Stage {
         const width = enemy.kind === "boss" ? 2 : enemy.kind === "brute" ? 1.1 : 0.8;
         const height = BUILDS[enemy.kind].bar + 0.25; // clear of the arrows in its back
         const part = enemy.health / enemy.maxHealth;
-        this.placeBar(this.models.barBack.next(), x, this.low + height, z, width + 0.08, 0.2, towardCamera);
+        this.placeBar(this.models.barBack.next(), x, wade + 0.08 + height, z, width + 0.08, 0.2, towardCamera);
         const shift = (-width * (1 - part)) / 2;
         const isHot = enemy.burnTicks > 0;
         const isCold = enemy.slowTicks > 0 || enemy.frozen > 0;
@@ -693,11 +655,21 @@ export class Stage {
         colors.forEach((fill, i) => {
           // A touch closer to the camera, so it always sits on top of its background.
           const up = colors.length > 1 ? 0.03 - i * 0.06 : 0;
-          this.placeBar(fill.next(), x + along[0] * shift - Math.sin(yaw) * (0.04 - up), this.low + height + 0.05 + up,
+          this.placeBar(fill.next(), x + along[0] * shift - Math.sin(yaw) * (0.04 - up), wade + 0.13 + height + up,
             z + along[1] * shift - Math.cos(yaw) * (0.04 - up), width * part, 0.12 / colors.length, towardCamera);
         });
       }
     }
+  }
+
+  /** How high it stands, or flies: over the towers, and down on the crystal at the end. */
+  private feetOf(enemy: Enemy, x: number, z: number): number {
+    const wade = this.low ? this.low - 0.08 : 0;
+    if (!ENEMIES[enemy.kind].flies) return wade;
+    const [coreX, , coreZ] = this.shrine.spot;
+    const near = Math.min(1, Math.max(0, (Math.hypot(coreX - x, coreZ - z) - 2.2) / 3.5));
+    const bob = Math.sin(this.time * 2.1 + enemy.id) * 0.12;
+    return wade * (1 - near) + near * (1.55 + bob);
   }
 
   private stepX(enemy: Enemy): number {
@@ -742,7 +714,9 @@ export class Stage {
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
     const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
     const target = sim.enemy(shot.target);
-    const high = shot.path === "pierce" ? this.pierceHeight : this.low + (target ? this.enemies.chestOf(target.kind) : 0.2);
+    const spot = target && this.enemies.spotOf(target.id);
+    const isUp = target && ENEMIES[target.kind].flies;
+    const high = shot.path === "pierce" && !isUp ? this.pierceHeight : (isUp && spot ? spot.y : this.low) + (target ? this.enemies.chestOf(target.kind) : 0.2);
     this.arrows.drawShot(shot, t, new Vector3(towerX + ox, oy, towerZ + oz), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
   }
 
@@ -750,7 +724,8 @@ export class Stage {
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
     const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
     const target = sim.enemy(shot.target);
-    const high = this.low + (shot.isGreat ? 0.2 : target ? this.enemies.chestOf(target.kind) : 0.3);
+    const spot = target && ENEMIES[target.kind].flies ? this.enemies.spotOf(target.id) : undefined;
+    const high = (spot ? spot.y : this.low) + (shot.isGreat && !spot ? 0.2 : target ? this.enemies.chestOf(target.kind) : 0.3);
     this.spells.drawShot(shot, t, new Vector3(towerX + ox, oy, towerZ + oz), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
   }
 
@@ -784,6 +759,12 @@ export class Stage {
 
   /** Rain comes in before a Warlord does, and lasts until it is gone. */
   private gatherClouds(sim: Sim, seconds: number): void {
+    const areFlyersComing = !sim.isOver && ((sim.isBetweenWaves && hasFlyers(sim.wave + 1)) || sim.enemies.some((e) => ENEMIES[e.kind].flies) || (sim.phase === "wave" && hasFlyers(sim.wave)));
+    const frost = Math.max(0, Math.min(1, this.frost + (areFlyersComing ? seconds : -seconds) / 4));
+    if (frost !== this.frost) {
+      this.frost = frost;
+      this.dim();
+    }
     const isComing = !sim.isOver && ((sim.isBetweenWaves && hasBoss(sim.wave + 1)) || sim.isBossHere);
     const next = Math.max(0, Math.min(1, this.gloom + (isComing ? seconds : -seconds) / 4));
     if (next === this.gloom) return;
@@ -797,9 +778,23 @@ export class Stage {
     const dim = 1 - (this.mood.isRaining ? 0.1 : 0.2) * next;
     this.sky.intensity = this.mood.skyPower * dim;
     this.sun.intensity = this.mood.sunPower * (1 - 0.3 * next);
-    const back = Color3.FromHexString(this.mood.back);
+    // Snow light: paler and colder.
+    this.sun.diffuse = Color3.Lerp(Color3.FromHexString(this.mood.sun), new Color3(0.72, 0.84, 1), this.frost * 0.75);
+    const back = Color3.Lerp(Color3.FromHexString(this.mood.back), new Color3(0.8, 0.87, 0.93).scale(Math.min(1, this.mood.skyPower * 1.6)), this.frost * 0.5);
     const sad = Color3.Lerp(back, new Color3(0.27, 0.31, 0.34).scale(Math.min(1, this.mood.skyPower * 1.5)), next * 0.7);
     this.scene.clearColor = new Color4(sad.r, sad.g, sad.b, 1);
+  }
+
+  private drawSnow(view: CameraView, power: number): void {
+    for (let i = 0; i < 240 * power; i++) {
+      const flake = this.models.snow.next();
+      const wide = view.distance * 0.75;
+      const high = view.distance * 0.32;
+      const y = high - ((this.time * (1.7 + (i % 5) * 0.35) + i * 3.7) % (high + 0.5));
+      const drift = Math.sin(this.time * 0.8 + i) * 0.5;
+      flake.position.set(view.x + (((i * 0.618034) % 1) - 0.5) * wide * 2 + drift, y, view.z + (((i * 0.754878) % 1) - 0.5) * wide * 1.4 + drift * 0.6);
+      flake.scaling.setAll((view.distance / 30) * (0.7 + (i % 4) * 0.18));
+    }
   }
 
   private drawWarden(sim: Sim, alpha: number, seconds: number, yaw: number): void {

@@ -21,9 +21,9 @@ export interface MapData {
 }
 
 export const MAPS: Record<MapId, MapData> = {
-  switchback: { name: "Switchback", about: "The road is set. Find the best corners.", isFixed: true, health: [75, 75] },
+  switchback: { name: "Switchback", about: "The road is set. Find the best corners.", isFixed: true, health: [70, 70] },
   spiral: { name: "Spiral", about: "A long, winding road. The middle sees it all.", isFixed: true, health: [80, 80] },
-  open: { name: "Open field", about: "No road. Your towers are the maze.", isFixed: false, health: [100, 100] },
+  open: { name: "Open field", about: "No road. Your towers are the maze.", isFixed: false, health: [92, 92] },
 };
 
 export const isMapId = (value: unknown): value is MapId => typeof value === "string" && Object.hasOwn(MAPS, value);

@@ -24,7 +24,7 @@ function packModels(): Plugin {
     transformIndexHtml: () => [{
       tag: "meta",
       injectTo: "head",
-      attrs: { name: "claude:search", content: "A playable preview of a fantasy tower defense game. Build stone keeps with archers, gun bastions and mages of fire, ice or lightning beside a winding river, or make your own maze, train the knight who guards the crystal, and stop ten waves of masked raiders, hounds, trolls and their Warlord. Four kinds of light, from bright day to night." },
+      attrs: { name: "claude:search", content: "A playable preview of a fantasy tower defense game. Build stone keeps with archers, gun bastions and mages of fire, ice or lightning beside a winding river, or raise your own stone maze, train the knight who guards the crystal, and stop ten waves of masked raiders, hounds, trolls, carrion birds and their Warlord. Four kinds of light, from bright day to night." },
     }, {
       tag: "script",
       injectTo: "head-prepend",

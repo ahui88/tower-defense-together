@@ -433,6 +433,27 @@ def mage(level, element=None):
             crack(k * 2.4 + 0.8, 0.2, 5 + level, 0.011)
     return h, glow, {"deck": round(top + 0.09, 3), "flames": flames}
 
+def block(level):
+    """The Wall: rough old masonry you build mazes from. It fills its ground, so a row reads as one wall."""
+    rng = random.Random(150)
+    h = Heap()
+    for side in range(4):   # a few fallen stones at its foot
+        turn = side * math.pi / 2
+        for c in (-0.55, 0.15, 0.6):
+            u = c + rng.uniform(-0.12, 0.12)
+            x, y = math.cos(turn) * u + math.sin(turn) * 0.86, math.sin(turn) * u - math.cos(turn) * 0.86
+            h.slab((x, y, 0.06), (rng.uniform(0.2, 0.34), 0.2, rng.uniform(0.14, 0.24)), "stone", rng.uniform(0.1, 0.4), 0.2, turn + rng.uniform(-0.3, 0.3), rng.uniform(-0.2, 0.2))
+    wall(h, rng, 0.9, 0.86, 0, 0.78, 0.21, (), 0.16)
+    # The top: broad slabs, uneven, a few of them sunk or gone.
+    for i in range(4):
+        for k in range(4):
+            sunk = 0.09 if (i, k) in ((2, 1), (0, 3)) else 0   # two have sunk in, and weeds grow there
+            x, y = -0.645 + i * 0.43 + rng.uniform(-0.02, 0.02), -0.645 + k * 0.43 + rng.uniform(-0.02, 0.02)
+            h.slab((x, y, 0.79 - sunk + rng.uniform(-0.035, 0.035)), (rng.uniform(0.41, 0.45), rng.uniform(0.41, 0.45), 0.13), "stone", rng.uniform(0.3, 0.8), 0.14, rng.uniform(-0.06, 0.06), rng.uniform(-0.05, 0.05))
+    for x, y in ((0.62, 0.6), (-0.6, -0.64), (-0.2, 0.66)):   # what is left of a parapet
+        h.slab((x, y, 0.93), (rng.uniform(0.26, 0.38), 0.24, rng.uniform(0.16, 0.26)), "stone", rng.uniform(0.3, 0.7), 0.16, rng.uniform(-0.2, 0.2), rng.uniform(-0.08, 0.08))
+    return h, Heap(), {"deck": 0.8, "flames": []}
+
 def debris():
     """Pieces of the storm tower's top. The game lets them hang in the air and turn."""
     rng = random.Random(77)
@@ -503,15 +524,15 @@ def main():
     path = f"{OUT}/towers.json"
     info = json.load(open(path)) if os.path.exists(path) else {}
     levels = [1, 2, 3]
-    looks = {"keep": levels + ["4-pierce", "4-volley"], "cannon": levels, "mage": [1] + [f"{l}-{e}" for e in ("fire", "ice", "storm") for l in (2, 3, 4)]}
-    for kind, make in (("keep", keep), ("cannon", cannon), ("mage", mage)):
+    looks = {"block": [1], "keep": levels + ["4-pierce", "4-volley"], "cannon": levels, "mage": [1] + [f"{l}-{e}" for e in ("fire", "ice", "storm") for l in (2, 3, 4)]}
+    for kind, make in (("block", block), ("keep", keep), ("cannon", cannon), ("mage", mage)):
         for look in looks[kind]:
             name = f"{kind}{look}"
             if ONLY and name not in ONLY:
                 continue
             level, _, element = str(look).partition("-")
             h, glow, data = make(int(level), element) if element else make(int(level))
-            build(name, h, glow, {"fire": "burnt", "ice": "cold"}.get(element), 768 if kind == "mage" else None)
+            build(name, h, glow, {"fire": "burnt", "ice": "cold"}.get(element), {"mage": 768, "block": 512}.get(kind))
             info.setdefault(kind, {})[str(look)] = data
     info.pop("frost", None)
     if not ONLY or "debris" in ONLY:

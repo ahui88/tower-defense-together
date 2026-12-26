@@ -170,7 +170,7 @@ export type SimEvent =
 
 export type Refusal =
   | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
-  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "tooEarly" | "spawning" | "lastWave" | "voted";
+  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "noWalls" | "tooEarly" | "spawning" | "lastWave" | "voted";
 
 export const TOWER_SIZE = 2;
 
@@ -204,6 +204,9 @@ export class Sim {
   /** Where towers stand. */
   readonly taken: Uint8Array;
   distance: Int32Array;
+  /** The way for those who fly: straight over everything. */
+  private readonly open: Uint8Array;
+  private readonly airDistance: Int32Array;
   /** What happened in the latest tick. */
   events: SimEvent[] = [];
 
@@ -222,6 +225,8 @@ export class Sim {
     this.taken = new Uint8Array(field.ground.length);
     this.blocked = field.ground.map((g) => (g === ROCK || (field.isFixed && g !== ROAD) ? 1 : 0));
     this.distance = measureDistances(field, this.blocked);
+    this.open = new Uint8Array(field.ground.length);
+    this.airDistance = measureDistances(field, this.open);
     this.post = this.findPost();
     const { x, y } = this.post;
     this.warden = { x, y, lastX: x, lastY: y, level: 1, health: WARDEN.levels[0]!.health, down: 0, wait: 0, blows: 0, aim: 0 };
@@ -271,10 +276,11 @@ export class Sim {
     if (footprint.some((cell) => this.taken[cell])) return "occupied";
     if (field.isFixed) return null; // nothing built here can touch the road
 
-    if (this.enemies.some((e) => usesAny(field, e, footprint))) return "enemy";
+    const walking = this.enemies.filter((e) => !ENEMIES[e.kind].flies);
+    if (walking.some((e) => usesAny(field, e, footprint))) return "enemy";
     const distance = this.distancesWith(x, y);
     if (field.gates.some((gate) => distance[gate[0]!] === UNREACHABLE)) return "sealed";
-    if (this.enemies.some((e) => distance[e.to] === UNREACHABLE)) return "trapped";
+    if (walking.some((e) => distance[e.to] === UNREACHABLE)) return "trapped";
     return null;
   }
 
@@ -286,9 +292,24 @@ export class Sim {
   whyNotBuild(player: number, kind: TowerKind, x: number, y: number): Refusal | null {
     if (this.isOver) return "over";
     if (typeof kind !== "string" || !Object.hasOwn(TOWERS, kind) || this.gold[player] === undefined) return "missing";
-    const ground = this.whyNotHere(x, y, player);
-    if (ground) return ground;
-    return this.gold[player] < costOf(kind) ? "gold" : null;
+    const wall = this.wallFor(player, kind, x, y);
+    if (!wall) {
+      // On a fixed road there is nothing to wall in.
+      if (kind === "wall" && this.field.isFixed) return "noWalls";
+      const ground = this.whyNotHere(x, y, player);
+      if (ground) return ground;
+    }
+    return this.gold[player] < this.priceOf(player, kind, x, y) ? "gold" : null;
+  }
+
+  /** Your own wall exactly here, which a real tower may replace. */
+  wallFor(player: number, kind: TowerKind, x: number, y: number): Tower | undefined {
+    return kind === "wall" ? undefined : this.towers.find((t) => t.kind === "wall" && t.owner === player && t.x === x && t.y === y);
+  }
+
+  /** What was paid for the wall counts. */
+  priceOf(player: number, kind: TowerKind, x: number, y: number): number {
+    return costOf(kind) - (this.wallFor(player, kind, x, y)?.spent ?? 0);
   }
 
   whyNotUpgrade(player: number, id: number, path?: PathId): Refusal | null {
@@ -377,8 +398,15 @@ export class Sim {
       case "build": {
         const { kind, x, y } = command;
         if (this.whyNotBuild(player, kind, x, y)) return;
-        const cost = costOf(kind);
+        const cost = this.priceOf(player, kind, x, y);
+        const wall = this.wallFor(player, kind, x, y);
         this.gold[player]! -= cost;
+        if (wall) {
+          // The way stays closed the whole time, so a maze never opens while you rebuild it.
+          wall.kind = kind;
+          wall.spent += cost;
+          return;
+        }
         this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, path: null, spent: cost, wait: 0, charge: 0, aim: 0 });
         this.setGround(x, y, 1);
         return;
@@ -530,7 +558,8 @@ export class Sim {
         }
         enemy.walked -= enemy.stepLength;
         enemy.from = enemy.to;
-        enemy.to = nextCell(this.field, this.blocked, this.distance, enemy.from);
+        enemy.to = ENEMIES[enemy.kind].flies ? nextCell(this.field, this.open, this.airDistance, enemy.from)
+          : nextCell(this.field, this.blocked, this.distance, enemy.from);
         enemy.stepLength = stepLength(this.field, enemy.from, enemy.to);
       }
       const part = Math.min(enemy.walked, enemy.stepLength);
@@ -578,7 +607,8 @@ export class Sim {
     if (target) target.incoming -= damage;
 
     const splash = isGreat ? stats.greatSplash : stats.splash;
-    const struck = splash > 0 ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, splash))
+    const isLow = TOWERS[shot.kind].isGroundOnly;
+    const struck = splash > 0 ? this.enemies.filter((e) => !(isLow && ENEMIES[e.kind].flies) && isWithin(e.x - shot.toX, e.y - shot.toY, splash))
       : stats.jumps > 0 ? this.jump(shot, target, stats)
       : stats.pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, stats.range, stats.pierce))
       : target ? [target] : [];
@@ -646,7 +676,7 @@ export class Sim {
       fire.ticksLeft -= 1;
       if (!isBeat) continue;
       for (const enemy of this.enemies) {
-        if (isWithin(enemy.x - fire.x, enemy.y - fire.y, fire.reach)) ignite(enemy, fire.burn, BURN_BEAT * 2, 0);
+        if (!ENEMIES[enemy.kind].flies && isWithin(enemy.x - fire.x, enemy.y - fire.y, fire.reach)) ignite(enemy, fire.burn, BURN_BEAT * 2, 0);
       }
     }
     this.fires = this.fires.filter((f) => f.ticksLeft > 0);
@@ -713,6 +743,7 @@ export class Sim {
         tower.wait -= 1;
         continue;
       }
+      if (tower.kind === "wall") continue;
       const stats = statsOf(tower.kind, tower.level, tower.path);
       const targets = this.chooseTargets(tower, stats);
       if (targets.length === 0) continue;
@@ -766,6 +797,11 @@ export class Sim {
     const struck = isSweep ? this.closeToWarden() : [near[0]!];
     this.events.push({ type: "blow", x: near[0]!.x, y: near[0]!.y, struck: struck.map((e) => e.id), isSweep });
     for (const enemy of struck) this.hurt(enemy, stats.damage);
+  }
+
+  /** Enemies of all running waves that aren't dead or through yet, with those still to come. */
+  get enemiesLeft(): number {
+    return this.active.reduce((sum, w) => sum + w.left, 0);
   }
 
   /** Whether a Warlord is here, or about to come through the gate. */
@@ -835,6 +871,7 @@ export class Sim {
     const near: { enemy: Enemy; score: number }[] = [];
     for (const enemy of this.enemies) {
       if (enemy.incoming >= enemy.health) continue;
+      if (TOWERS[tower.kind].isGroundOnly && ENEMIES[enemy.kind].flies) continue;
       if (!isWithin(enemy.x - x, enemy.y - y, range)) continue;
       const isServed = (burn > 0 && enemy.burn >= burn && enemy.burnTicks > BURN_BEAT)
         || (slow > 0 && (enemy.frozen > 0 || (enemy.slow >= slowMax && (freezeAfter === 0 || enemy.firm > 0))));
@@ -861,7 +898,7 @@ export class Sim {
   }
 
   private wayLeft(enemy: Enemy): number {
-    return this.distance[enemy.to]! * (CELL / 10) + enemy.stepLength - enemy.walked;
+    return (ENEMIES[enemy.kind].flies ? this.airDistance : this.distance)[enemy.to]! * (CELL / 10) + enemy.stepLength - enemy.walked;
   }
 
   private advanceWaves(): void {

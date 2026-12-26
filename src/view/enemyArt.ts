@@ -17,7 +17,7 @@ const STEPS = 8;
 export const LAYER = { hidden: 1, enemies: 2, glow: 3 };
 /** WebGL's name for "only where something closer has been drawn already". */
 const GREATER = 0x0204;
-const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0", boss: "#e0402c" };
+const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0", boss: "#e0402c", flyer: "#c98a5a" };
 
 interface Build {
   size: number;
@@ -43,6 +43,7 @@ export const BUILDS: Record<EnemyKind, Build> = {
   runner: { size: 0.8, round: 1.14, eyes: [0.92, 0.5], bar: 1.35, fall: 0.3, chest: 0.66, girth: 0.12, shove: 0.13, arrows: 2 },
   brute: { size: 0.64, round: 0.93, eyes: [1.36, 0.5], bar: 2.05, fall: 0.7, chest: 1.1, girth: 0.36, shove: 0.035, arrows: 5 },
   boss: { size: 0.98, round: 1.42, eyes: [2.1, 0.78], bar: 3.5, fall: 1.1, chest: 1.65, girth: 0.52, shove: 0.012, arrows: 9 },
+  flyer: { size: 0.86, round: 1.15, eyes: [0.98, 0.6], bar: 1.75, fall: 0.55, chest: 0.8, girth: 0.16, shove: 0.12, arrows: 2 },
 };
 
 /** An arrow in a body, measured from its feet as if it faced forward. */
@@ -60,6 +61,8 @@ interface Track {
   isFrozen: boolean;
   kind: EnemyKind;
   x: number;
+  /** The height it is drawn at. */
+  y: number;
   z: number;
   walked: number;
   facing: number;
@@ -67,7 +70,8 @@ interface Track {
 }
 
 interface Fallen extends Track {
-  y: number;
+  /** Where it comes to lie. */
+  ground: number;
   age: number;
   side: number;
 }
@@ -92,7 +96,7 @@ export class EnemyArt {
 
   constructor(files: ModelFiles, hide: StandardMaterial) {
     const walk = (kind: EnemyKind) => Array.from({ length: STEPS }, (_, i) => files.model(`${kind}-${i}`, hide, true));
-    this.steps = { walker: walk("walker"), runner: walk("runner"), brute: walk("brute"), boss: walk("boss") };
+    this.steps = { walker: walk("walker"), runner: walk("runner"), brute: walk("brute"), boss: walk("boss"), flyer: walk("flyer") };
     const outline = (kind: EnemyKind) => {
       const flat = files.material(`${kind}Hidden`);
       flat.disableLighting = true;
@@ -106,7 +110,7 @@ export class EnemyArt {
         return ghost;
       });
     };
-    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute"), boss: outline("boss") };
+    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute"), boss: outline("boss"), flyer: outline("flyer") };
   }
 
   clear(): void {
@@ -120,10 +124,10 @@ export class EnemyArt {
     const build = BUILDS[kind];
     let track = this.tracks.get(id);
     // Each starts somewhere else in its walk, or they'd march like toy soldiers.
-    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, isFrozen, x, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
+    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, isFrozen, x, y, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
     track.isFrozen = isFrozen;
     track.walked += Math.hypot(x - track.x, z - track.z);
-    [track.x, track.z, track.facing, track.seen] = [x, z, facing, this.frame];
+    [track.x, track.y, track.z, track.facing, track.seen] = [x, y, z, facing, this.frame];
     const step = Math.floor((track.walked / build.round) * STEPS) % STEPS;
     const body = this.steps[kind][step]!.next();
     // Struck, it lurches with the blow and catches itself.
@@ -179,7 +183,7 @@ export class EnemyArt {
   }
 
   /** Where it was last drawn. */
-  spotOf(id: number): { x: number; z: number; kind: EnemyKind } | undefined {
+  spotOf(id: number): { x: number; y: number; z: number; kind: EnemyKind } | undefined {
     return this.tracks.get(id);
   }
 
@@ -203,7 +207,7 @@ export class EnemyArt {
       this.tracks.delete(best);
       return true;
     }
-    this.fallen.push({ ...this.tracks.get(best)!, y, age: 0, side: best % 2 ? 1 : -1 });
+    this.fallen.push({ ...this.tracks.get(best)!, ground: y, age: 0, side: best % 2 ? 1 : -1 });
     this.tracks.delete(best);
     return false;
   }
@@ -218,7 +222,7 @@ export class EnemyArt {
       const copy = this.steps[body.kind][Math.floor((body.walked / round) * STEPS) % STEPS]!.next();
       const pose = Quaternion.RotationYawPitchRoll(body.facing, 0, body.side * t * t * 1.5);
       copy.rotationQuaternion = pose;
-      copy.position.set(body.x, body.y + t * 0.1 - sink * 0.5, body.z);
+      copy.position.set(body.x, body.y + (body.ground - body.y) * t * t + t * 0.1 - sink * 0.5, body.z); // what flew drops out of the sky
       copy.scaling.setAll(size * (1 - sink * 0.25));
       const { x, y, z } = copy.position;
       for (const { spot, yaw, pitch } of body.stuck) this.arrows.drawStuck(pose, x, y, z, spot, yaw, pitch);

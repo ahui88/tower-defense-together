@@ -4,6 +4,21 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: Walls, flyers and snow (preview only)
+
+**Asked (Anthony):** sent three recordings of Lazerus TD.
+
+**Built**
+- Walls for 5 gold that become towers in place, flyers that ignore the maze, snow that announces them, a board that counts down to both, and a forest around the open field.
+
+**Learned (concepts)**
+- *Split a big decision in two:* first the shape of the maze, then what goes where. Each half is easier and more fun than both at once.
+- *Every strong plan needs a question it can't answer:* mazes had none, until something flew over them.
+
+**Next:** Anthony plays it. Then bigger enemies late in a match, or three Wardens to choose from.
+
+---
+
 ## 2026-12-26: The Warden and the Warlord (preview only)
 
 **Asked (Anthony):** take inspiration from a Lazerus TD video, write down what we can use, build some of it and preview it.

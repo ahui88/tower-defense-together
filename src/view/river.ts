@@ -69,38 +69,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
     }
   }
 
-  const px = 32;
-  const texture = keep(new DynamicTexture("meadow", { width: width * px, height: length * px }, scene, true));
-  const pen = texture.getContext() as CanvasRenderingContext2D;
-  for (let y = 0; y < length; y++) {
-    for (let x = 0; x < width; x++) {
-      const isShared = field.lane[y * width + x] === SHARED && field.gates.length > 1;
-      const isRock = field.ground[y * width + x] === ROCK;
-      // The squares stay just visible: you need them to place towers.
-      pen.fillStyle = isRock ? "#8a8590" : isShared ? ((x + y) % 2 ? "#87a955" : "#8bae59") : (x + y) % 2 ? "#6f9646" : "#739b49";
-      pen.fillRect(x * px, y * px, px, px);
-    }
-  }
-  // Blades, clover and flowers.
-  for (let i = 0; i < width * length * 9; i++) {
-    const x = chance(i, 1) * width * px;
-    const y = chance(i, 2) * length * px;
-    const kind = chance(i, 3);
-    pen.fillStyle = kind < 0.5 ? "rgba(60,120,40,.28)" : kind < 0.985 ? "rgba(170,196,110,.3)" : kind < 0.993 ? "#fff3c4" : "#ffd1dc";
-    const size = kind < 0.985 ? 2 : 4;
-    pen.fillRect(x, y, size, kind < 0.985 ? 6 : 4);
-  }
-  // Sandy, worn grass along the bank.
-  for (let y = 0; y < length; y++) for (let x = 0; x < width; x++) {
-    if (isRiver(x, y)) continue;
-    for (const [nx, ny, bx, by, bw, bh] of [[x - 1, y, 0, 0, 5, px], [x + 1, y, px - 5, 0, 5, px], [x, y - 1, 0, 0, px, 5], [x, y + 1, 0, px - 5, px, 5]] as const) {
-      if (!isRiver(nx, ny)) continue;
-      pen.fillStyle = "rgba(222,205,140,.6)";
-      pen.fillRect(x * px + bx, y * px + by, bw, bh);
-    }
-  }
-  texture.update();
-  texture.anisotropicFilteringLevel = 8;
+  const texture = paintGrass(scene, field, keep, isRiver);
   const meadow = keep(top.mesh("meadow", scene));
   const grass = paint("meadow", "#ffffff");
   grass.diffuseTexture = texture;
@@ -110,18 +79,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   cliff.material = paint("banks", "#ffffff");
   cliff.receiveShadows = true;
 
-  // ── The land around, as a frame with a hole for the field ──────────────────
-  const land = paint("land", "#678c41");
-  const far = 110;
-  for (const [w, d, x, z] of [
-    [far * 2 + width, far, 0, (length + far) / 2], [far * 2 + width, far, 0, -(length + far) / 2],
-    [far, length, (width + far) / 2, 0], [far, length, -(width + far) / 2, 0],
-  ] as const) {
-    const side = keep(MeshBuilder.CreateGround("land", { width: w, height: d }, scene));
-    side.position.set(x, -0.01, z);
-    side.material = land;
-    side.receiveShadows = true;
-  }
+  layLand(scene, field, keep, paint);
 
   // ── Water ──────────────────────────────────────────────────────────────────
   const bed = keep(MeshBuilder.CreateGround("bed", { width, height: length }, scene));
@@ -165,6 +123,109 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
     return m;
   };
   const reeds = stock.add("reeds", [reed(0, 0.95, 0), reed(0.12, 0.7, 0.05), reed(-0.1, 0.8, 0.08)], ["#c8d873", "#a8c45c", "#b8ce66"]);
+  for (let y = 0; y < length; y++) for (let x = 0; x < width; x++) {
+    const [cx, cz] = [x + 0.5 - width / 2, length / 2 - y - 0.5];
+    if (!isRiver(x, y)) continue;
+    const bank = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).find(([dx, dy]) => !isRiver(x + dx, y + dy) && field.ground[(y + dy) * width + x + dx] !== undefined);
+    if (!bank) continue;
+    // Close to the bank, out of the way of whoever walks in the middle.
+    const [ex, ez] = [cx + bank[0] * 0.36, cz - bank[1] * 0.36];
+    const what = chance(x, y, 20);
+    if (what < 0.2) rocks(ex, WATER + 0.02, ez, 0.7 + chance(x, y, 21) * 0.7, what * 40);
+    else if (what < 0.31) pads(ex, WATER + 0.03, ez, 0.8 + chance(x, y, 21) * 0.5, what * 60);
+    else if (what < 0.39) reeds(ex, WATER - 0.05, ez, 0.9 + chance(x, y, 21) * 0.4, what * 50);
+  }
+  plantForest(scene, field, stock);
+  return { water: ripples };
+}
+
+type Paint = (name: string, hex: string) => StandardMaterial;
+
+/** The open field: the same meadow and forest without a river, because there the way is yours to make. */
+export function buildMeadow(scene: Scene, field: Field, shadows: ShadowGenerator, keep: Keep): void {
+  const { width, length } = field;
+  const paint: Paint = (name, hex) => {
+    const m = keep(new StandardMaterial(name, scene));
+    m.diffuseColor = Color3.FromHexString(hex);
+    m.specularColor = Color3.Black();
+    return m;
+  };
+  const plain = keep(MeshBuilder.CreateGround("meadow", { width, height: length }, scene));
+  const grass = paint("meadow", "#ffffff");
+  grass.diffuseTexture = paintGrass(scene, field, keep, () => false);
+  plain.material = grass;
+  plain.receiveShadows = true;
+  layLand(scene, field, keep, paint);
+  plantForest(scene, field, new Stock(scene, shadows, keep));
+}
+
+/** Grass with squares that stay just visible: you need them to place towers. */
+function paintGrass(scene: Scene, field: Field, keep: Keep, isRiver: (x: number, y: number) => boolean): DynamicTexture {
+  const { width, length } = field;
+  const px = 32;
+  const texture = keep(new DynamicTexture("meadow", { width: width * px, height: length * px }, scene, true));
+  const pen = texture.getContext() as CanvasRenderingContext2D;
+  for (let y = 0; y < length; y++) {
+    for (let x = 0; x < width; x++) {
+      const isShared = field.lane[y * width + x] === SHARED && field.gates.length > 1;
+      const isRock = field.ground[y * width + x] === ROCK;
+      // The squares stay just visible: you need them to place towers.
+      pen.fillStyle = isRock ? "#8a8590" : isShared ? ((x + y) % 2 ? "#87a955" : "#8bae59") : (x + y) % 2 ? "#6f9646" : "#739b49";
+      pen.fillRect(x * px, y * px, px, px);
+    }
+  }
+  // Blades, clover and flowers.
+  for (let i = 0; i < width * length * 9; i++) {
+    const x = chance(i, 1) * width * px;
+    const y = chance(i, 2) * length * px;
+    const kind = chance(i, 3);
+    pen.fillStyle = kind < 0.5 ? "rgba(60,120,40,.28)" : kind < 0.985 ? "rgba(170,196,110,.3)" : kind < 0.993 ? "#fff3c4" : "#ffd1dc";
+    const size = kind < 0.985 ? 2 : 4;
+    pen.fillRect(x, y, size, kind < 0.985 ? 6 : 4);
+  }
+  // On the open field, the ground by the gate and the core is trampled bare, with a ragged edge.
+  if (!field.isFixed) for (let i = 0; i < width * 260; i++) {
+    const isTop = i % 2 === 0;
+    const deep = chance(i, 41) ** 0.8 * 2.5;
+    const [x, y] = [chance(i, 40) * width, isTop ? deep : length - deep];
+    const size = 5 + chance(i, 42) * 15 * (1 - deep / 3.2);
+    pen.fillStyle = ["rgba(122,98,64,.5)", "rgba(142,116,78,.45)", "rgba(104,84,56,.45)", "rgba(158,134,94,.35)"][i % 4]!;
+    pen.beginPath();
+    pen.ellipse(x * px, y * px, size, size * 0.7, chance(i, 43) * 3, 0, 7);
+    pen.fill();
+  }
+  // Sandy, worn grass along the bank.
+  for (let y = 0; y < length; y++) for (let x = 0; x < width; x++) {
+    if (isRiver(x, y)) continue;
+    for (const [nx, ny, bx, by, bw, bh] of [[x - 1, y, 0, 0, 5, px], [x + 1, y, px - 5, 0, 5, px], [x, y - 1, 0, 0, px, 5], [x, y + 1, 0, px - 5, px, 5]] as const) {
+      if (!isRiver(nx, ny)) continue;
+      pen.fillStyle = "rgba(222,205,140,.6)";
+      pen.fillRect(x * px + bx, y * px + by, bw, bh);
+    }
+  }
+  texture.update();
+  texture.anisotropicFilteringLevel = 8;
+  return texture;
+}
+
+function layLand(scene: Scene, field: Field, keep: Keep, paint: Paint): void {
+  const { width, length } = field;
+  // ── The land around, as a frame with a hole for the field ──────────────────
+  const land = paint("land", "#678c41");
+  const far = 110;
+  for (const [w, d, x, z] of [
+    [far * 2 + width, far, 0, (length + far) / 2], [far * 2 + width, far, 0, -(length + far) / 2],
+    [far, length, (width + far) / 2, 0], [far, length, -(width + far) / 2, 0],
+  ] as const) {
+    const side = keep(MeshBuilder.CreateGround("land", { width: w, height: d }, scene));
+    side.position.set(x, -0.01, z);
+    side.material = land;
+    side.receiveShadows = true;
+  }
+}
+
+function plantForest(scene: Scene, field: Field, stock: Stock): void {
+  const { width, length } = field;
   const crown = (d: number, h: number, y: number) => {
     const m = MeshBuilder.CreateCylinder("p", { diameterTop: d * 0.12, diameterBottom: d, height: h, tessellation: 7 }, scene);
     m.position.y = y;
@@ -180,18 +241,6 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   };
   const bushes = stock.add("bush", [ball(1, 0, 0.35, 0), ball(0.75, 0.5, 0.28, 0.1), ball(0.6, -0.42, 0.25, 0.2)], ["#6f9440", "#648a3a", "#7a9e48"]);
 
-  for (let y = 0; y < length; y++) for (let x = 0; x < width; x++) {
-    const [cx, cz] = [x + 0.5 - width / 2, length / 2 - y - 0.5];
-    if (!isRiver(x, y)) continue;
-    const bank = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).find(([dx, dy]) => !isRiver(x + dx, y + dy) && field.ground[(y + dy) * width + x + dx] !== undefined);
-    if (!bank) continue;
-    // Close to the bank, out of the way of whoever walks in the middle.
-    const [ex, ez] = [cx + bank[0] * 0.36, cz - bank[1] * 0.36];
-    const what = chance(x, y, 20);
-    if (what < 0.2) rocks(ex, WATER + 0.02, ez, 0.7 + chance(x, y, 21) * 0.7, what * 40);
-    else if (what < 0.31) pads(ex, WATER + 0.03, ez, 0.8 + chance(x, y, 21) * 0.5, what * 60);
-    else if (what < 0.39) reeds(ex, WATER - 0.05, ez, 0.9 + chance(x, y, 21) * 0.4, what * 50);
-  }
   // A forest around the field. The side near the camera stays low, so nothing hides the towers.
   for (let i = 0; i < 420; i++) {
     const [x, z] = [(chance(i, 30) - 0.5) * (width + 34), (chance(i, 31) - 0.5) * (length + 34)];
@@ -205,7 +254,6 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
     if (isClose || chance(i, 33) < 0.25) bushes(x, 0, z, size, i);
     else pines(x, 0, z, size * 1.1, i);
   }
-  return { water: ripples };
 }
 
 /** Collects flat-shaded quads and turns them into one mesh. */

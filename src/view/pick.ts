@@ -10,9 +10,10 @@ const HEIGHT: Record<TowerKind, [walls: number, top: number][]> = {
   bolt: [[1.05, 1.6], [1.25, 1.8], [1.5, 2.0], [1.7, 2.2]],
   cannon: [[0.6, 1.1], [0.75, 1.25], [0.9, 1.45]],
   mage: [[0.95, 1.8], [1.1, 1.95], [1.25, 2.1], [1.35, 2.2]],
+  wall: [[0.75, 0.75]],
 };
 /** Half the width of the building, and of what stands on it. The ground around it is free. */
-const WALLS: Record<TowerKind, number> = { bolt: 0.8, cannon: 0.8, mage: 0.55 };
+const WALLS: Record<TowerKind, number> = { bolt: 0.8, cannon: 0.8, mage: 0.55, wall: 1 };
 const CREW = 0.45;
 
 const TALLEST = 2.2;
