@@ -10,7 +10,7 @@ _2026-12-26. Anthony sent a [gameplay video](https://youtu.be/iS_tlT7vh-Y) as in
 - **The board in the corner** always answers three questions: what comes next, when the next boss comes, and when the next air wave comes.
 - **Towers glow:** purple, blue, orange. On dark ground you can tell the kinds apart at a glance.
 - **The hero's place is a hall of its own** in the middle, with a shop beside it. The player walks there between waves, buys an item and comes back.
-- **Small helpers for weaker players:** 25 gold for whoever leaked most, and weaker enemies after many leaks.
+- **Small helpers for weaker players:** 25 gold for a player who let enemies through and has the fewest kills, and weaker enemies after many leaks.
 
 ## What makes that map special
 
@@ -44,7 +44,7 @@ We take ideas, never names, characters, art or layouts.
 | 3 | **More waves with a trick each** | From 10 to 30 waves, then endless. Each new kind has one ability: shields, healing, splitting up | Large |
 | 4 | **Your own Warden** | Choose one of three before the match, such as a ranger, a knight or a mage, each with a different last stand | Medium |
 | 5 | **Trophies** | Stop a Warlord without losing a life and the Warden earns a relic, one of three to choose from | Medium |
-| 6 | **A hand for whoever struggles** | In a match for two, a little gold for the one who leaked most, as in the recordings | Small |
+| 6 | **A hand for whoever struggles** | In a match for two, a little gold for the one who let enemies through and has the fewest kills, as in the recordings | Small |
 | 7 | **A reward for perfect play** | No leaks: the next wave is a little tougher and pays more. Struggling: it eases off. Keeps strong and new players in the same match | Small |
 | 8 | **One great tower** | A single huge tower that needs one of every kind first. Something to save for | Medium |
 | 9 | **Moving a tower** | Pay a little to pick a tower up and put it elsewhere | Small |
