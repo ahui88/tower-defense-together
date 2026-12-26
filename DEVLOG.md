@@ -4,6 +4,21 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: The river (start of Milestone 2)
+
+**Decided (Anthony)**
+- The fixed maps become rivers cut into the land, after a Warcraft III custom map he remembered. Same idea, our own art.
+- Towers and enemies should look like more realistic fantasy. We work out one tower first.
+- Maybe a light that is bright or dark, changing or random.
+
+**Built:** `src/view/river.ts`: water, banks, forest. Only the picture changed; rules and balance are the same.
+
+**Not tested:** how smoothly it runs on a real computer or phone.
+
+**Next:** Anthony answers the questions about the first tower.
+
+---
+
 ## 2026-12-25: Maps and playing together (Milestone 1)
 
 **Decided (Anthony)**

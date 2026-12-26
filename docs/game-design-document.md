@@ -24,7 +24,9 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Area | Decision | Status |
 |---|---|---|
 | Format | Fixed mazes plus an open field to build your own maze; players pick a map. Replaces "co-op mazing on open ground" | **Decided** 2026-12-25 |
-| Look | Bright, stylized, low-poly fantasy | **Decided** 2026-12-25 |
+| Look: maps | Fixed roads are rivers cut into the land; the open field stays a meadow | **Decided** 2026-12-26 |
+| Look: towers and enemies | More realistic fantasy, replacing "bright, stylized, low-poly". One tower sets the style before the rest follow | **Direction** 2026-12-26, details open |
+| Light | Perhaps bright or dark, changing or random per match | **Idea** 2026-12-26 |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
 | Length | Endless; the score is the best wave reached | **Decided** 2026-12-25 |
