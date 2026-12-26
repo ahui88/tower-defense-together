@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CELL, RULES, TOWERS } from "../config/gameData";
+import { BURN_BEAT, CELL, FIRM_TICKS, RULES, TOWERS, costOf, statsOf, type PathId } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor } from "../config/maps";
 import { OPEN_PLANS, ROAD_PLANS, beginner, plansFor, play, serpentine } from "../bots/bots";
 import { replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
-import { Sim, footprintOf, type Command, type MatchSetup } from "./sim";
+import { Sim, footprintOf, type Command, type Enemy, type MatchSetup } from "./sim";
 
-const build = (x: number, y: number, kind: "bolt" | "cannon" | "frost" = "bolt"): Command =>
+const build = (x: number, y: number, kind: "bolt" | "cannon" | "mage" = "bolt"): Command =>
   ({ type: "build", player: 0, kind, x, y });
 
 /** A sim with plenty of gold. */
@@ -29,7 +29,7 @@ describe("building", () => {
   it("takes gold and blocks the ground", () => {
     const sim = new Sim();
     sim.step([build(4, 10)]);
-    expect(sim.gold[0]).toBe(RULES.startGold - TOWERS.bolt.cost);
+    expect(sim.gold[0]).toBe(RULES.startGold - costOf("bolt"));
     expect(sim.towerAt(5, 11)?.kind).toBe("bolt");
     expect(sim.whyNotHere(5, 11)).toBe("occupied");
     expect(sim.whyNotHere(6, 10)).toBeNull();
@@ -171,16 +171,18 @@ describe("waves", () => {
   });
 });
 
-describe("level 4", () => {
+describe("choices and spells", { timeout: 30_000 }, () => {
   const up = (id: number, path?: string): Command => ({ type: "upgrade", player: 0, id, ...(path && { path }) }) as Command;
   /** A level 4 Bolt beside the road, and enemies put exactly where we want them. */
-  function scene(path: "pierce" | "volley", spots: [number, number][], health = 1000): Sim {
+  function scene(path: PathId, spots: [number, number][], health = 1000, level = 4): Sim {
+    const kind = path === "pierce" || path === "volley" ? "bolt" : "mage";
     const sim = rich({ map: "switchback", players: 1 });
     let at: [number, number] | null = null;
     for (let y = 8; y < 18 && !at; y++) for (let x = 6; x < 12 && !at; x++) if (!sim.whyNotHere(x, y)) at = [x, y];
-    sim.step([build(...at!)]);
+    sim.step([build(...at!, kind)]);
     const { id } = sim.towers[0]!;
-    sim.step([up(id), up(id), up(id, path)]);
+    // Where there is nothing to choose, the path is ignored.
+    for (let i = 1; i < level; i++) sim.step([sim.whyNotUpgrade(0, id) === "choose" ? up(id, path) : up(id)]);
     sim.towers[0]!.wait = 10_000; // not yet
     sim.step([{ type: "callWave", player: 0 }]);
     for (let i = 0; i < 200 && sim.enemies.length < spots.length; i++) sim.step();
@@ -214,12 +216,12 @@ describe("level 4", () => {
     const before = sim.gold[0]!;
     sim.step([up(bolt.id, "volley"), up(bolt.id, "pierce")]);
     expect([bolt.level, bolt.path]).toEqual([4, "volley"]);
-    expect(before - sim.gold[0]!).toBe(TOWERS.bolt.paths[1]!.cost);
+    expect(before - sim.gold[0]!).toBe(TOWERS.bolt.paths[1]!.levels[0]!.cost);
     expect(sim.refundFor(bolt)).toBe(bolt.spent);
   });
 
   it("sends piercing arrows through everyone in line, near and far, and nobody else", () => {
-    const { damage } = TOWERS.bolt.paths[0]!;
+    const { damage } = TOWERS.bolt.paths[0]!.levels[0]!;
     // In line before and behind, beside the line, behind the tower, out of range.
     const sim = scene("pierce", [[3000, 0], [1500, 200], [5500, -300], [3000, 1200], [-2000, 0], [6500, 0]]);
     const target = sim.enemies[0]!;
@@ -228,13 +230,126 @@ describe("level 4", () => {
   });
 
   it("spreads a volley, two arrows at most for one enemy", () => {
-    const { damage } = TOWERS.bolt.paths[1]!;
+    const { damage } = TOWERS.bolt.paths[1]!.levels[0]!;
     expect(salvo(scene("volley", [[2000, 0]]))).toEqual([damage * 2]);
     const many = salvo(scene("volley", [[2000, 0], [1500, 900], [-2000, 0], [0, 2000], [0, -2000], [1000, 2000], [900, 900]]));
     expect(many.filter((d) => d === damage)).toHaveLength(5);
     expect(many.filter((d) => d === 0)).toHaveLength(2);
     const two = salvo(scene("volley", [[2000, 0], [-2000, 0]]));
     expect(two).toEqual([damage * 2, damage * 2]);
+  });
+
+  const inside = (sim: Sim) => sim as unknown as { fireTowers(): void; landShots(): void; sufferSpells(): void };
+  /** Lets only the spells work, with everyone standing still. */
+  function suffer(sim: Sim, ticks: number): void {
+    for (let i = 0; i < ticks; i++) {
+      inside(sim).sufferSpells();
+      sim.tick += 1;
+    }
+  }
+
+  it("fire burns on, spreads once from level 3, and stops", () => {
+    for (const level of [2, 3]) {
+      const stats = statsOf("mage", level, "fire");
+      const sim = scene("fire", [[2000, 0], [2900, 0], [3800, 0]], 1000, level);
+      for (const e of sim.enemies.slice(1)) e.incoming = 1000;
+      const [first, near, far] = sim.enemies as [Enemy, Enemy, Enemy];
+      expect(salvo(sim)).toEqual([stats.damage, 0, 0]);
+      sim.tick = 1;
+      suffer(sim, 400);
+      expect(1000 - first.health).toBe(stats.damage + (stats.burn * stats.burnTicks) / BURN_BEAT);
+      expect(near.health < 1000).toBe(level === 3);
+      expect(far.health).toBe(1000); // not on and on
+      expect(sim.enemies.every((e) => e.burnTicks === 0 && e.burn === 0)).toBe(true);
+    }
+  });
+
+  it("ice slows more with every hit, freezes on the third, and not again at once", () => {
+    const stats = statsOf("mage", 3, "ice");
+    const sim = scene("ice", [[2000, 0]], 1000, 3);
+    const [e] = sim.enemies as [Enemy];
+    const slows: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      sim.towers[0]!.wait = 0;
+      salvo(sim);
+      slows.push(e.slow);
+    }
+    expect(slows).toEqual([stats.slow, stats.slow * 2, stats.slowMax]);
+    expect(e.frozen).toBe(stats.freezeTicks);
+    sim.towers[0]!.wait = 10_000;
+    sim.step();
+    const at = [e.x, e.y];
+    for (let i = 0; i < stats.freezeTicks - 2; i++) sim.step();
+    expect([e.x, e.y]).toEqual(at);
+    suffer(sim, 1);
+    expect([e.frozen, e.firm]).toEqual([0, FIRM_TICKS]);
+    for (let i = 0; i < 3; i++) {
+      sim.towers[0]!.wait = 0;
+      salvo(sim);
+    }
+    expect(e.frozen).toBe(0);
+  });
+
+  it("frozen enemies burst when they thaw or die, and set off others", () => {
+    const { shatter } = statsOf("mage", 4, "ice");
+    const freeze = (e: Enemy) => Object.assign(e, { frozen: 5, shatter });
+    const thaw = scene("ice", [[2000, 0], [3000, 0], [5000, 0]]);
+    freeze(thaw.enemies[0]!);
+    const everyone = [...thaw.enemies];
+    suffer(thaw, 6);
+    expect(everyone.map((e) => 1000 - e.health)).toEqual([0, shatter, 0]);
+    // A chain: the first one's death kills the second, which was frozen too and reaches the third.
+    const chain = scene("ice", [[2000, 0], [3000, 0], [4000, 0]], shatter);
+    const three = [...chain.enemies];
+    freeze(three[0]!);
+    freeze(three[1]!);
+    three[2]!.health = shatter + 1;
+    three[0]!.burn = shatter;
+    three[0]!.burnTicks = 3;
+    chain.tick = 0;
+    suffer(chain, 1);
+    expect(chain.enemies).toEqual([three[2]]);
+    expect(three[2]!.health).toBe(1);
+  });
+
+  it("lightning jumps from one to the next, a little weaker each time, and farther in the river", () => {
+    const { damage, jumps, riverJumps } = statsOf("mage", 3, "storm");
+    const row = Array.from({ length: 7 }, (_, i): [number, number] => [1000 + i * 1000, 0]);
+    const sim = scene("storm", row, 1000, 3);
+    for (const e of sim.enemies.slice(1)) e.incoming = 1000;
+    const hurt = salvo(sim);
+    expect(hurt.filter((d) => d > 0)).toHaveLength(1 + jumps + riverJumps); // Switchback is a river
+    expect(hurt[0]).toBe(damage);
+    for (let i = 1; i <= jumps + riverJumps; i++) expect(hurt[i]).toBe(Math.trunc((hurt[i - 1]! * 85) / 100));
+  });
+
+  it("casts the great spell every fifth time", () => {
+    for (const path of ["fire", "storm"] as const) {
+      const stats = statsOf("mage", 4, path);
+      const sim = scene(path, [[2000, 0]], 100_000);
+      const [e] = sim.enemies as [Enemy];
+      const hits: number[] = [];
+      for (let i = 0; i < 10; i++) {
+        const before = e.health;
+        sim.towers[0]!.wait = 0;
+        salvo(sim);
+        hits.push(before - e.health);
+        e.burn = e.burnTicks = 0;
+      }
+      const cycle = [stats.damage, stats.damage, stats.damage, stats.damage, stats.greatDamage];
+      expect(hits, path).toEqual([...cycle, ...cycle]);
+      expect(e.incoming).toBe(0);
+      expect(sim.fires.length > 0).toBe(path === "fire");
+      expect(e.stunned > 0).toBe(path === "storm");
+    }
+  });
+
+  it("replays with every element to the same fingerprint", () => {
+    for (const element of ["fire", "ice", "storm"] as const) {
+      const { match } = play(beginner(["bolt", "bolt", element], 6), { map: "spiral" });
+      expect(match.sim.towers.some((t) => t.path === element && t.level === 4), element).toBe(true);
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint()).toBe(match.sim.fingerprint());
+    }
   });
 
   it("replays to the same fingerprint, with both choices", () => {
@@ -387,14 +502,14 @@ describe("balance", { timeout: 60_000 }, () => {
       if (/^(no maze|beginner)/.test(name)) expect(play(plan()).won, name).toBe(false);
     }
     expect(play(serpentine(6)).won).toBe(true);
-    expect(play(serpentine(6, ["cannon", "frost"])).won).toBe(true);
+    expect(play(serpentine(6, ["fire", "ice", "storm"])).won).toBe(true);
   });
 
   it("rewards a good mix on the fixed roads, alone and together", () => {
     for (const map of ["switchback", "spiral"] as const) for (const players of [1, 2]) {
       const team = (plan: string) => Array.from({ length: players }, ROAD_PLANS[plan]!);
       expect(play(team("beginner, bolts"), { map }).won, map).toBe(false);
-      expect(play(team("good spots, cannons + frost"), { map }).won, map).toBe(true);
+      expect(play(team("good spots, cannons + ice"), { map }).won, map).toBe(true);
     }
   });
 });

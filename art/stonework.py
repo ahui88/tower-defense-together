@@ -134,7 +134,7 @@ def boulders(h, rng, r, low=0.18, high=0.3):
 
 # ── What things are made of ──────────────────────────────────────────────────
 
-def material(name, image, normal, cold=False):
+def material(name, image, normal, style=None):
     """Paints color, dirt and soft shadow straight into light, so it can be baked in one go."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -189,7 +189,10 @@ def material(name, image, normal, cold=False):
         lift = N("ShaderNodeMath", operation="MAXIMUM"); L(low, lift.inputs[0])
         flat = N("ShaderNodeMath", operation="MULTIPLY"); L(up.outputs["Z"], flat.inputs[0]); flat.inputs[1].default_value = 0.55
         L(flat.outputs[0], lift.inputs[1]); L(lift.outputs[0], moss.inputs[1])
-        if cold:  # snow lies on whatever faces up, and frost creeps over the rest
+        if style == "burnt":  # soot, thickest where the fire licks upward
+            c = mix("MULTIPLY", 1.0, c, (0.52, 0.44, 0.40))
+            c = mix("MULTIPLY", 0.9, c, ramp(noise(3.6, 7, 0.7, (1, 1, 0.5)), (0.40, 0.22), (0.64, 1.0)))
+        elif style == "cold":  # snow lies on whatever faces up, and frost creeps over the rest
             c = mix("MULTIPLY", 1.0, c, (0.80, 0.93, 1.10))
             c = mix("MIX", ramp(noise(6, 7, 0.7), (0.50, 0.0), (0.66, 0.5)), c, (0.34, 0.42, 0.50))
             lies = N("ShaderNodeMath", operation="MULTIPLY")  # in drifts, not everywhere
@@ -203,6 +206,10 @@ def material(name, image, normal, cold=False):
         c = mix("MULTIPLY", 0.8, ramp(tint.outputs["Fac"], (0, (0.07, 0.045, 0.028)), (1, (0.24, 0.165, 0.105))), ramp(grain, (0.35, 0.3), (0.65, 1.0)))
     elif name == "iron":
         c = mix("MIX", ramp(noise(12, 6, 0.7), (0.45, 0.0), (0.62, 0.85)), (0.075, 0.075, 0.08), (0.17, 0.075, 0.035))  # rust
+    elif name == "copper":  # green where the rain runs
+        c = mix("MIX", ramp(noise(9, 7, 0.7, (1, 1, 0.4)), (0.46, 0.0), (0.60, 0.8)), (0.36, 0.155, 0.065), (0.12, 0.27, 0.21))
+    elif name == "cinder":  # glassy black rock
+        c = mix("MULTIPLY", 0.7, ramp(tint.outputs["Fac"], (0, (0.030, 0.026, 0.028)), (1, (0.085, 0.072, 0.070))), ramp(noise(16, 7, 0.7), (0.35, 0.4), (0.62, 1.0)))
     elif name == "cloth":
         c = mix("MULTIPLY", 0.7, mix("MULTIPLY", 0.6, (0.30, 0.035, 0.03), ramp(noise(9, 6, 0.7), (0.3, 0.3), (0.65, 1.0))), ramp(noise(60, 2), (0.3, 0.6), (0.6, 1.0)))
     elif name == "ice":
@@ -288,20 +295,21 @@ def bake(ob, kind, image, aims, samples, path, quality):
     sc.view_settings.view_transform = "Standard"
     image.save_render(path)
 
-def build(name, h, glow, cold=False):
+def build(name, h, glow, style=None, size=None):
     """Turns a heap of stones into a mesh with one baked picture for color and one for bumps."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    size = min(SIZE, size or SIZE)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
     ob, me = mesh_from(h, name)
-    image = bpy.data.images.new("color", SIZE, SIZE)
-    normal = bpy.data.images.new("normal", SIZE, SIZE)
+    image = bpy.data.images.new("color", size, size)
+    normal = bpy.data.images.new("normal", size, size)
     normal.colorspace_settings.name = "Non-Color"
-    names = ["stone", "mortar", "wood", "iron", "cloth", "slate", "ice"]
+    names = ["stone", "mortar", "wood", "iron", "cloth", "slate", "ice", "copper", "cinder"]
     aims = []
     for kind in names:
-        m, aim = material(kind, image, normal, cold)
+        m, aim = material(kind, image, normal, style)
         me.materials.append(m)
         aims.append(aim)
     tint = me.attributes.new("tint", "FLOAT", "FACE")
@@ -324,8 +332,8 @@ def build(name, h, glow, cold=False):
     bpy.context.view_layer.objects.active = ob
     bpy.ops.object.select_all(action="DESELECT")
     ob.select_set(True)
-    bake(ob, "EMIT", image, aims, 24, f"{OUT}/{name}.webp", 86)
-    bake(ob, "NORMAL", normal, aims, 4, f"{OUT}/{name}-n.webp", 82)
+    bake(ob, "EMIT", image, aims, 24, f"{OUT}/{name}.webp", 84)
+    bake(ob, "NORMAL", normal, aims, 4, f"{OUT}/{name}-n.webp", 60 if size < 1024 else 55)
     verts, tris = write_mesh(f"{OUT}/{name}.bin", me)
     if glow.faces:
         gob, gme = mesh_from(glow, "glow")

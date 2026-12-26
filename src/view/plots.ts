@@ -1,10 +1,9 @@
 // PLOTS: the ground a tower stands on. Each kind has its own, with grass left between two plots,
 // so towers side by side still read as separate buildings.
 //
-//   Bolt: flagstones    Cannon: scorched earth    Frost: snow
+//   Bolt: flagstones    Cannon: trampled earth    Mage: mossy stones, then ash, snow or wet slate
 
 import { DynamicTexture, MeshBuilder, type Scene } from "../core/babylon";
-import { TOWER_KINDS, type TowerKind } from "../config/gameData";
 import type { ModelFiles } from "./modelFiles";
 import type { Copies } from "./models";
 
@@ -20,6 +19,8 @@ function dice(seed: number): () => number {
     return ((n >>> 8) % 10_000) / 10_000;
   };
 }
+
+export type Ground = "bolt" | "cannon" | "mage" | "fire" | "ice" | "storm";
 
 type Pen = CanvasRenderingContext2D;
 
@@ -48,7 +49,21 @@ function speckle(pen: Pen, roll: () => number, colors: string[], count: number, 
   }
 }
 
-const PAINT: Record<TowerKind, (pen: Pen, roll: () => number) => void> = {
+/** Round flagstones, in rings. */
+function rings(pen: Pen, roll: () => number, low: number, spread: number, blue: number): void {
+  for (const [radius, count] of [[74, 17], [52, 12], [30, 7]] as const) {
+    for (let i = 0; i < count; i++) {
+      const t = (i / count) * Math.PI * 2 + radius;
+      const grey = low + Math.floor(roll() * spread);
+      pen.fillStyle = `rgb(${grey},${grey + 1},${grey + blue})`;
+      pen.beginPath();
+      pen.ellipse(PX / 2 + Math.cos(t) * radius, PX / 2 + Math.sin(t) * radius, 10, 12.5, t, 0, 7);
+      pen.fill();
+    }
+  }
+}
+
+const PAINT: Record<Ground, (pen: Pen, roll: () => number) => void> = {
   bolt(pen, roll) {
     patch(pen, roll, 88, 0.9, "#6d5b40");
     const step = 25;
@@ -64,15 +79,28 @@ const PAINT: Record<TowerKind, (pen: Pen, roll: () => number) => void> = {
     patch(pen, roll, 82, 0.12, "#4a3b2a");
     speckle(pen, roll, ["#2f2620", "#5e4c36", "#221d1a", "#7a6547"], 150, 62);
   },
-  frost(pen, roll) {
+  mage(pen, roll) {
+    patch(pen, roll, 88, 0.05, "#4f5a35");
+    rings(pen, roll, 104, 36, -14);
+  },
+  fire(pen, roll) {
+    patch(pen, roll, 90, 0.05, "#3b322b");
+    patch(pen, roll, 82, 0.05, "#221c19");
+    speckle(pen, roll, ["#16120f", "#4a4039", "#6b2a12", "#8a8078"], 150, 60);
+  },
+  storm(pen, roll) {
+    patch(pen, roll, 88, 0.05, "#38424a");
+    rings(pen, roll, 72, 30, 14);
+  },
+  ice(pen, roll) {
     patch(pen, roll, 90, 0.15, "#a9bccb");
     patch(pen, roll, 83, 0.15, "#dde8f0");
     speckle(pen, roll, ["#f4f9fc", "#b7cad8", "#ffffff"], 90, 60);
   },
 };
 
-export function makePlots(files: ModelFiles, scene: Scene): Record<TowerKind, Copies> {
-  const plots = TOWER_KINDS.map((kind, i) => {
+export function makePlots(files: ModelFiles, scene: Scene): Record<Ground, Copies> {
+  const plots = (Object.keys(PAINT) as Ground[]).map((kind, i) => {
     const texture = new DynamicTexture(`${kind}Plot`, PX, scene, true);
     const pen = texture.getContext() as Pen;
     PAINT[kind](pen, dice(17 + i));
@@ -94,5 +122,5 @@ export function makePlots(files: ModelFiles, scene: Scene): Record<TowerKind, Co
     ground.receiveShadows = true;
     return [kind, files.plain(ground)] as const;
   });
-  return Object.fromEntries(plots) as Record<TowerKind, Copies>;
+  return Object.fromEntries(plots) as Record<Ground, Copies>;
 }

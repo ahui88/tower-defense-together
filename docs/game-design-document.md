@@ -26,8 +26,9 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Format | Fixed mazes plus an open field to build your own maze; players pick a map. Replaces "co-op mazing on open ground" | **Decided** 2026-12-25 |
 | Look: maps | Fixed roads are rivers cut into the land; the open field stays a meadow | **Decided** 2026-12-26 |
 | Look: towers and enemies | More realistic fantasy, replacing "bright, stylized, low-poly". Gritty realism: weathered stone, iron, torchlight. The Bolt tower sets the style: an old stone keep with one visible archer per level: 1, 2 and 3. Level 4 is a rune tower with a mage (piercing) or a spiked fort with five archers (volley) | **Decided** 2026-12-26 (Anthony); the two level 4 buildings are Claude's proposal |
-| Look: space | Towers fill about 80% of their ground and each kind stands on its own: flagstones, scorched earth or snow. Side by side they must read as separate buildings | **Decided** 2026-12-26 (Anthony asked for more distinction) |
-| Look: the rest | Cannon: a low round bastion with a gun and its crew. Frost: a slim, snowed-in ruin holding a shard of ice. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Proposal** 2026-12-26, built overnight as a preview while Anthony slept; waiting for his approval |
+| Look: space | Towers fill about 80% of their ground and each kind stands on its own: flagstones, trampled earth, mossy stones, then ash, snow or wet slate for the Mage. Side by side they must read as separate buildings | **Decided** 2026-12-26 (Anthony asked for more distinction) |
+| Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Proposal** 2026-12-26, in the preview; Anthony likes the shooting and animation |
+| Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal) |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | Built as a preview 2026-12-26, waiting for approval |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
@@ -116,9 +117,21 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 |---|---|---|---|---|---|
 | Bolt | 20 | 5 | 1.0 | 5 | Cheap damage, and the bricks of your maze |
 | Cannon | 60 | 14, splash 1.5 cells | 0.74 | 5 | Groups |
-| Frost | 40 | 3, slows 35% for 2 s, splash 1.5 cells | 1.0 | 4.5 | Makes every other tower better |
+| Mage | 40 | 12, then fire, ice or lightning | 0.83 | 5 | Your choice; see below |
 
-- Two upgrades per tower. Each costs 1.5 × the previous price and doubles the damage. Frost also slows more: 45%, then 55%.
+- Bolt and Cannon: two upgrades. Each costs 1.5 × the previous price and doubles the damage.
+- **The Mage replaces Frost, and chooses its element at level 2** (decided 2026-12-26 by Anthony, who took Claude's proposal). Levels 2, 3 and 4 cost 50, 90 and 160.
+
+  | | Level 2 | Level 3 | Level 4 |
+  |---|---|---|---|
+  | **Fire** | Burns for 3 seconds | The fire spreads to everyone close, once | Every fifth spell is a meteor that leaves the ground burning |
+  | **Ice** | Slows, and every hit slows more, up to 40% | The third hit freezes for 0.8 s | Frozen enemies burst and hurt those around them |
+  | **Lightning** | Jumps to 2 more | Jumps 4 times, 5 in the river | Every fifth spell is a huge strike that stuns for 1 s |
+
+  - Level 4 spells cast themselves, so they work the same on a phone and online.
+  - After thawing, an enemy can't be frozen again for 5 seconds. Without that, one ice mage held whole waves still.
+  - Idea for later: elements that react, such as lightning that jumps farther between chilled enemies.
+  - This uses up the elements planned as a draft every 5 waves (4.4), which needs a new idea before Milestone 3.
 - **The Bolt has a level 4, and you choose what it becomes** (decided 2026-12-26 by Anthony). It costs 90 and can't be changed later, only sold.
   - *Piercing arrows:* 45 damage to everyone in line, out to 6 cells.
   - *Volley:* 5 arrows of 12 damage, two at most for one enemy, out to 5 cells.

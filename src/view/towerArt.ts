@@ -4,16 +4,21 @@
 //   Bolt:   a square keep with one archer per level. Level 4 is a rune tower whose mage makes the
 //           arrows pierce, or a spiked fort with five archers who shoot together
 //   Cannon: a low round bastion. The gun turns, kicks back and smokes; its crew covers its ears
-//   Frost:  a slim ruin with ice growing out of its cracks and a shard floating in iron claws
+//   Mage:   a slim round tower, open at the top. Fire, ice or lightning slowly takes it over
 
-import { Color3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
-import { TOWERS, TOWER_KINDS, type PathId, type TowerKind } from "../config/gameData";
+import { Color3, Vector3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
+import { TOWERS, TOWER_KINDS, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import type { ModelFiles } from "./modelFiles";
 import { Copies } from "./models";
-import { makePlots } from "./plots";
+import { makePlots, type Ground } from "./plots";
 
 type Pose = "rest" | "draw" | "loose" | "cast";
 type Person = "ranger" | "guard" | "mage";
+
+/** Who stands on a Mage's tower. */
+const ROBED: Record<string, string> = { none: "novice", fire: "pyro", ice: "cryo", storm: "stormer" };
+/** The iron rods of the lightning towers: how many, turned how far, how far out and how high they end. */
+const RODS = [null, null, { count: 2, turn: 2.5, out: 0.59, up: 2.07 }, { count: 3, turn: 0.6, out: 0.59, up: 2.43 }, { count: 4, turn: 0.6, out: 0.66, up: 2.24 }];
 
 interface TowerInfo {
   /** Height of the boards people stand on. */
@@ -22,7 +27,7 @@ interface TowerInfo {
 }
 
 /** The names of the files. */
-const BUILDING: Record<TowerKind, string> = { bolt: "keep", cannon: "cannon", frost: "frost" };
+const BUILDING: Record<TowerKind, string> = { bolt: "keep", cannon: "cannon", mage: "mage" };
 
 /** People are bigger than they'd really be, or you couldn't see them from up here. */
 const PERSON_SIZE = 0.5;
@@ -30,7 +35,7 @@ const PERSON_SIZE = 0.5;
 /** Buildings leave a strip of their ground free, so neighbors don't melt into one big castle. */
 const SLIM = 0.8;
 /** And they are lower than built, so a tower hides less of the one behind it. */
-const LOW: Record<TowerKind, number> = { bolt: 0.65, cannon: 0.74, frost: 0.68 };
+const LOW: Record<TowerKind, number> = { bolt: 0.65, cannon: 0.74, mage: 0.7 };
 
 /** Who stands where on the keep. */
 const CREW: Record<string, { who: Person; x: number; z: number }[]> = {
@@ -63,6 +68,10 @@ export interface Glow {
   seed: number;
   /** How big the light is; 1 if left out. */
   size?: number;
+  /** How much a flame lights up around it; 1 if left out. Many flames together need less each. */
+  glare?: number;
+  /** It lies on the ground. */
+  isLow?: boolean;
 }
 
 /** A gun that went off this frame. */
@@ -97,14 +106,19 @@ export interface TowerLook {
   hasTarget: boolean;
   /** Ticks until the next shot, as in the rules. */
   wait: number;
+  /** Shots since the last great spell. */
+  charge: number;
 }
 
 export class TowerArt {
   /** Fire and magic of this frame, for the stage to light up. */
   readonly glows: Glow[] = [];
   readonly blasts: Blast[] = [];
-  readonly splinter: Copies;
-  private readonly plots: Record<TowerKind, Copies>;
+  /** Sparks between iron rods, and clouds above the greatest lightning towers. */
+  readonly arcs: { a: Vector3; b: Vector3; seed: number; often: number }[] = [];
+  readonly clouds: { x: number; y: number; z: number; charge: number; seed: number }[] = [];
+  readonly ice: StandardMaterial;
+  private readonly plots: Record<Ground, Copies>;
   /** By look: "bolt1", "bolt4-volley", … */
   private readonly walls: Record<string, Copies>;
   private readonly runes: Record<string, Copies>;
@@ -112,17 +126,20 @@ export class TowerArt {
   private readonly shades: Record<string, Copies>;
   private readonly people = new Map<string, Copies>();
   private readonly guns: Copies[];
-  private readonly shards: Copies[];
+  private readonly debris: Copies;
   private info = {} as Record<string, Record<string, TowerInfo>>;
   private readonly watches = new Map<number, Watch>();
   /** Where the last shots of a tower left from, by the tower's middle. */
   private readonly origins = new Map<string, [number, number, number][]>();
   private frame = 0;
-  private readonly ice: StandardMaterial;
 
   constructor(private readonly files: ModelFiles, cloth: StandardMaterial) {
     const levels = [1, 2, 3];
-    const looks = TOWER_KINDS.flatMap((kind) => [...levels, ...TOWERS[kind].paths.map((path) => `4-${path.id}`)].map((look) => ({ kind, look })));
+    const looks = TOWER_KINDS.flatMap((kind) => {
+      const own = TOWERS[kind].levels.length;
+      const chosen = TOWERS[kind].paths.flatMap((path) => path.levels.map((_, i) => `${own + 1 + i}-${path.id}`));
+      return [...levels.slice(0, own), ...chosen].map((look) => ({ kind, look }));
+    });
     const each = (make: (kind: TowerKind, look: number | string) => Copies) =>
       Object.fromEntries(looks.map(({ kind, look }) => [`${kind}${look}`, make(kind, look)]));
     this.plots = makePlots(files, files.scene);
@@ -143,20 +160,24 @@ export class TowerArt {
       return material;
     };
     const runes = glowing("runes", "#7fd8ff");
+    const embers = glowing("embers", "#ff7a1f");
+    const sparks = glowing("sparks", "#a9b8ff");
     this.runes = {
       "bolt4-pierce": files.model("keep4-pierce-glow", runes, false),
-      cannon3: files.model("cannon3-glow", glowing("embers", "#ff8a2a"), false),
-      frost2: files.model("frost2-glow", runes, false),
-      frost3: files.model("frost3-glow", runes, false),
+      cannon3: files.model("cannon3-glow", embers, false),
+      ...Object.fromEntries([2, 3, 4].map((level) => [`mage${level}-fire`, files.model(`mage${level}-fire-glow`, embers, false)])),
+      "mage4-ice": files.model("mage4-ice-glow", runes, false),
+      "mage3-storm": files.model("mage3-storm-glow", sparks, false),
+      "mage4-storm": files.model("mage4-storm-glow", sparks, false),
     };
     for (const name of ["ranger-rest", "ranger-draw", "ranger-loose", "guard-rest", "guard-draw", "guard-loose",
-      "mage-rest", "mage-cast", "gunner-rest", "gunner-fire"]) {
+      "gunner-rest", "gunner-fire",
+      ...["mage", ...Object.values(ROBED)].flatMap((who) => [`${who}-rest`, `${who}-cast`])]) {
       this.people.set(name, files.model(name, cloth, false));
     }
     this.guns = levels.map((level) => files.model(`gun${level}`, cloth, true));
     this.ice = files.material("ice");
-    this.shards = levels.map((level) => files.model(`shard${level}`, this.ice, true));
-    this.splinter = files.model("splinter", this.ice, false);
+    this.debris = files.painted("debris");
   }
 
   async load(): Promise<void> {
@@ -176,6 +197,8 @@ export class TowerArt {
   beginFrame(): void {
     this.glows.length = 0;
     this.blasts.length = 0;
+    this.arcs.length = 0;
+    this.clouds.length = 0;
     this.frame += 1;
     // Forget towers that were sold.
     if (this.frame % 300 === 0) for (const [id, watch] of this.watches) if (watch.seen < this.frame - 5) this.watches.delete(id);
@@ -185,14 +208,14 @@ export class TowerArt {
     const { id, kind, level, path, x, y, z, wait } = tower;
     const look = `${level}${path ? `-${path}` : ""}`;
     const info = this.info[BUILDING[kind]]![look]!;
-    this.plots[kind].next().position.set(x, 0.03, z);
+    this.plots[kind === "mage" && path ? (path as Ground) : kind].next().position.set(x, 0.03, z);
     for (const copies of [this.walls, this.shades, this.runes]) {
       const part = copies[kind + look]?.next();
       part?.position.set(x, y, z);
       part?.scaling.set(SLIM, LOW[kind], SLIM);
     }
     info.flames.forEach(([fx, fy, fz], i) => {
-      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: path === "pierce" && i < 2, isFlame: true, seed: id * 7 + i });
+      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: path === "pierce" && i < 2, isFlame: true, seed: id * 7 + i, size: path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: path === "fire" ? 1.1 - level * 0.2 : 1 });
     });
 
     let watch = this.watches.get(id);
@@ -207,7 +230,7 @@ export class TowerArt {
     const deck = y + info.deck * LOW[kind];
     if (kind === "bolt") this.drawArchers(tower, CREW[kind + look]!, deck, watch, hasFired, time);
     else if (kind === "cannon") this.drawGun(tower, deck, watch, hasFired, time);
-    else this.drawIce(tower, deck, watch, time);
+    else this.drawMage(tower, deck, hasFired, time);
   }
 
   private drawArchers({ id, path, x, z, facing, hasTarget, wait }: TowerLook, team: (typeof CREW)[string], deck: number, watch: Watch, hasFired: boolean, time: number): void {
@@ -223,7 +246,7 @@ export class TowerArt {
         return [p.x * SLIM + Math.sin(facing) * ahead, deck + 1.5 * PERSON_SIZE, p.z * SLIM + Math.cos(facing) * ahead];
       }));
     }
-    const { cooldown } = TOWERS.bolt;
+    const { cooldown } = statsOf("bolt", 1, null);
     const isLoosing = wait > cooldown * 0.72;
     const isDrawing = hasTarget && wait < cooldown * 0.5;
     team.forEach((person, i) => {
@@ -261,7 +284,7 @@ export class TowerArt {
     gun.scaling.setAll(SLIM);
     if (level === 3) this.glows.push({ x, y: deck + 0.62 * SLIM, z, isMagic: false, isFlame: false, seed: id, size: 0.6 });
 
-    const { cooldown } = TOWERS.cannon;
+    const { cooldown } = statsOf("cannon", 1, null);
     const isFiring = (hasTarget && wait < cooldown * 0.3) || wait > cooldown * 0.72;
     GUNNERS[level - 1]!.forEach(({ x: side, z: back }, i) => {
       const spot = { x: side * SLIM, z: back * SLIM };
@@ -271,33 +294,41 @@ export class TowerArt {
     });
   }
 
-  private drawIce({ id, level, x, z }: TowerLook, deck: number, watch: Watch, time: number): void {
-    const since = time - watch.at;
-    const pulse = Math.max(0, 1 - since / 0.5);
-    const high = deck + (0.42 + level * 0.07) * LOW.frost + Math.sin(time * 1.3 + id) * 0.035;
-    const shard = this.shards[level - 1]!.next();
-    shard.position.set(x, high, z);
-    shard.rotation.y = time * 0.5 + id;
-    shard.scaling.setAll((1 + pulse * 0.16) * SLIM);
+  private drawMage({ id, level, path, x, y, z, facing, hasTarget, wait, charge }: TowerLook, deck: number, hasFired: boolean, time: number): void {
+    const { cooldown, greatEvery } = statsOf("mage", level, path);
+    const isCasting = wait > cooldown * 0.55 || (hasTarget && wait < cooldown * 0.12);
+    const turn = facing + (hasTarget ? 0 : Math.sin(time * 0.3 + id * 2.1) * 0.8);
+    const size = PERSON_SIZE * (1.06 + level * 0.03); // alone up there, and growing with the power
+    this.placePerson(`${ROBED[path ?? "none"]!}-${isCasting ? "cast" : "rest"}`, x, deck + Math.sin(time * 1.5 + id) * 0.008, z, turn, size);
+    const [sx, sy, sz] = STAFF[isCasting ? "cast" : "rest"];
+    const tip: [number, number, number] = [(sx * Math.cos(turn) + sz * Math.sin(turn)) * size, deck + sy * size, (-sx * Math.sin(turn) + sz * Math.cos(turn)) * size];
     // A preview (id 0 or less) must not move the shots of the tower it hovers over.
-    if (id > 0) this.origins.set(`${x},${z}`, [[0, high + 0.2, 0]]);
-    this.glows.push({ x, y: high, z, isMagic: true, isFlame: false, seed: id * 7, size: 1 + level * 0.25 + pulse * 1.2 });
-    const splinters = [0, 3, 6][level - 1]!;
-    for (let i = 0; i < splinters; i++) {
-      const angle = (i * Math.PI * 2) / splinters + time * 0.9 + id;
-      const splinter = this.splinter.next();
-      const far = (0.44 + pulse * 0.25) * SLIM;
-      splinter.position.set(x + Math.cos(angle) * far, high + Math.sin(time * 1.7 + i * 2) * 0.09, z + Math.sin(angle) * far);
-      splinter.rotation.set(0.3, -angle, 0.35);
-      splinter.scaling.setAll(0.85);
-    }
+    const isGreatNext = greatEvery > 0 && charge === 0 && path === "storm"; // it just let go of the great one
+    if (hasFired && id > 0) this.origins.set(`${x},${z}`, [isGreatNext ? [0, y + 2.6, 0] : tip]);
+    const glow = { x: x + tip[0], y: tip[1], z: z + tip[2], seed: id * 7 + 5 };
+    if (path === "fire") this.glows.push({ ...glow, y: tip[1] - 0.08, isMagic: false, isFlame: true, size: 0.4 + level * 0.12 + (isCasting ? 0.3 : 0) });
+    else this.glows.push({ ...glow, isMagic: true, isFlame: false, size: (path ? 0.6 + level * 0.12 : 0.55) * (isCasting ? 1.5 : 1) });
+    if (path !== "storm") return;
+
+    const { count, turn: start, out, up } = RODS[level]!;
+    const tips = Array.from({ length: count }, (_, i) => {
+      const t = (i * Math.PI * 2) / count + start;
+      return new Vector3(x + Math.cos(t) * out * SLIM, y + up * LOW.mage, z + Math.sin(t) * out * SLIM);
+    });
+    tips.forEach((a, i) => this.arcs.push({ a, b: tips[(i + 1) % count]!, seed: id * 5 + i, often: (isCasting ? 0.6 : 0.08) + level * 0.06 }));
+    if (level < 4) return;
+    const debris = this.debris.next();
+    debris.position.set(x, y + 1.72 * LOW.mage + Math.sin(time * 0.8 + id) * 0.05, z);
+    debris.rotation.y = time * 0.22 + id;
+    debris.scaling.setAll(1.05);
+    this.clouds.push({ x, y: y + 2.6, z, charge: Math.min(1, charge / Math.max(1, greatEvery - 1)), seed: id });
   }
 
-  private placePerson(name: string, x: number, y: number, z: number, turn: number): void {
+  private placePerson(name: string, x: number, y: number, z: number, turn: number, size = PERSON_SIZE): void {
     const body = this.people.get(name)!.next();
     body.position.set(x, y, z);
     body.rotation.y = turn;
-    body.scaling.setAll(PERSON_SIZE);
+    body.scaling.setAll(size);
   }
 
   /** Where the latest shot of the tower standing here came from, measured from its middle. */
@@ -309,7 +340,7 @@ export class TowerArt {
 
 /** A rough copy of a tower's outline, slightly smaller, so it stays hidden inside. */
 function shadeOf(kind: TowerKind, look: number | string, scene: Scene): Mesh {
-  const level = typeof look === "number" ? look : 4;
+  const level = typeof look === "number" ? look : Number(look[0]);
   const isVolley = look === "4-volley";
   const parts: Mesh[] = [];
   const add = (mesh: Mesh, x: number, y: number, z: number) => {
@@ -335,12 +366,9 @@ function shadeOf(kind: TowerKind, look: number | string, scene: Scene): Mesh {
       for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) add(box(0.16, tall), x * 0.763, tall / 2, z * 0.763);
     }
   } else {
-    const top = [1.0, 1.3, 1.65][level - 1]!;
-    add(round(0.72, 0.46, top), 0, top / 2, 0);
-    if (level > 1) {
-      const tall = level === 2 ? 0.6 : 0.9;
-      for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) add(box(0.1, tall), x * 0.73, tall / 2, z * 0.73);
-    }
+    const top = [1.25, 1.45, 1.65, look === "4-storm" ? 1.45 : 1.8][level - 1]!;
+    add(round(0.82, 0.66, top), 0, top / 2, 0);
+    if (look === "4-ice") add(round(0.4, 0.05, 2.6), -0.3, 1.6, 0.28);
   }
   return Mesh.MergeMeshes(parts, true)!;
 }

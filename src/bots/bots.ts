@@ -1,7 +1,7 @@
 // BOTS: scripted players. They measure balance, not fun: which plan wins too easily, and on
 // the open field, is a maze really worth more than the same gold spent without one?
 
-import { TOWERS, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
+import { costOf, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import { Match } from "../sim/match";
 import { cellX, cellY, traceRoute } from "../sim/paths";
@@ -60,28 +60,40 @@ const routeOf = (sim: Sim, me: number) => traceRoute(sim.field, sim.blocked, sim
 /** Where my lane starts, so plans made for one player fit any lane. */
 const laneLeft = (sim: Sim, me: number) => (me === 0 ? 0 : sim.field.width - 20);
 
+/** What a tower on the shopping list is, and becomes. */
+export type Element = "fire" | "ice" | "storm";
+export type Item = "bolt" | "cannon" | Element;
+const kindOf = (item: Item): TowerKind => (item === "bolt" || item === "cannon" ? item : "mage");
+
 /** What Bolts become at level 4. "both" takes turns. */
-export type Choice = PathId | "both" | "never";
+export type Choice = "pierce" | "volley" | "both" | "never";
 
-const pathFor = (choice: Choice, tower: Tower): PathId =>
-  choice === "both" || choice === "never" ? (tower.id % 2 ? "pierce" : "volley") : choice;
+/** Mages take turns through the elements of the list. */
+function pathFor(sim: Sim, tower: Tower, choice: Choice, mix: Item[]): PathId {
+  if (tower.kind === "mage") {
+    const elements = mix.filter((i): i is Element => kindOf(i) === "mage");
+    const mages = sim.towers.filter((t) => t.kind === "mage" && t.owner === tower.owner);
+    return elements[mages.indexOf(tower) % elements.length] ?? "fire";
+  }
+  return choice === "both" || choice === "never" ? (tower.id % 2 ? "pierce" : "volley") : choice;
+}
 
-const upgradeOf = (me: number, tower: Tower, choice: Choice): Command =>
-  ({ type: "upgrade", player: me, id: tower.id, ...(hasChoice(tower) && { path: pathFor(choice, tower) }) });
+const upgradeOf = (sim: Sim, me: number, tower: Tower, choice: Choice, mix: Item[]): Command & { type: "upgrade" } =>
+  ({ type: "upgrade", player: me, id: tower.id, ...(hasChoice(tower) && { path: pathFor(sim, tower, choice, mix) }) });
 
 /** Upgrades the tower that watches the most of the route. */
-function upgradeBest(sim: Sim, me: number, choice: Choice = "both"): Command | null {
+function upgradeBest(sim: Sim, me: number, choice: Choice = "both", mix: Item[] = []): Command | null {
   const route = routeOf(sim, me);
   const best = mine(sim, me)
-    .filter((t) => t.level < maxLevel(t.kind) && !(choice === "never" && hasChoice(t)))
+    .filter((t) => t.level < maxLevel(t.kind) && !(choice === "never" && t.kind === "bolt" && hasChoice(t)))
     .map((t) => ({ t, value: watched(sim, route, t.kind, t.x, t.y) / upgradeCost(t) }))
     .sort((a, b) => b.value - a.value)[0]?.t;
-  return best && sim.gold[me]! >= upgradeCost(best) ? upgradeOf(me, best, choice) : null;
+  return best && sim.gold[me]! >= upgradeCost(best) ? upgradeOf(sim, me, best, choice, mix) : null;
 }
 
 /** How many steps of the route a tower here would reach. */
 function watched(sim: Sim, route: number[], kind: TowerKind, x: number, y: number): number {
-  const reach = TOWERS[kind].range / 1000;
+  const reach = statsOf(kind, 1, null).range / 1000;
   const cx = towerCenter(x) / 1000;
   const cy = towerCenter(y) / 1000;
   return route.filter((c) =>
@@ -89,16 +101,16 @@ function watched(sim: Sim, route: number[], kind: TowerKind, x: number, y: numbe
 }
 
 /** Repeats a shopping list forever. */
-const cycle = (mix: TowerKind[]) => (sim: Sim, me: number) => mix[mine(sim, me).length % mix.length]!;
+const cycle = (mix: Item[]) => (sim: Sim, me: number) => kindOf(mix[mine(sim, me).length % mix.length]!);
 
 // ── A beginner: any free spot beside the road, front to back, few upgrades ───
 
-export function beginner(mix: TowerKind[], maxTowers = 24, choice: Choice = "both"): Plan {
+export function beginner(mix: Item[], maxTowers = 24, choice: Choice = "both"): Plan {
   const pick = cycle(mix);
   return (sim, me) => {
     const kind = pick(sim, me);
-    if (mine(sim, me).length >= maxTowers) return upgradeBest(sim, me, choice);
-    if (sim.gold[me]! < TOWERS[kind].cost) return null;
+    if (mine(sim, me).length >= maxTowers) return upgradeBest(sim, me, choice, mix);
+    if (sim.gold[me]! < costOf(kind)) return null;
     const route = routeOf(sim, me);
     for (let i = 3; i < route.length; i += 2) {
       const x = cellX(sim.field, route[i]!);
@@ -109,7 +121,7 @@ export function beginner(mix: TowerKind[], maxTowers = 24, choice: Choice = "bot
         if (command && sim.field.isFixed) return command;
       }
     }
-    return upgradeBest(sim, me);
+    return upgradeBest(sim, me, choice, mix);
   };
 }
 
@@ -129,15 +141,15 @@ export function wallSpots(walls: number): [number, number][] {
  * Builds the walls strictly in order, closed side first, then upgrades. From the second
  * wall on, `special` towers take the middle of each wall, where they see most of the route.
  */
-export function serpentine(walls: number, special: TowerKind[] = [], choice: Choice = "both"): Plan {
+export function serpentine(walls: number, special: Item[] = [], choice: Choice = "both"): Plan {
   const spots = wallSpots(walls);
   return (sim, me) => {
     const left = laneLeft(sim, me);
     const index = spots.findIndex(([x, y]) => !sim.towerAt(x + left, y));
-    if (index < 0) return upgradeBest(sim, me, choice);
+    if (index < 0) return upgradeBest(sim, me, choice, special);
     const [x, y] = spots[index]!;
     const isMiddle = index >= 9 && x >= 6 && x <= 12;
-    const kind = isMiddle && special.length > 0 ? special[(x / 2) % special.length]! : "bolt";
+    const kind = isMiddle && special.length > 0 ? kindOf(special[(x / 2) % special.length]!) : "bolt";
     return build(sim, me, kind, x + left, y);
   };
 }
@@ -149,20 +161,19 @@ export function serpentine(walls: number, special: TowerKind[] = [], choice: Cho
  * all towers together shoot? With `maze: false` the same player may not change the route,
  * which makes the two a fair test of what mazing is worth.
  */
-export function thoughtful(mix: TowerKind[], maze: boolean, choice: Choice = "both", maxTowers = Infinity): Plan {
+export function thoughtful(mix: Item[], maze: boolean, choice: Choice = "both", maxTowers = Infinity): Plan {
   const pick = cycle(mix);
-  const power = (kind: TowerKind, level: number) => {
-    const data = TOWERS[kind];
-    const hits = data.splash > 0 ? 2 : 1;
-    // Frost earns its keep by slowing, so count it like a Bolt that costs the same.
-    const damage = kind === "frost" ? (data.cost / 20) * 5 * 2 ** (level - 1) : (level > data.damage.length ? 60 : statsOf(kind, level, null).damage * hits);
-    return damage / data.cooldown;
+  const power = (kind: TowerKind, level: number, path: PathId | null) => {
+    const { damage, cooldown, splash, arrows, pierce, burn, burnTicks, slowMax, jumps } = statsOf(kind, level, path);
+    const hits = (splash > 0 || pierce > 0 ? 2 : 1) * arrows + jumps * 0.7;
+    // Ice earns its keep by slowing, so what it adds to others counts as its own.
+    return (damage * hits + (burn * burnTicks) / 10 + slowMax * level * 0.3) / cooldown;
   };
   return (sim, me) => {
     const route = routeOf(sim, me);
     const team = mine(sim, me);
     const reach = team.map((t) => watched(sim, route, t.kind, t.x, t.y));
-    const now = team.reduce((sum, t, i) => sum + power(t.kind, t.level) * reach[i]!, 0);
+    const now = team.reduce((sum, t, i) => sum + power(t.kind, t.level, t.path) * reach[i]!, 0);
     let best: Command | null = null;
     let bestRate = 0;
     const consider = (command: Command, rate: number) => {
@@ -173,15 +184,15 @@ export function thoughtful(mix: TowerKind[], maze: boolean, choice: Choice = "bo
     };
 
     team.forEach((t, i) => {
-      if (choice === "never" && hasChoice(t)) return;
-      const command = upgradeOf(me, t, choice);
-      if (command.type !== "upgrade" || sim.whyNotUpgrade(me, t.id, command.path)) return;
-      const extra = (power(t.kind, t.level + 1) - power(t.kind, t.level)) * reach[i]!;
+      if (choice === "never" && t.kind === "bolt" && hasChoice(t)) return;
+      const command = upgradeOf(sim, me, t, choice, mix);
+      if (sim.whyNotUpgrade(me, t.id, command.path)) return;
+      const extra = (power(t.kind, t.level + 1, command.path ?? t.path) - power(t.kind, t.level, t.path)) * reach[i]!;
       consider(command, extra / upgradeCost(t));
     });
 
     const kind = pick(sim, me);
-    if (team.length >= maxTowers || sim.gold[me]! < TOWERS[kind].cost) return best;
+    if (team.length >= maxTowers || sim.gold[me]! < costOf(kind)) return best;
     const span = maze ? 2 : 4;
     const near = new Set<number>();
     for (const cell of route) {
@@ -195,35 +206,38 @@ export function thoughtful(mix: TowerKind[], maze: boolean, choice: Choice = "bo
       const command = build(sim, me, kind, x, y);
       if (!command) continue;
       if (sim.field.isFixed) {
-        consider(command, (power(kind, 1) * watched(sim, route, kind, x, y)) / TOWERS[kind].cost);
+        consider(command, (power(kind, 1, null) * watched(sim, route, kind, x, y)) / costOf(kind));
         continue;
       }
       const distance = sim.distancesWith(x, y);
       if (!maze && distance[route[0]!] !== sim.distance[route[0]!]) continue;
       const newRoute = traceRoute(sim.field, sim.blockedWith(x, y), distance, me);
-      const after = team.reduce((sum, t) => sum + power(t.kind, t.level) * watched(sim, newRoute, t.kind, t.x, t.y), 0)
-        + power(kind, 1) * watched(sim, newRoute, kind, x, y);
-      consider(command, (after - now) / TOWERS[kind].cost);
+      const after = team.reduce((sum, t) => sum + power(t.kind, t.level, t.path) * watched(sim, newRoute, t.kind, t.x, t.y), 0)
+        + power(kind, 1, null) * watched(sim, newRoute, kind, x, y);
+      consider(command, (after - now) / costOf(kind));
     }
     return best;
   };
 }
 
-const MIX: TowerKind[] = ["bolt", "bolt", "bolt", "cannon", "bolt", "frost"];
+const MIX: Item[] = ["bolt", "bolt", "ice", "cannon", "bolt", "fire", "bolt", "storm"];
 
 export const OPEN_PLANS: Record<string, () => Plan> = {
   "no maze, bolts": () => thoughtful(["bolt"], false),
   "no maze, cannons": () => thoughtful(["cannon"], false),
   "no maze, mixed": () => thoughtful(MIX, false),
-  "no maze, frost + cannons": () => thoughtful(["cannon", "frost"], false),
+  "no maze, ice + cannons": () => thoughtful(["cannon", "ice"], false),
+  "no maze, lightning": () => thoughtful(["storm"], false),
   "loose maze, bolts": () => thoughtful(["bolt"], true),
   "loose maze, mixed": () => thoughtful(MIX, true),
   "2 walls, bolts": () => serpentine(2),
   "3 walls, bolts": () => serpentine(3),
   "6 walls, bolts": () => serpentine(6),
-  "3 walls, cannon + frost": () => serpentine(3, ["cannon", "frost"]),
-  "6 walls, cannon + frost": () => serpentine(6, ["cannon", "frost"]),
-  "beginner: beside the path": () => beginner(["bolt", "bolt", "cannon", "frost"]),
+  "3 walls, cannon + ice": () => serpentine(3, ["cannon", "ice"]),
+  "3 walls, three mages": () => serpentine(3, ["fire", "ice", "storm"]),
+  "6 walls, cannon + ice": () => serpentine(6, ["cannon", "ice"]),
+  "6 walls, three mages": () => serpentine(6, ["fire", "ice", "storm"]),
+  "beginner: beside the path": () => beginner(["bolt", "bolt", "cannon", "ice"]),
 };
 
 /** On a fixed road there's no maze to plan, only what to buy and where to put it. */
@@ -236,8 +250,12 @@ export const ROAD_PLANS: Record<string, () => Plan> = {
   "10 strong bolts, no level 4": () => thoughtful(["bolt"], false, "never", 10),
   "good spots, cannons": () => thoughtful(["cannon"], false),
   "good spots, mixed": () => thoughtful(MIX, false),
-  "good spots, frost + bolts": () => thoughtful(["bolt", "bolt", "frost"], false),
-  "good spots, cannons + frost": () => thoughtful(["cannon", "cannon", "frost"], false),
+  "good spots, fire": () => thoughtful(["fire"], false),
+  "good spots, ice": () => thoughtful(["ice"], false),
+  "good spots, lightning": () => thoughtful(["storm"], false),
+  "good spots, three mages": () => thoughtful(["fire", "storm", "ice"], false),
+  "good spots, ice + bolts": () => thoughtful(["bolt", "bolt", "ice"], false),
+  "good spots, cannons + ice": () => thoughtful(["cannon", "cannon", "ice"], false),
 };
 
 export const plansFor = (map: MapId) => (map === "open" ? OPEN_PLANS : ROAD_PLANS);

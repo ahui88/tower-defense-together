@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { towerUnder } from "./view/pick";
-import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, type PathId, type TowerKind } from "./config/gameData";
+import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, statsOf, type PathId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -290,7 +290,7 @@ function upgrade(path?: PathId): void {
   else send({ type: "upgrade", player: me, id: selected, ...(path && { path }) });
 }
 
-/** Q and E at the level where a tower offers two ways to go. */
+/** Q, E and R at the level where a tower offers more than one way to go. */
 function choosePath(index: number): void {
   const tower = match.sim.towers.find((t) => t.id === selected);
   if (tower && hasChoice(tower)) upgrade(TOWERS[tower.kind].paths[index]?.id);
@@ -497,7 +497,7 @@ window.addEventListener("keydown", (event) => {
   switch (event.code) {
     case "Space": return call();
     case "KeyU": return upgrade();
-    case "KeyQ": case "KeyE": return choosePath(PATH_KEYS.indexOf(event.code.slice(3)));
+    case "KeyQ": case "KeyE": case "KeyR": return choosePath(PATH_KEYS.indexOf(event.code.slice(3)));
     case "KeyX": case "Delete": return sell();
     case "KeyF": return toggleSpeed();
     case "KeyP": return togglePause();
@@ -607,7 +607,7 @@ function stepsInReach(kind: TowerKind, at: Spot): number {
     for (const cell of traceRoute(field, blocked, distance, i)) {
       const dx = (cellX(field, cell) + 0.5) * CELL - towerCenter(at.x);
       const dy = (cellY(field, cell) + 0.5) * CELL - towerCenter(at.y);
-      if (dx * dx + dy * dy <= TOWERS[kind].range ** 2) seen.add(cell);
+      if (dx * dx + dy * dy <= statsOf(kind, 1, null).range ** 2) seen.add(cell);
     }
   });
   return seen.size;

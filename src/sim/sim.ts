@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  CELL, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, WAVES, maxLevel, pathOf, statsOf,
+  BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, maxLevel, pathOf, statsOf,
   type EnemyKind, type PathId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type MapId } from "../config/maps";
@@ -40,12 +40,14 @@ export interface Tower {
   x: number;
   y: number;
   level: number;
-  /** What it became at the last level. */
+  /** What it became, once you chose. */
   path: PathId | null;
   /** All the gold in it, for the refund. */
   spent: number;
   /** Ticks until it can fire again. */
   wait: number;
+  /** Shots since the last great spell. */
+  charge: number;
   /** The last enemy it fired at (0 = none), so the picture can turn the barrel. */
   aim: number;
 }
@@ -70,6 +72,16 @@ export interface Enemy {
   lastY: number;
   slow: number;
   slowTicks: number;
+  /** Damage per beat, how long it still burns, and how far that jumps to others. */
+  burn: number;
+  burnTicks: number;
+  spread: number;
+  /** Ice hits so far, ticks it stays frozen, ticks it can't be frozen again, and what it does to others when it bursts. */
+  chill: number;
+  frozen: number;
+  firm: number;
+  shatter: number;
+  stunned: number;
   /** Damage already flying toward it, so towers don't waste shots. */
   incoming: number;
 }
@@ -79,6 +91,8 @@ export interface Shot {
   kind: TowerKind;
   level: number;
   path: PathId | null;
+  /** The great spell of the last level. */
+  isGreat: boolean;
   target: number;
   fromX: number;
   fromY: number;
@@ -86,6 +100,16 @@ export interface Shot {
   toX: number;
   toY: number;
   ticks: number;
+  ticksLeft: number;
+}
+
+/** Burning ground. */
+export interface Fire {
+  id: number;
+  x: number;
+  y: number;
+  reach: number;
+  burn: number;
   ticksLeft: number;
 }
 
@@ -103,8 +127,10 @@ export type Phase = "ready" | "break" | "wave" | "won" | "lost";
 
 /** Things worth showing. Never read by the rules. */
 export type SimEvent =
-  /** `struck`: the enemies it hurt. With `isThrough`, it flew on past the target. */
-  | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean }
+  /** `struck`: the enemies it hurt, for lightning in the order it jumped. With `isThrough`, it flew on past the target. */
+  | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean; path: PathId | null; level: number; isGreat: boolean }
+  /** A frozen enemy bursts. */
+  | { type: "burst"; x: number; y: number }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
   | { type: "gift"; from: number; to: number; amount: number }
@@ -134,6 +160,7 @@ export class Sim {
   towers: Tower[] = [];
   enemies: Enemy[] = [];
   shots: Shot[] = [];
+  fires: Fire[] = [];
   /** Who has lost their connection. */
   readonly away: boolean[];
   /** Who wants the next wave now. It starts when everyone present does. */
@@ -215,7 +242,7 @@ export class Sim {
     if (typeof kind !== "string" || !Object.hasOwn(TOWERS, kind) || this.gold[player] === undefined) return "missing";
     const ground = this.whyNotHere(x, y, player);
     if (ground) return ground;
-    return this.gold[player] < TOWERS[kind].cost ? "gold" : null;
+    return this.gold[player] < costOf(kind) ? "gold" : null;
   }
 
   whyNotUpgrade(player: number, id: number, path?: PathId): Refusal | null {
@@ -277,6 +304,7 @@ export class Sim {
       this.phase = "lost";
     } else {
       this.landShots();
+      this.sufferSpells();
       this.fireTowers();
       this.advanceWaves();
     }
@@ -292,9 +320,9 @@ export class Sim {
       case "build": {
         const { kind, x, y } = command;
         if (this.whyNotBuild(player, kind, x, y)) return;
-        const cost = TOWERS[kind].cost;
+        const cost = costOf(kind);
         this.gold[player]! -= cost;
-        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, path: null, spent: cost, wait: 0, aim: 0 });
+        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, path: null, spent: cost, wait: 0, charge: 0, aim: 0 });
         this.setGround(x, y, 1);
         return;
       }
@@ -403,7 +431,8 @@ export class Sim {
     const enemy: Enemy = {
       id, kind, lane, wave, health, maxHealth: health,
       from: cell, to: cell, walked: 0, stepLength: 0,
-      x, y, lastX: x, lastY: y, slow: 0, slowTicks: 0, incoming: 0,
+      x, y, lastX: x, lastY: y, slow: 0, slowTicks: 0,
+      burn: 0, burnTicks: 0, spread: 0, chill: 0, frozen: 0, firm: 0, shatter: 0, stunned: 0, incoming: 0,
     };
     this.enemies.push(enemy);
     this.enemyById.set(id, enemy);
@@ -418,8 +447,9 @@ export class Sim {
       if (enemy.slowTicks > 0) {
         walk = Math.trunc((walk * (100 - enemy.slow)) / 100);
         enemy.slowTicks -= 1;
-        if (enemy.slowTicks === 0) enemy.slow = 0;
+        if (enemy.slowTicks === 0) enemy.slow = enemy.chill = 0;
       }
+      if (enemy.frozen > 0 || enemy.stunned > 0) walk = 0;
       enemy.walked += walk;
       while (enemy.walked >= enemy.stepLength) {
         if (this.field.core.includes(enemy.to)) {
@@ -469,26 +499,129 @@ export class Sim {
   }
 
   private land(shot: Shot): void {
-    const { damage, splash, slow, slowTicks, pierce } = statsOf(shot.kind, shot.level, shot.path);
+    const stats = statsOf(shot.kind, shot.level, shot.path);
+    const { isGreat } = shot;
+    const damage = damageOf(shot);
     const target = this.enemyById.get(shot.target);
     if (target) target.incoming -= damage;
 
-    const struck = splash > 0
-      ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, splash))
-      : pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, statsOf(shot.kind, shot.level, shot.path).range, pierce))
+    const splash = isGreat ? stats.greatSplash : stats.splash;
+    const struck = splash > 0 ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, splash))
+      : stats.jumps > 0 ? this.jump(shot, target, stats)
+      : stats.pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, stats.range, stats.pierce))
       : target ? [target] : [];
     this.events.push({
       type: "hit", kind: shot.kind, shot: shot.id, x: shot.toX, y: shot.toY, from: { x: shot.fromX, y: shot.fromY },
-      struck: struck.map((e) => e.id), isThrough: pierce > 0,
+      struck: struck.map((e) => e.id), isThrough: stats.pierce > 0, path: shot.path, level: shot.level, isGreat,
     });
-    for (const enemy of struck) {
-      if (slow > 0 && slow >= enemy.slow) {
-        enemy.slow = slow;
-        enemy.slowTicks = slowTicks;
-      }
-      enemy.health -= damage;
-      if (enemy.health <= 0) this.kill(enemy);
+    if (isGreat && stats.groundTicks > 0) {
+      this.fires.push({ id: this.nextId++, x: shot.toX, y: shot.toY, reach: splash, burn: stats.burn, ticksLeft: stats.groundTicks });
     }
+    let hurt = damage;
+    for (const enemy of struck) {
+      this.enchant(enemy, stats, isGreat);
+      this.hurt(enemy, hurt);
+      if (stats.jumps > 0 && !isGreat) hurt = Math.trunc((hurt * JUMP_KEEPS) / 100);
+    }
+  }
+
+  /** Lightning: from the target to the nearest one it hasn't touched yet, and on from there. */
+  private jump(shot: Shot, target: Enemy | undefined, { jumps, riverJumps, jumpRange }: TowerStats): Enemy[] {
+    const struck: Enemy[] = target ? [target] : [];
+    // On the fixed maps the road is a river, and everyone in it is wet.
+    const most = 1 + jumps + (this.field.isFixed ? riverJumps : 0);
+    let [x, y] = [shot.toX, shot.toY];
+    while (struck.length < most) {
+      let next: Enemy | undefined;
+      let nearest = jumpRange * jumpRange + 1;
+      for (const enemy of this.enemies) {
+        const gap = (enemy.x - x) ** 2 + (enemy.y - y) ** 2;
+        if (gap >= nearest || struck.includes(enemy)) continue;
+        nearest = gap;
+        next = enemy;
+      }
+      if (!next) break;
+      struck.push(next);
+      [x, y] = [next.x, next.y];
+    }
+    return struck;
+  }
+
+  /** What a hit leaves behind, besides damage. */
+  private enchant(enemy: Enemy, stats: TowerStats, isGreat: boolean): void {
+    if (stats.burn > 0) ignite(enemy, stats.burn, stats.burnTicks, stats.spread);
+    if (stats.slow > 0) {
+      const slow = Math.min(stats.slowMax, enemy.slow + stats.slow);
+      enemy.slow = Math.max(enemy.slow, slow);
+      enemy.slowTicks = Math.max(enemy.slowTicks, stats.slowTicks);
+      if (stats.freezeAfter > 0 && enemy.frozen === 0 && enemy.firm === 0) {
+        enemy.chill += 1;
+        if (enemy.chill >= stats.freezeAfter) {
+          enemy.chill = 0;
+          enemy.frozen = stats.freezeTicks;
+        }
+      }
+      if (enemy.frozen > 0) enemy.shatter = Math.max(enemy.shatter, stats.shatter);
+    }
+    if (isGreat && stats.stunTicks > 0) enemy.stunned = Math.max(enemy.stunned, stats.stunTicks);
+  }
+
+  /** Burning, thawing and burning ground, once per tick. */
+  private sufferSpells(): void {
+    const isBeat = this.tick % BURN_BEAT === 0;
+    for (const fire of this.fires) {
+      fire.ticksLeft -= 1;
+      if (!isBeat) continue;
+      for (const enemy of this.enemies) {
+        if (isWithin(enemy.x - fire.x, enemy.y - fire.y, fire.reach)) ignite(enemy, fire.burn, BURN_BEAT * 2, 0);
+      }
+    }
+    this.fires = this.fires.filter((f) => f.ticksLeft > 0);
+
+    if (isBeat) {
+      // First see who is close to whom, then burn: the order they stand in must not matter.
+      const caught: [Enemy, Enemy][] = [];
+      for (const from of this.enemies) {
+        if (from.burnTicks === 0 || from.spread === 0) continue;
+        for (const to of this.enemies) {
+          if (to.burnTicks === 0 && isWithin(to.x - from.x, to.y - from.y, from.spread)) caught.push([from, to]);
+        }
+      }
+      // It spreads once, not from one to the next forever.
+      for (const [from, to] of caught) ignite(to, from.burn, from.burnTicks, 0);
+    }
+    for (const enemy of [...this.enemies]) {
+      if (!this.enemyById.has(enemy.id)) continue; // a burst just took it
+      if (enemy.stunned > 0) enemy.stunned -= 1;
+      if (enemy.firm > 0) enemy.firm -= 1;
+      if (enemy.frozen > 0) {
+        enemy.frozen -= 1;
+        if (enemy.frozen === 0) {
+          enemy.firm = FIRM_TICKS;
+          this.burst(enemy);
+        }
+      }
+      if (enemy.burnTicks === 0) continue;
+      enemy.burnTicks -= 1;
+      const { burn } = enemy;
+      if (enemy.burnTicks === 0) enemy.burn = enemy.spread = 0;
+      if (isBeat) this.hurt(enemy, burn);
+    }
+  }
+
+  /** The ice around it flies apart and hurts everyone close, but not itself. */
+  private burst(enemy: Enemy): void {
+    const { shatter, x, y } = enemy;
+    if (shatter === 0) return;
+    enemy.shatter = 0;
+    this.events.push({ type: "burst", x, y });
+    for (const other of this.enemies.filter((e) => e !== enemy && isWithin(e.x - x, e.y - y, SHATTER_REACH))) this.hurt(other, shatter);
+  }
+
+  private hurt(enemy: Enemy, damage: number): void {
+    if (!this.enemyById.has(enemy.id)) return;
+    enemy.health -= damage;
+    if (enemy.health <= 0) this.kill(enemy);
   }
 
   private kill(enemy: Enemy): void {
@@ -498,6 +631,7 @@ export class Sim {
     else this.gold[enemy.lane]! += gold;
     this.events.push({ type: "kill", kind: enemy.kind, x: enemy.x, y: enemy.y, gold, lane: enemy.lane });
     this.remove(enemy);
+    this.burst(enemy); // only if it was frozen by a mage of the last level
   }
 
   private fireTowers(): void {
@@ -509,34 +643,39 @@ export class Sim {
       const stats = statsOf(tower.kind, tower.level, tower.path);
       const targets = this.chooseTargets(tower, stats);
       if (targets.length === 0) continue;
-      for (const target of targets) this.shoot(tower, stats, target);
+      const isGreat = stats.greatEvery > 0 && tower.charge >= stats.greatEvery - 1;
+      tower.charge = isGreat || stats.greatEvery === 0 ? 0 : tower.charge + 1;
+      for (const target of targets) this.shoot(tower, stats, target, isGreat);
       tower.aim = targets[0]!.id;
       tower.wait = stats.cooldown - 1;
     }
   }
 
-  private shoot(tower: Tower, stats: TowerStats, target: Enemy): void {
+  private shoot(tower: Tower, stats: TowerStats, target: Enemy, isGreat: boolean): void {
     const x = towerCenter(tower.x);
     const y = towerCenter(tower.y);
     // Square roots are exact enough to be the same everywhere; sines and cosines are not.
     const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
-    const ticks = Math.max(1, Math.ceil(reach / stats.shotSpeed));
-    this.shots.push({
-      id: this.nextId++, kind: tower.kind, level: tower.level, path: tower.path, target: target.id,
+    const ticks = isGreat ? stats.greatTicks : Math.max(1, Math.ceil(reach / stats.shotSpeed));
+    const shot: Shot = {
+      id: this.nextId++, kind: tower.kind, level: tower.level, path: tower.path, isGreat, target: target.id,
       fromX: x, fromY: y, toX: target.x, toY: target.y, ticks, ticksLeft: ticks,
-    });
-    target.incoming += stats.damage;
+    };
+    this.shots.push(shot);
+    target.incoming += damageOf(shot);
   }
 
-  /** The enemies closest to the core, one per arrow. Frost prefers those that aren't slowed yet. */
-  private chooseTargets(tower: Tower, { damage, range, slowTicks, arrows, arrowsPerEnemy }: TowerStats): Enemy[] {
+  /** The enemies closest to the core, one per arrow. Fire and ice prefer those who don't burn or freeze yet. */
+  private chooseTargets(tower: Tower, { damage, range, burn, slow, slowMax, freezeAfter, arrows, arrowsPerEnemy }: TowerStats): Enemy[] {
     const x = towerCenter(tower.x);
     const y = towerCenter(tower.y);
     const near: { enemy: Enemy; score: number }[] = [];
     for (const enemy of this.enemies) {
       if (enemy.incoming >= enemy.health) continue;
       if (!isWithin(enemy.x - x, enemy.y - y, range)) continue;
-      near.push({ enemy, score: this.wayLeft(enemy) + (slowTicks > 0 && enemy.slowTicks > 0 ? 1_000_000 : 0) });
+      const isServed = (burn > 0 && enemy.burn >= burn && enemy.burnTicks > BURN_BEAT)
+        || (slow > 0 && (enemy.frozen > 0 || (enemy.slow >= slowMax && (freezeAfter === 0 || enemy.firm > 0))));
+      near.push({ enemy, score: this.wayLeft(enemy) + (isServed ? 1_000_000 : 0) });
     }
     // On a tie the one that came first goes first: the same order on every computer.
     near.sort((a, b) => a.score - b.score || a.enemy.id - b.enemy.id);
@@ -603,17 +742,19 @@ export class Sim {
     for (const t of this.towers) {
       addText(t.kind);
       addText(t.path ?? "");
-      [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.aim].forEach(add);
+      [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.charge, t.aim].forEach(add);
     }
     for (const e of this.enemies) {
       addText(e.kind);
-      [e.id, e.lane, e.wave, e.health, e.from, e.to, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming].forEach(add);
+      [e.id, e.lane, e.wave, e.health, e.from, e.to, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming,
+        e.burn, e.burnTicks, e.spread, e.chill, e.frozen, e.firm, e.shatter, e.stunned].forEach(add);
     }
     for (const s of this.shots) {
       addText(s.kind);
       addText(s.path ?? "");
-      [s.id, s.level, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
+      [s.id, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
+    for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
     return hash >>> 0;
   }
@@ -630,12 +771,27 @@ export function footprintOf(field: Field, x: number, y: number): number[] {
 export const towerCenter = (corner: number) => (corner + TOWER_SIZE / 2) * CELL;
 
 /** Whether its next level is a choice. */
-export const hasChoice = (tower: Tower) => TOWERS[tower.kind].paths.length > 0 && tower.level === maxLevel(tower.kind) - 1;
+export const hasChoice = (tower: Tower) => TOWERS[tower.kind].paths.length > 0 && tower.level === TOWERS[tower.kind].levels.length;
 
+/** The price of the next level. Before a choice is made, of the first one. */
 export function upgradeCost(tower: Tower, path?: PathId): number {
-  const { upgradeCost: costs, paths } = TOWERS[tower.kind];
-  if (!hasChoice(tower)) return costs[tower.level - 1] ?? 0;
-  return (pathOf(tower.kind, path ?? null) ?? paths[0]!).cost;
+  if (tower.level >= maxLevel(tower.kind)) return 0;
+  const chosen = tower.path ?? pathOf(tower.kind, path ?? null)?.id ?? TOWERS[tower.kind].paths[0]?.id ?? null;
+  return statsOf(tower.kind, tower.level + 1, chosen).cost;
+}
+
+function damageOf(shot: Shot): number {
+  const stats = statsOf(shot.kind, shot.level, shot.path);
+  return shot.isGreat ? stats.greatDamage : stats.damage;
+}
+
+/** Sets an enemy on fire. A hotter fire replaces a cooler one; the same one only burns longer. */
+function ignite(enemy: Enemy, burn: number, ticks: number, spread: number): void {
+  if (burn < enemy.burn) return;
+  if (burn > enemy.burn) enemy.spread = 0;
+  enemy.burn = burn;
+  enemy.burnTicks = Math.max(enemy.burnTicks, ticks);
+  enemy.spread = Math.max(enemy.spread, spread);
 }
 
 export function healthInWave(kind: EnemyKind, wave: number): number {

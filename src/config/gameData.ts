@@ -30,106 +30,195 @@ export const RULES = {
   clearBonus: (wave: number) => 10 + 3 * wave,
 };
 
-export type TowerKind = "bolt" | "cannon" | "frost";
-export const TOWER_KINDS: TowerKind[] = ["bolt", "cannon", "frost"];
+export type TowerKind = "bolt" | "cannon" | "mage";
+export const TOWER_KINDS: TowerKind[] = ["bolt", "cannon", "mage"];
 
-/** What a tower can become at its last level. You choose once. */
-export type PathId = "pierce" | "volley";
+/** What a tower can become. You choose once: the Bolt at level 4, the Mage at level 2. */
+export type PathId = "pierce" | "volley" | "fire" | "ice" | "storm";
 
-export interface TowerPath {
-  id: PathId;
-  name: string;
-  about: string;
-  cost: number;
-  /** Per arrow. */
-  damage: number;
-  range: number;
-  shotSpeed: number;
-  /** Arrows per shot, each at a different enemy while there are enough. */
-  arrows: number;
-  /** Most arrows of one shot at the same enemy, when there are too few enemies. */
-  arrowsPerEnemy: number;
-  /** An arrow goes on through everything this close to its line. 0 = it stops at the first. */
-  pierce: number;
-}
-
-export interface TowerData {
-  name: string;
-  job: string;
-  cost: number;
-  /** Price of level 2 and level 3. */
-  upgradeCost: number[];
-  /** The choice at level 4, or empty if there is none. */
-  paths: TowerPath[];
-  /** Per level. */
-  damage: number[];
-  cooldown: number;
-  range: number;
-  shotSpeed: number;
-  /** Everything this close to the hit is hurt too. 0 = one target. */
-  splash: number;
-  /** Percent slower, per level. */
-  slow: number[];
-  slowTicks: number;
-}
-
-export const TOWERS: Record<TowerKind, TowerData> = {
-  bolt: {
-    name: "Bolt", job: "Cheap. Strong in numbers",
-    cost: 20, upgradeCost: [30, 45], damage: [5, 10, 20],
-    paths: [
-      {
-        id: "pierce", name: "Piercing arrows", about: "Goes through everyone in line, and reaches farther",
-        cost: 90, damage: 45, range: cells(6), shotSpeed: cellsPerSecond(28), arrows: 1, arrowsPerEnemy: 1, pierce: cells(0.5),
-      },
-      {
-        id: "volley", name: "Volley", about: "Five arrows at once, two at most for one enemy",
-        cost: 90, damage: 12, range: cells(5), shotSpeed: cellsPerSecond(16), arrows: 5, arrowsPerEnemy: 2, pierce: 0,
-      },
-    ],
-    cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(20),
-    splash: 0, slow: [0, 0, 0], slowTicks: 0,
-  },
-  cannon: {
-    name: "Cannon", job: "Hits groups",
-    cost: 60, upgradeCost: [90, 135], paths: [], damage: [14, 28, 56],
-    cooldown: seconds(1.35), range: cells(5), shotSpeed: cellsPerSecond(10),
-    splash: cells(1.5), slow: [0, 0, 0], slowTicks: 0,
-  },
-  frost: {
-    name: "Frost", job: "Slows groups, so everything else hits more",
-    cost: 40, upgradeCost: [60, 90], paths: [], damage: [3, 6, 12],
-    cooldown: seconds(1), range: cells(4.5), shotSpeed: cellsPerSecond(14),
-    splash: cells(1.5), slow: [35, 45, 55], slowTicks: seconds(2),
-  },
-};
-
-/** Everything a tower does at some level. */
+/** Everything a tower does at some level. Whatever is 0 it doesn't do. */
 export interface TowerStats {
   damage: number;
   cooldown: number;
   range: number;
   shotSpeed: number;
+  /** Everything this close to the hit is hurt too. 0 = one target. */
   splash: number;
-  slow: number;
-  slowTicks: number;
+  /** Shots at once, each at a different enemy while there are enough. */
   arrows: number;
+  /** Most shots of one salvo at the same enemy, when there are too few enemies. */
   arrowsPerEnemy: number;
+  /** It goes on through everything this close to its line. */
   pierce: number;
+
+  // Fire
+  /** Damage every half second, and for how long. */
+  burn: number;
+  burnTicks: number;
+  /** Whoever burns sets others this close alight. */
+  spread: number;
+
+  // Ice
+  /** Percent slower per hit, and the most that adds up to. */
+  slow: number;
+  slowMax: number;
+  slowTicks: number;
+  /** This many hits freeze an enemy solid, for this long. */
+  freezeAfter: number;
+  freezeTicks: number;
+  /** Damage to everyone around when a frozen enemy bursts. */
+  shatter: number;
+
+  // Lightning
+  /** Enemies it jumps on to, and how far each jump reaches. Each hurts a little less. */
+  jumps: number;
+  jumpRange: number;
+  /** Extra jumps between enemies who stand in the river. */
+  riverJumps: number;
+
+  // The great spell of the last level: every so many shots, one of these instead
+  greatEvery: number;
+  greatDamage: number;
+  greatSplash: number;
+  /** From the sky to the ground. */
+  greatTicks: number;
+  /** Whoever it hits can't move for this long. */
+  stunTicks: number;
+  /** The ground burns on for this long. */
+  groundTicks: number;
 }
 
-export const maxLevel = (kind: TowerKind) => TOWERS[kind].upgradeCost.length + 1 + (TOWERS[kind].paths.length > 0 ? 1 : 0);
+const PLAIN: TowerStats = {
+  damage: 0, cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(16), splash: 0, arrows: 1, arrowsPerEnemy: 1, pierce: 0,
+  burn: 0, burnTicks: 0, spread: 0, slow: 0, slowMax: 0, slowTicks: 0, freezeAfter: 0, freezeTicks: 0, shatter: 0,
+  jumps: 0, jumpRange: 0, riverJumps: 0, greatEvery: 0, greatDamage: 0, greatSplash: 0, greatTicks: 0, stunTicks: 0, groundTicks: 0,
+};
+
+export interface TowerLevel extends TowerStats {
+  cost: number;
+  /** What is new, for the upgrade button. */
+  about: string;
+}
+
+/** A list of levels where each one only says what changes from the one before. */
+const levels = (first: Partial<TowerLevel>, ...rest: Partial<TowerLevel>[]): TowerLevel[] => {
+  const all: TowerLevel[] = [{ ...PLAIN, cost: 0, about: "", ...first }];
+  for (const next of rest) all.push({ ...all.at(-1)!, about: "", ...next });
+  return all;
+};
+
+export interface TowerPath {
+  id: PathId;
+  name: string;
+  /** From the level where you choose it. */
+  levels: TowerLevel[];
+}
+
+export interface TowerData {
+  name: string;
+  job: string;
+  /** The levels before the choice, or all of them. */
+  levels: TowerLevel[];
+  paths: TowerPath[];
+}
+
+const MAGE = { cooldown: seconds(1.2), range: cells(5) };
+
+export const TOWERS: Record<TowerKind, TowerData> = {
+  bolt: {
+    name: "Bolt", job: "Cheap. Strong in numbers",
+    levels: levels(
+      { cost: 20, damage: 5, cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(20) },
+      { cost: 30, damage: 10, about: "A second archer" },
+      { cost: 45, damage: 20, about: "A third archer" },
+    ),
+    paths: [
+      {
+        id: "pierce", name: "Piercing arrows",
+        levels: levels({
+          cost: 90, damage: 45, range: cells(6), shotSpeed: cellsPerSecond(28), pierce: cells(0.5),
+          about: "Goes through everyone in line, and reaches farther",
+        }),
+      },
+      {
+        id: "volley", name: "Volley",
+        levels: levels({ cost: 90, damage: 12, arrows: 5, arrowsPerEnemy: 2, about: "Five arrows at once, two at most for one enemy" }),
+      },
+    ],
+  },
+  cannon: {
+    name: "Cannon", job: "Hits groups",
+    levels: levels(
+      { cost: 60, damage: 14, cooldown: seconds(1.35), range: cells(5), shotSpeed: cellsPerSecond(10), splash: cells(1.5) },
+      { cost: 90, damage: 28, about: "A bigger gun" },
+      { cost: 135, damage: 56, about: "The biggest gun" },
+    ),
+    paths: [],
+  },
+  mage: {
+    name: "Mage", job: "Becomes fire, ice or lightning at level 2",
+    levels: levels({ cost: 40, damage: 12, ...MAGE, shotSpeed: cellsPerSecond(14) }),
+    paths: [
+      {
+        id: "fire", name: "Fire",
+        levels: levels(
+          {
+            cost: 50, damage: 14, ...MAGE, shotSpeed: cellsPerSecond(13), burn: 6, burnTicks: seconds(3),
+            about: "Sets an enemy on fire for 3 seconds",
+          },
+          { cost: 90, damage: 24, burn: 12, spread: cells(1.1), about: "The fire spreads to everyone close" },
+          {
+            cost: 160, damage: 34, burn: 18, greatEvery: 5, greatDamage: 100, greatSplash: cells(2), greatTicks: seconds(0.8), groundTicks: seconds(3),
+            about: "Every fifth spell is a meteor that leaves the ground burning",
+          },
+        ),
+      },
+      {
+        id: "ice", name: "Ice",
+        levels: levels(
+          {
+            cost: 50, damage: 9, ...MAGE, shotSpeed: cellsPerSecond(15), splash: cells(0.8), slow: 20, slowMax: 40, slowTicks: seconds(2),
+            about: "Slows, and every hit slows more",
+          },
+          { cost: 90, damage: 14, splash: cells(1), slowMax: 40, freezeAfter: 3, freezeTicks: seconds(0.8), about: "The third hit freezes solid" },
+          { cost: 160, damage: 24, splash: cells(1.2), slowMax: 45, shatter: 50, about: "Frozen enemies burst and hurt those around them" },
+        ),
+      },
+      {
+        id: "storm", name: "Lightning",
+        levels: levels(
+          { cost: 50, damage: 15, ...MAGE, shotSpeed: cells(20), jumps: 2, jumpRange: cells(2), about: "Jumps on to 2 more enemies" },
+          { cost: 90, damage: 28, jumps: 4, riverJumps: 1, about: "Jumps 4 times, and once more in the river" },
+          {
+            cost: 160, damage: 50, greatEvery: 5, greatDamage: 140, greatSplash: cells(1.5), greatTicks: seconds(0.3), stunTicks: seconds(1),
+            about: "Every fifth spell is a huge strike that stuns",
+          },
+        ),
+      },
+    ],
+  },
+};
+
+export const costOf = (kind: TowerKind) => TOWERS[kind].levels[0]!.cost;
+
+export const maxLevel = (kind: TowerKind) => TOWERS[kind].levels.length + (TOWERS[kind].paths[0]?.levels.length ?? 0);
 
 export const pathOf = (kind: TowerKind, id: PathId | null) => TOWERS[kind].paths.find((path) => path.id === id);
 
-export function statsOf(kind: TowerKind, level: number, id: PathId | null): TowerStats {
-  const data = TOWERS[kind];
-  const { cooldown, splash, slowTicks } = data;
-  const path = pathOf(kind, id);
-  const { damage, range, shotSpeed, arrows, arrowsPerEnemy, pierce } =
-    path ?? { ...data, damage: data.damage[level - 1]!, arrows: 1, arrowsPerEnemy: 1, pierce: 0 };
-  return { damage, cooldown, range, shotSpeed, splash, slow: data.slow[level - 1] ?? 0, slowTicks, arrows, arrowsPerEnemy, pierce };
+/** A level that exists, or the highest one of its kind. */
+export function statsOf(kind: TowerKind, level: number, id: PathId | null): TowerLevel {
+  const own = TOWERS[kind].levels;
+  const all = [...own, ...(pathOf(kind, id)?.levels ?? [])];
+  return all[Math.min(level, all.length) - 1]!;
 }
+
+/** Each jump of lightning keeps this many percent of the damage. */
+export const JUMP_KEEPS = 85;
+/** Fire hurts every half second. */
+export const BURN_BEAT = seconds(0.5);
+/** After thawing, an enemy can't be frozen again for a while, or it would never move. */
+export const FIRM_TICKS = seconds(5);
+export const SHATTER_REACH = cells(1.5);
 
 export type EnemyKind = "walker" | "runner" | "brute";
 

@@ -56,6 +56,7 @@ interface Track {
   /** The last hit: which way it pushes, and seconds since. */
   push: number;
   hurt: number;
+  isFrozen: boolean;
   kind: EnemyKind;
   x: number;
   z: number;
@@ -114,11 +115,12 @@ export class EnemyArt {
   }
 
   /** @param fire how dark it is: in the dark their eyes burn */
-  draw(id: number, kind: EnemyKind, x: number, y: number, z: number, facing: number, fire: number, glows: Glow[]): void {
+  draw(id: number, kind: EnemyKind, x: number, y: number, z: number, facing: number, fire: number, glows: Glow[], isFrozen = false): void {
     const build = BUILDS[kind];
     let track = this.tracks.get(id);
     // Each starts somewhere else in its walk, or they'd march like toy soldiers.
-    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, x, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
+    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, isFrozen, x, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
+    track.isFrozen = isFrozen;
     track.walked += Math.hypot(x - track.x, z - track.z);
     [track.x, track.z, track.facing, track.seen] = [x, z, facing, this.frame];
     const step = Math.floor((track.walked / build.round) * STEPS) % STEPS;
@@ -176,7 +178,7 @@ export class EnemyArt {
   }
 
   /** Where it was last drawn. */
-  spotOf(id: number): { x: number; z: number } | undefined {
+  spotOf(id: number): { x: number; z: number; kind: EnemyKind } | undefined {
     return this.tracks.get(id);
   }
 
@@ -185,17 +187,24 @@ export class EnemyArt {
     return BUILDS[kind].chest;
   }
 
-  /** The rules took one away here. It falls where we last drew it. */
-  fell(kind: EnemyKind, x: number, z: number, y: number): void {
+  /** The rules took one away here. It falls where we last drew it, unless it was ice: then true, and it is gone. */
+  fell(kind: EnemyKind, x: number, z: number, y: number): boolean {
     let best: number | null = null;
     let nearest = 0.6;
     for (const [id, track] of this.tracks) {
       const gap = Math.hypot(track.x - x, track.z - z);
       if (track.kind === kind && gap < nearest) [best, nearest] = [id, gap];
     }
-    if (best === null) return;
+    if (best === null) return false;
+    const track = this.tracks.get(best)!;
+    if (track.isFrozen) {
+      this.drop(track.stuck);
+      this.tracks.delete(best);
+      return true;
+    }
     this.fallen.push({ ...this.tracks.get(best)!, y, age: 0, side: best % 2 ? 1 : -1 });
     this.tracks.delete(best);
+    return false;
   }
 
   endFrame(seconds: number): void {

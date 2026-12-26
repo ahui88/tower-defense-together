@@ -53,7 +53,6 @@ export class Models {
   readonly dot: Copies;
   readonly newDot: Copies;
   readonly ring: Copies;
-  readonly frostRing: Copies;
   readonly chill: Copies;
   readonly barBack: Copies;
   readonly barFill: Copies;
@@ -71,13 +70,13 @@ export class Models {
     this.towers = {
       bolt: levels.map((level) => ({ base: this.base("bolt", level, "#c9b48a"), head: this.boltHead(level) })),
       cannon: levels.map((level) => ({ base: this.base("cannon", level, "#a5836b"), head: this.cannonHead(level) })),
-      frost: levels.map((level) => ({ base: this.base("frost", level, "#b4c3d6"), head: this.frostHead(level) })),
+      mage: levels.map((level) => ({ base: this.base("mage", level, "#b4b0c6"), head: this.mageHead(level) })),
     };
     this.enemies = { walker: this.walker(), runner: this.runner(), brute: this.brute() };
     this.shots = {
       bolt: this.solid("boltShot", this.sphere(0.24), "#ffd83d"),
       cannon: this.solid("cannonShot", this.sphere(0.42), "#33302e"),
-      frost: this.solid("frostShot", this.sphere(0.3), "#8fe3ff"),
+      mage: this.solid("mageShot", this.sphere(0.3), "#b9c4ff"),
     };
     this.flags = PLAYER_COLORS.map((color, i) => this.painted3d(`flag${i}`, [
       [this.box(0.08, 1.5, 0.08), "#f4ead2", 0, 0.75],
@@ -91,7 +90,6 @@ export class Models {
     this.dot = this.solid("dot", this.disc(0.13), "#fff6d6");
     this.newDot = this.solid("newDot", this.disc(0.2), "#ff9d2e");
     this.ring = this.solid("ring", this.torus(0.05), "#ff8a3c");
-    this.frostRing = this.solid("frostRing", this.torus(0.05), "#bdf0ff");
     this.chill = this.solid("chill", this.torus(0.22), "#49c6ff");
     this.barBack = this.solid("barBack", this.plane(), "#2a1a1a");
     this.barFill = this.solid("barFill", this.plane(), "#62e05a");
@@ -135,7 +133,7 @@ export class Models {
     ]);
   }
 
-  private frostHead(level: number): Copies {
+  private mageHead(level: number): Copies {
     const size = 0.6 + level * 0.16;
     const parts: Part[] = [
       [this.cone(size, size * 1.5, 4), "#7fdcff", 0, size * 0.55 + size * 0.75],
@@ -145,7 +143,7 @@ export class Models {
       const side = i === 1 ? 0.55 : -0.55;
       parts.push([this.cone(0.3, 0.7, 4), "#c6f3ff", side, 0.45, side]);
     }
-    return this.painted3d(`frostHead${level}`, parts);
+    return this.painted3d(`mageHead${level}`, parts);
   }
 
   // ── Enemies ───────────────────────────────────────────────────────────────

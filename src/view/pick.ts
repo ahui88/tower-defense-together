@@ -9,10 +9,11 @@ import { toGround, type CameraView } from "./cameraMath";
 const HEIGHT: Record<TowerKind, [walls: number, top: number][]> = {
   bolt: [[1.05, 1.6], [1.25, 1.8], [1.5, 2.0], [1.7, 2.2]],
   cannon: [[0.6, 1.1], [0.75, 1.25], [0.9, 1.45]],
-  frost: [[0.75, 1.25], [0.95, 1.5], [1.2, 1.8]],
+  mage: [[0.95, 1.8], [1.1, 1.95], [1.25, 2.1], [1.35, 2.2]],
 };
 /** Half the width of the building, and of what stands on it. The ground around it is free. */
-const [WALLS, CREW] = [0.8, 0.5];
+const WALLS: Record<TowerKind, number> = { bolt: 0.8, cannon: 0.8, mage: 0.55 };
+const CREW = 0.45;
 
 const TALLEST = 2.2;
 const STEP = 0.05;
@@ -27,7 +28,7 @@ export function towerUnder(sim: Sim, view: CameraView, px: number, py: number): 
     if (!tower) continue;
     if (height === 0) return tower; // its own ground counts too
     const [walls, top] = HEIGHT[tower.kind][tower.level - 1]!;
-    const half = height <= walls ? WALLS : height <= top ? CREW : 0;
+    const half = height <= walls ? WALLS[tower.kind] : height <= top ? CREW : 0;
     const middle = TOWER_SIZE / 2;
     if (Math.abs(x - tower.x - middle) <= half && Math.abs(y - tower.y - middle) <= half) return tower;
   }

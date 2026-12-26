@@ -93,16 +93,25 @@ def archer(kind, pose):
         b.limb([hand - aim * 0.05, hand + aim * 0.09], [0.03, 0.024], FEATHER, 4)
     return b
 
-def mage(pose):
+# robe, trim, beard
+ROBES = {
+    "mage": ((0.09, 0.13, 0.27), (0.30, 0.29, 0.31), (0.45, 0.44, 0.42)),
+    "novice": ((0.30, 0.24, 0.16), (0.19, 0.15, 0.10), None),
+    "pyro": ((0.27, 0.055, 0.025), (0.085, 0.065, 0.06), (0.10, 0.07, 0.05)),
+    "cryo": ((0.42, 0.50, 0.57), (0.60, 0.64, 0.67), (0.62, 0.64, 0.66)),
+    "stormer": ((0.125, 0.095, 0.24), (0.34, 0.20, 0.09), (0.30, 0.28, 0.27)),
+}
+
+def mage(pose, who="mage"):
     b = Body()
-    robe, trim, beard = (0.09, 0.13, 0.27), (0.30, 0.29, 0.31), (0.45, 0.44, 0.42)
+    robe, trim, beard = ROBES[who]
     b.loft([oval(0, 0, 0.02, 0.36, 0.38, 12), oval(0, 0, 0.35, 0.29, 0.31, 12), oval(0, 0, 0.8, 0.205, 0.235, 12), oval(0, 0, 1.02, 0.17, 0.2, 12), oval(0, 0, 1.3, 0.175, 0.24, 12), oval(0, 0, 1.46, 0.13, 0.2, 12), oval(0, 0, 1.54, 0.075, 0.09, 12)], robe)
     b.loft([oval(0, 0, 0.98, 0.18, 0.21, 12), oval(0, 0, 1.05, 0.178, 0.212, 12)], (0.22, 0.15, 0.07), cap=(False, False))
     b.loft([oval(0, 0, 0.0, 0.375, 0.395, 12), oval(0, 0, 0.09, 0.355, 0.375, 12)], trim, cap=(False, False))
     head = V((0, 0.04, 1.67))
     b.ball(head, 0.112, SKIN, (0.95, 1, 1.15))
     # A short beard and a cowl; no pointed hat.
-    b.loft([[p + V((0, 0, 0)) for p in oval(0, 0.10, 1.65, 0.085, 0.07, 8)], oval(0, 0.13, 1.55, 0.075, 0.055, 8), oval(0, 0.145, 1.42, 0.02, 0.02, 8)], beard)
+    if beard: b.loft([[p + V((0, 0, 0)) for p in oval(0, 0.10, 1.65, 0.085, 0.07, 8)], oval(0, 0.13, 1.55, 0.075, 0.055, 8), oval(0, 0.145, 1.42, 0.02, 0.02, 8)], beard)
     rings = []
     for y, z, r in ((0.13, 1.69, 0.14), (0.05, 1.725, 0.168), (-0.05, 1.725, 0.165), (-0.14, 1.68, 0.115), (-0.19, 1.6, 0.05)):
         rings.append([V((math.cos(t) * r, y, z + math.sin(t) * r * 1.12)) for t in [j * math.tau / 10 for j in range(10)]])
@@ -218,6 +227,30 @@ def shard(level):
         crystal((math.cos(t) * 0.15, math.sin(t) * 0.15, -tall * 0.17), tall * 0.55, 0.09, (math.cos(t) * 0.5, math.sin(t) * 0.5), deep, i + 3)
     return b
 
+def icicle():
+    """What a frost mage throws: a long clean spear of ice, pointing along +y."""
+    b = Body()
+    rings = [[V((math.cos(t) * r, y, math.sin(t) * r)) for t in [i * math.tau / 6 for i in range(6)]] for y, r in ((-0.30, 0.004), (-0.20, 0.045), (0.02, 0.06), (0.42, 0.003))]
+    b.loft(rings, (0.40, 0.62, 0.74))
+    for i in range(3):
+        t = i * math.tau / 3
+        x, z = math.cos(t) * 0.055, math.sin(t) * 0.055
+        b.limb([(x, -0.22, z), (x * 1.5, -0.02, z * 1.5)], [0.028, 0.003], (0.26, 0.48, 0.62), 5)
+    return b
+
+def rock():
+    """A meteor: glowing cracks in black stone."""
+    import random
+    rng = random.Random(4)
+    b = Body()
+    rings = []
+    for i in range(1, 6):
+        a = math.pi * i / 6
+        rings.append([V((math.sin(a) * math.cos(t), math.sin(a) * math.sin(t), math.cos(a))) * 0.42 * rng.uniform(0.8, 1.15) for t in [k * math.tau / 8 for k in range(8)]])
+    for i, pair in enumerate(zip(rings, rings[1:])):
+        b.loft(pair, (1.5, 0.45, 0.08) if i in (1, 3) else (0.07, 0.055, 0.05), cap=(i == 0, i == 3))
+    return b
+
 def heart():
     """The crystal you defend: tall, clear, with six clean sides."""
     b = Body()
@@ -252,23 +285,32 @@ def arrow(heavy):
     return b
 
 def splinter():
+    """A spike of ice, broken off below. Each side is its own piece, so its edges stay sharp."""
     b = Body()
-    b.loft([[V((0, 0, -0.14))] * 5, oval(0, 0, -0.02, 0.05, 0.04, 5), [V((0, 0, 0.17))] * 5], (0.36, 0.62, 0.74))
+    foot = [V((math.cos(t) * r, math.sin(t) * r, -0.12)) for t, r in ((0.2, 0.062), (1.5, 0.045), (2.6, 0.066), (4.0, 0.05), (5.2, 0.058))]
+    knee = [p * 0.86 + V((0.008, 0, 0.16)) for p in foot]
+    tip = V((0.018, -0.012, 0.24))
+    for i in range(5):
+        j = (i + 1) % 5
+        color = ((0.52, 0.70, 0.78), (0.17, 0.36, 0.50), (0.36, 0.57, 0.68), (0.22, 0.42, 0.56), (0.44, 0.64, 0.74))[i]
+        b.loft([[foot[i], foot[j]], [knee[i], knee[j]], [tip, tip]], color, close=False, cap=(False, False))
     return b
 
 def main():
     for kind in LOOKS:
         for pose in ("rest", "draw", "loose"):
             save(f"{kind}-{pose}", archer(kind, pose))
-    for pose in ("rest", "cast"):
-        body, tip = mage(pose)
-        save(f"mage-{pose}", body)
+    for pose, who in [(p, w) for p in ("rest", "cast") for w in ROBES]:
+        body, tip = mage(pose, who)
+        save(f"{who}-{pose}", body)
         print("staff tip", pose, [round(c, 3) for c in (tip.x, tip.z, tip.y)])
     for pose in ("rest", "fire"):
         save(f"gunner-{pose}", gunner(pose))
     for level in (1, 2, 3):
         save(f"gun{level}", gun(level))
-        save(f"shard{level}", shard(level))
+    save("shard", shard(2))
+    save("icicle", icicle())
+    save("rock", rock())
     save("splinter", splinter())
     save("heart", heart())
     save("arrow", arrow(False))

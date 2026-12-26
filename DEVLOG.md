@@ -4,6 +4,23 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: Fire, ice and lightning (preview only)
+
+**Decided (Anthony):** a Mage tower: one mage at level 1, fire, ice or lightning at level 2, deeper versions at 3 and 4. He took all of Claude's picks: the Mage replaces Frost, and level 4 spells cast themselves.
+
+**Built** (mode: Just build it)
+- The rules for burning, spreading, freezing, bursting, jumping, meteors, stuns and burning ground, all in whole numbers and in the fingerprint.
+- Ten towers, four mages, and new fire that has no outline.
+- Limits per frame for flames, bolts and splinters, so a big wave stays light.
+
+**Learned (concepts)**
+- *Control is stronger than damage:* the first ice mage held wave 10 almost alone, because nobody could move. A pause between freezes fixed it.
+- *Many good plans:* fire, lightning, three mages, or Cannon with ice all win on the rivers now. Before, only Cannon with Frost did so reliably.
+
+**Next:** Anthony plays it. Then sound, or elements that react.
+
+---
+
 ## 2026-12-26: Arrows that land (preview only)
 
 **Asked (Anthony):** spacing is better; make the arrows cooler and less like a cartoon.

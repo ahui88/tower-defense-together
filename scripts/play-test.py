@@ -94,7 +94,7 @@ async def main():
 
         # A big, messy wave: give ourselves gold and build a real maze.
         await ev("""(() => { const s = game.sim; s.gold[0] = 6000; s.lives = 500;
-          const kinds = ['bolt', 'cannon', 'bolt', 'frost'];
+          const kinds = ['bolt', 'cannon', 'bolt', 'mage'];
           [15, 9, 18, 6].forEach((y) => { for (let i = 0; i < 9; i++)
             game.match.send({ type: 'build', player: 0, kind: kinds[i % 4], x: y % 2 ? 18 - i * 2 : i * 2, y }); }); game.speed = 8; })()""")
         await page.wait_for_function("game.sim.wave >= 2 && game.sim.towers.length > 20", timeout=120000)

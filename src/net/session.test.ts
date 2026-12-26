@@ -80,7 +80,7 @@ function startTwo(delay: () => number = () => 40): { net: Net; a: Friend; b: Fri
 
 /** Both players build and call waves like bots, through the network. */
 function shop(friends: Friend[]): () => void {
-  const plan = serpentine(3, ["cannon", "frost"]);
+  const plan = serpentine(3, ["cannon", "ice", "storm", "fire"]);
   let frame = 0;
   return () => {
     if (++frame % 25) return;

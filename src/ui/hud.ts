@@ -2,7 +2,7 @@
 
 import "./style.css";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, maxLevel, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, maxLevel, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import type { RefusalReason, Seat } from "../net/protocol";
 import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
@@ -36,8 +36,8 @@ export interface Partner {
 }
 
 export const GIFT = 25;
-/** For the first and the second choice at level 4. */
-export const PATH_KEYS = ["Q", "E"];
+/** For the choices a tower offers, in their order. */
+export const PATH_KEYS = ["Q", "E", "R"];
 
 export const REFUSED: Record<RefusalReason, string> = {
   full: "This room is full.",
@@ -60,7 +60,7 @@ export const REFUSALS: Record<Refusal, string> = {
   missing: "That's gone",
   notYours: "That's not your tower",
   maxLevel: "Fully upgraded",
-  choose: "Choose one of the two upgrades",
+  choose: "Choose one of the upgrades",
   spawning: "This wave is still arriving",
   lastWave: "This is the last wave",
   voted: "Waiting for your friend",
@@ -101,7 +101,7 @@ export class Hud {
       <div class="bottom">
         ${TOWER_KINDS.map((kind, i) => `
           <button class="card panel" data-kind="${kind}">
-            <span class="row"><span><kbd>${i + 1}</kbd> ${TOWERS[kind].name}</span><span class="cost">${TOWERS[kind].cost}</span></span>
+            <span class="row"><span><kbd>${i + 1}</kbd> ${TOWERS[kind].name}</span><span class="cost">${costOf(kind)}</span></span>
             <small class="job">${TOWERS[kind].job}</small>
           </button>`).join("")}
         <button class="call panel"><span></span><small></small></button>
@@ -121,13 +121,14 @@ export class Hud {
         </div>
         <details><summary>How to play</summary>
           <ul>
-            <li>Cannon and Frost work well together: slowed enemies bunch up.</li>
+            <li>A Mage picks its element at level 2. Fire wears down tough enemies, ice stops them, and lightning jumps through crowds.</li>
+            <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
             <li>On the open field your towers are the walls. Make the path long, but you can never close it.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
             <li>Calling a wave early earns extra gold.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> or <kbd>E</kbd> at level 4) or <kbd>X</kbd> sell · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
           <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>
@@ -239,7 +240,7 @@ export class Hud {
     for (const kind of TOWER_KINDS) {
       const card = this.find(`.card[data-kind=${kind}]`);
       card.classList.toggle("on", picked === kind);
-      card.classList.toggle("poor", gold < TOWERS[kind].cost);
+      card.classList.toggle("poor", gold < costOf(kind));
     }
     this.updateTower(sim, me, selected);
     this.find(".partner").hidden = !partner;
@@ -286,24 +287,32 @@ export class Hud {
     const data = TOWERS[tower.kind];
     const choice = hasChoice(tower);
     const now = statsOf(tower.kind, tower.level, tower.path);
-    const next = isMax || choice ? null : statsOf(tower.kind, tower.level + 1, null);
+    const next = isMax || choice ? null : statsOf(tower.kind, tower.level + 1, tower.path);
     const step = (value: number, then: number | undefined, unit = "") =>
       `${value}${unit}${then === undefined ? "" : ` <span class="up">→ ${then}${unit}</span>`}`;
     const damage = now.arrows > 1 ? `${now.arrows} × ${now.damage}` : step(now.damage, next?.damage);
-    const option = (path: TowerPath, key: string) => `
+    const option = (path: TowerPath, key: string) => {
+      const first = path.levels[0]!;
+      return `
       <button class="path" data-do="upgrade" data-path="${path.id}" ${canPay ? "" : "disabled"}>
-        <span><b>${path.name}</b> <kbd class="mouse-only">${key}</kbd><small>${path.arrows > 1 ? `${path.arrows} × ` : ""}${path.damage} damage. ${path.about}</small></span><span>−${path.cost}</span></button>`;
+        <span><b>${path.name}</b> <kbd class="mouse-only">${key}</kbd><small>${first.arrows > 1 ? `${first.arrows} × ` : ""}${first.damage} damage. ${first.about}</small></span><span>−${first.cost}</span></button>`;
+    };
     const upgrades = choice ? data.paths.map((path, i) => option(path, PATH_KEYS[i]!)).join("")
-      : `<button data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : "Upgrade"} <kbd class="mouse-only">U</kbd></span><span>${isMax ? "" : `−${cost}`}</span></button>`;
+      : `<button class="path" data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : `Upgrade <kbd class="mouse-only">U</kbd>${next?.about ? `<small>${next.about}</small>` : ""}`}</span><span>${isMax ? "" : `−${cost}`}</span></button>`;
     box.innerHTML = `
-      <h2><span>${pathOf(tower.kind, tower.path)?.name ?? data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      <h2><span>${tower.kind === "mage" && tower.path ? `${pathOf(tower.kind, tower.path)!.name} mage` : pathOf(tower.kind, tower.path)?.name ?? data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <dl>
         <dt>Damage</dt><dd>${damage}</dd>
-        ${data.slowTicks ? `<dt>Slows by</dt><dd>${step(now.slow, next?.slow, "%")}</dd>` : ""}
+        ${now.burn ? `<dt>Burns for</dt><dd>${step(perBurn(now), next ? perBurn(next) : undefined)}</dd>` : ""}
+        ${now.slow ? `<dt>Slows up to</dt><dd>${step(now.slowMax, next?.slowMax, "%")}</dd>` : ""}
+        ${now.freezeTicks ? `<dt>Freezes for</dt><dd>${now.freezeTicks / TICKS_PER_SECOND} s</dd>` : ""}
+        ${now.shatter ? `<dt>Burst</dt><dd>${now.shatter}</dd>` : ""}
+        ${now.jumps ? `<dt>Jumps</dt><dd>${step(now.jumps, next?.jumps)}</dd>` : ""}
+        ${now.greatEvery ? `<dt>${now.groundTicks ? "Meteor" : "Great strike"}</dt><dd>${now.greatDamage}</dd>` : ""}
         <dt>Range</dt><dd>${now.range / 1000}</dd>
         <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
       </dl>
-      ${isMine ? `${choice ? `<p class="choose">Level 4: choose one</p>` : ""}${upgrades}
+      ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
       <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
     box.hidden = false;
   }
@@ -407,6 +416,9 @@ export class Hud {
       `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}`);
   }
 }
+
+/** All the damage of one fire, from first to last. */
+const perBurn = (stats: { burn: number; burnTicks: number }) => (stats.burn * stats.burnTicks) / BURN_BEAT;
 
 function describeWave(wave: number): string {
   return WAVES[wave - 1]!.map((g) => `${g.count} ${ENEMIES[g.kind].name}s`).join(", ");
