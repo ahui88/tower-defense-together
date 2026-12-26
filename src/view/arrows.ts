@@ -35,8 +35,8 @@ const STYLES: Record<"single" | "volley" | "pierce", Style> = {
 /** Pieces the wisp is made of. Each is straight; together they follow the curve. */
 const PIECES = 5;
 /** Seconds an arrow stands in the ground, the last part of them sinking away. */
-const STANDS = 5;
-const MOST_STANDING = 60;
+const STANDS = 4;
+const MOST_STANDING = 25;
 
 interface Standing {
   x: number;

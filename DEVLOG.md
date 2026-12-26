@@ -13,6 +13,8 @@ Newest entries at the top.
 - Arrows stick in enemies and fall with them, enemies flinch, misses stand in the ground, and the river swallows its own.
 - Bolt shots fly faster: 16 to 20 cells a second, piercing 22 to 28. `npm run balance -- lab` shows hardly any change.
 
+- Limits, so a big wave stays light (Anthony): 3 arrows in a raider, 2 in a hound, 5 in a troll, 80 in all bodies together and 25 in the ground. Stress test with 40 level 4 towers: the stuck arrows are 8,000 of 860,000 triangles. The towers are the heavy part.
+
 **Learned (concepts)**
 - *The hit sells the shot:* a flight lasts a quarter of a second, so what you remember is what happens when it lands.
 - *Real, but readable:* true-to-size arrows vanish from the normal camera, so they grow a little as you zoom out.

@@ -39,9 +39,9 @@ interface Build {
 }
 
 export const BUILDS: Record<EnemyKind, Build> = {
-  walker: { size: 0.66, round: 0.86, eyes: [1.05, 0.44], bar: 1.5, fall: 0.4, chest: 0.78, girth: 0.17, shove: 0.1, arrows: 4 },
-  runner: { size: 0.8, round: 1.14, eyes: [0.92, 0.5], bar: 1.35, fall: 0.3, chest: 0.66, girth: 0.12, shove: 0.13, arrows: 3 },
-  brute: { size: 0.64, round: 0.93, eyes: [1.36, 0.5], bar: 2.05, fall: 0.7, chest: 1.1, girth: 0.36, shove: 0.035, arrows: 8 },
+  walker: { size: 0.66, round: 0.86, eyes: [1.05, 0.44], bar: 1.5, fall: 0.4, chest: 0.78, girth: 0.17, shove: 0.1, arrows: 3 },
+  runner: { size: 0.8, round: 1.14, eyes: [0.92, 0.5], bar: 1.35, fall: 0.3, chest: 0.66, girth: 0.12, shove: 0.13, arrows: 2 },
+  brute: { size: 0.64, round: 0.93, eyes: [1.36, 0.5], bar: 2.05, fall: 0.7, chest: 1.1, girth: 0.36, shove: 0.035, arrows: 5 },
 };
 
 /** An arrow in a body, measured from its feet as if it faced forward. */
@@ -70,6 +70,9 @@ interface Fallen extends Track {
   side: number;
 }
 
+/** Most arrows in all bodies together, so a huge wave stays light to draw. The oldest go first. */
+export const MOST_STUCK = 80;
+
 /** How long a body lies before it's gone. */
 const LIES = 1.1;
 
@@ -78,6 +81,8 @@ export class EnemyArt {
   private readonly hidden: Record<EnemyKind, Copies[]>;
   private readonly tracks = new Map<number, Track>();
   private fallen: Fallen[] = [];
+  /** Every arrow in a body, oldest first, with the list it belongs to. */
+  private carried: { all: Stuck[]; it: Stuck }[] = [];
   private frame = 0;
 
   /** Set by the stage: the arrows need the enemies' layer, and the enemies carry the arrows. */
@@ -105,6 +110,7 @@ export class EnemyArt {
   clear(): void {
     this.tracks.clear();
     this.fallen = [];
+    this.carried = [];
   }
 
   /** @param fire how dark it is: in the dark their eyes burn */
@@ -152,8 +158,21 @@ export class EnemyArt {
       chest * (0.86 + chance(seed, 4) * 0.3) + Math.sin(pitch) * back,
       -Math.cos(turn) * back - Math.sin(turn) * side,
     );
-    track.stuck.push({ spot, yaw: turn, pitch });
-    if (track.stuck.length > arrows) track.stuck.shift();
+    const it: Stuck = { spot, yaw: turn, pitch };
+    track.stuck.push(it);
+    this.carried.push({ all: track.stuck, it });
+    if (track.stuck.length > arrows) this.breakOff(track.stuck, track.stuck[0]!);
+    if (this.carried.length > MOST_STUCK) this.breakOff(this.carried[0]!.all, this.carried[0]!.it);
+  }
+
+  private breakOff(all: Stuck[], it: Stuck): void {
+    all.splice(all.indexOf(it), 1);
+    this.carried = this.carried.filter((c) => c.it !== it);
+  }
+
+  /** They leave with the body that carries them. */
+  private drop(all: Stuck[]): void {
+    this.carried = this.carried.filter((c) => c.all !== all);
   }
 
   /** Where it was last drawn. */
@@ -194,9 +213,17 @@ export class EnemyArt {
       const { x, y, z } = copy.position;
       for (const { spot, yaw, pitch } of body.stuck) this.arrows.drawStuck(pose, x, y, z, spot, yaw, pitch);
     }
-    this.fallen = this.fallen.filter((body) => body.age < BUILDS[body.kind].fall + LIES);
+    this.fallen = this.fallen.filter((body) => {
+      const stays = body.age < BUILDS[body.kind].fall + LIES;
+      if (!stays) this.drop(body.stuck);
+      return stays;
+    });
     // Forget those who got through.
     this.frame += 1;
-    if (this.frame % 60 === 0) for (const [id, track] of this.tracks) if (track.seen < this.frame - 5) this.tracks.delete(id);
+    if (this.frame % 60 === 0) for (const [id, track] of this.tracks) {
+      if (track.seen >= this.frame - 5) continue;
+      this.drop(track.stuck);
+      this.tracks.delete(id);
+    }
   }
 }
