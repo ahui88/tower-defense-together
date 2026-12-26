@@ -5,7 +5,8 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, FIELD, TOWERS, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, TOWERS, type TowerKind } from "../config/gameData";
+import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type SimEvent } from "../sim/sim";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
@@ -16,8 +17,16 @@ export interface Ghost {
   x: number;
   y: number;
   isAllowed: boolean;
-  /** The route enemies would take, if it changes. */
+  /** The route enemies of this lane would take, if it changes. */
+  lane: number;
   newRoute: number[] | null;
+}
+
+/** A tower on its way through the network: shown at once, real a moment later. */
+export interface Pending {
+  kind: TowerKind;
+  x: number;
+  y: number;
 }
 
 interface Effect {
@@ -36,19 +45,23 @@ export class Stage {
   private readonly scene: Scene;
   private readonly camera: TargetCamera;
   private readonly models: Models;
-  private readonly core: Mesh;
+  private core!: Mesh;
+  private field!: Field;
+  /** Everything that belongs to the current map, to throw away when it changes. */
+  private scenery: { dispose(): void }[] = [];
+  private readonly sun: DirectionalLight;
   private readonly tile: Mesh;
   private readonly tilePaint: StandardMaterial;
   private readonly reach: Mesh;
   private effects: Effect[] = [];
   /** Which way things face, so they turn instead of snapping. */
   private readonly facing = new Map<number, number>();
-  private route: number[] = [];
+  private routes: number[][] = [];
   private routeSource: Int32Array | null = null;
   private time = 0;
   private coreHurt = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, field: Field) {
     this.engine = new Engine(canvas, true, { stencil: false }, false);
     this.engine.setHardwareScalingLevel(1 / Math.min(2, window.devicePixelRatio || 1));
     const scene = (this.scene = new Scene(this.engine));
@@ -63,21 +76,17 @@ export class Stage {
     const sky = new HemisphericLight("sky", new Vector3(0, 1, 0), scene);
     sky.intensity = 0.62;
     sky.groundColor = Color3.FromHexString("#8a9a7a");
-    const sun = new DirectionalLight("sun", new Vector3(-0.5, -1, -0.35), scene);
-    sun.position = new Vector3(20, 40, 14);
+    const sun = (this.sun = new DirectionalLight("sun", new Vector3(-0.5, -1, -0.35), scene));
     sun.intensity = 0.62;
     // One fixed box around the field, so shadows don't shimmer as things come and go.
     sun.autoUpdateExtends = false;
-    [sun.orthoLeft, sun.orthoRight, sun.orthoTop, sun.orthoBottom] = [-20, 20, 20, -20];
-    sun.shadowMinZ = 20;
-    sun.shadowMaxZ = 75;
     const shadows = new ShadowGenerator(2048, sun);
     shadows.bias = 0.002;
     shadows.usePercentageCloserFiltering = true;
     shadows.setDarkness(0.45);
 
     this.models = new Models(scene, shadows);
-    this.core = this.buildField();
+    this.setField(field);
 
     this.tile = MeshBuilder.CreateGround("tile", { width: 2.5, height: 2.5 }, scene);
     this.tile.position.y = 0.06;
@@ -98,62 +107,117 @@ export class Stage {
     return material;
   }
 
-  private buildField(): Mesh {
+  /** Builds the ground of a map. */
+  setField(field: Field): void {
+    if (this.field === field) return;
+    this.field = field;
+    this.scenery.forEach((thing) => thing.dispose());
+    this.scenery = [];
+    this.clear();
     const { scene } = this;
-    const { width, length, clearRows } = FIELD;
+    const { width, length } = field;
+    const keep = <T extends { dispose(): void }>(thing: T): T => {
+      this.scenery.push(thing);
+      return thing;
+    };
     const paint = (name: string, hex: string) => {
-      const m = new StandardMaterial(name, scene);
+      const m = keep(new StandardMaterial(name, scene));
       m.diffuseColor = Color3.FromHexString(hex);
       m.specularColor = Color3.Black();
       return m;
     };
 
-    const land = MeshBuilder.CreateGround("land", { width: 260, height: 260 }, scene);
+    // The shadows cover exactly this field.
+    const reach = Math.hypot(width, length) / 2 + 3;
+    const { sun } = this;
+    sun.position = sun.direction.normalizeToNew().scale(-reach * 1.6);
+    [sun.orthoLeft, sun.orthoRight, sun.orthoTop, sun.orthoBottom] = [-reach, reach, reach, -reach];
+    sun.shadowMinZ = reach * 0.4;
+    sun.shadowMaxZ = reach * 2.8;
+
+    const land = keep(MeshBuilder.CreateGround("land", { width: 300, height: 300 }, scene));
     land.position.y = -0.35;
     land.material = paint("land", "#5b9950");
-    const rim = MeshBuilder.CreateBox("rim", { width: width + 1, height: 0.6, depth: length + 1 }, scene);
+    const rim = keep(MeshBuilder.CreateBox("rim", { width: width + 1, height: 0.6, depth: length + 1 }, scene));
     rim.position.y = -0.32;
     rim.material = paint("rim", "#8d7a5c");
 
     const px = 32;
-    const texture = new DynamicTexture("grid", { width: width * px, height: length * px }, scene, true);
+    const texture = keep(new DynamicTexture("grid", { width: width * px, height: length * px }, scene, true));
     const pen = texture.getContext() as CanvasRenderingContext2D;
+    const colors = { grass: ["#93cf6f", "#8ac766"], shared: ["#a6d57a", "#9dce72"], road: ["#d6bd8f", "#cfb587"], rock: ["#8f8a94", "#88838d"] };
+    const isRoad = (x: number, y: number) =>
+      x < 0 || y < 0 || x >= width || y >= length || field.ground[y * width + x] === ROAD;
     for (let y = 0; y < length; y++) {
       for (let x = 0; x < width; x++) {
-        const isClear = y < clearRows || y >= length - clearRows;
-        const isEven = (x + y) % 2 === 0;
-        pen.fillStyle = isClear ? (isEven ? "#cdb486" : "#c6ac7d") : isEven ? "#93cf6f" : "#8ac766";
+        const cell = y * width + x;
+        const ground = field.ground[cell];
+        const shades = ground === ROAD ? colors.road : ground === ROCK ? colors.rock
+          : field.lane[cell] === SHARED && field.gates.length > 1 ? colors.shared : colors.grass;
+        pen.fillStyle = shades[(x + y) % 2]!;
         pen.fillRect(x * px, y * px, px, px);
+        if (ground !== ROAD) continue;
+        // A darker edge where the road meets the grass.
+        pen.fillStyle = "#a88a5c";
+        const edge = 4;
+        if (!isRoad(x - 1, y)) pen.fillRect(x * px, y * px, edge, px);
+        if (!isRoad(x + 1, y)) pen.fillRect((x + 1) * px - edge, y * px, edge, px);
+        if (!isRoad(x, y - 1)) pen.fillRect(x * px, y * px, px, edge);
+        if (!isRoad(x, y + 1)) pen.fillRect(x * px, (y + 1) * px - edge, px, edge);
       }
     }
     texture.update();
     texture.anisotropicFilteringLevel = 8;
-    const field = MeshBuilder.CreateGround("field", { width, height: length }, scene);
+    const plain = keep(MeshBuilder.CreateGround("field", { width, height: length }, scene));
     const grass = paint("grass", "#ffffff");
     grass.diffuseTexture = texture;
-    field.material = grass;
-    field.receiveShadows = true;
+    plain.material = grass;
+    plain.receiveShadows = true;
 
     const stone = paint("stone", "#6d6780");
-    const gateZ = length / 2 + 0.2;
-    for (const x of [-1.6, 1.6]) {
-      const pillar = MeshBuilder.CreateBox("pillar", { width: 0.9, height: 2.6, depth: 0.9 }, scene);
-      pillar.position.set(x, 1.3, gateZ);
-      pillar.material = stone;
-    }
-    const arch = MeshBuilder.CreateBox("arch", { width: 4.4, height: 0.6, depth: 1 }, scene);
-    arch.position.set(0, 2.8, gateZ);
-    arch.material = stone;
+    this.placeRocks(field, stone, keep);
 
-    const pedestal = MeshBuilder.CreateCylinder("pedestal", { diameter: 3, height: 0.5, tessellation: 8 }, scene);
-    pedestal.position.set(0, 0.1, -length / 2 - 0.6);
+    for (const gate of field.gates) {
+      // Between the gate's two cells, at its far edge.
+      const x = (cellX(field, gate[0]!) + cellX(field, gate[1]!) + 1) / 2 - width / 2;
+      const z = length / 2 - cellY(field, gate[0]!) + 0.1;
+      for (const side of [-1.35, 1.35]) {
+        const pillar = keep(MeshBuilder.CreateBox("pillar", { width: 0.6, height: 2.3, depth: 0.6 }, scene));
+        pillar.position.set(x + side, 1.15, z);
+        pillar.material = stone;
+      }
+      const arch = keep(MeshBuilder.CreateBox("arch", { width: 3.6, height: 0.5, depth: 0.7 }, scene));
+      arch.position.set(x, 2.5, z);
+      arch.material = stone;
+    }
+
+    const first = field.core[0]!;
+    const atEdge = cellY(field, first) === length - 1;
+    const coreX = (cellX(field, first) + cellX(field, field.core[1]!) + 1) / 2 - width / 2;
+    const coreZ = length / 2 - cellY(field, first) - (atEdge ? 1.6 : 0);
+    const pedestal = keep(MeshBuilder.CreateCylinder("pedestal", { diameter: atEdge ? 3 : 2, height: 0.5, tessellation: 8 }, scene));
+    pedestal.position.set(coreX, 0.1, coreZ);
     pedestal.material = stone;
-    const core = MeshBuilder.CreatePolyhedron("core", { type: 1, size: 0.85 }, scene);
-    core.position.set(0, 1.9, -length / 2 - 0.6);
+    this.core = keep(MeshBuilder.CreatePolyhedron("core", { type: 1, size: atEdge ? 0.85 : 0.65 }, scene));
+    this.core.position.set(coreX, 1.9, coreZ);
     const glow = paint("core", "#36c9ff");
     glow.emissiveColor = Color3.FromHexString("#1a7fb0");
-    core.material = glow;
-    return core;
+    this.core.material = glow;
+  }
+
+  /** The ridge between two lanes. */
+  private placeRocks(field: Field, stone: StandardMaterial, keep: (mesh: Mesh) => Mesh): void {
+    for (let y = 0; y < field.length; y++) {
+      for (let x = 0; x < field.width; x += 1) {
+        if (field.ground[y * field.width + x] !== ROCK || (x + y) % 2) continue;
+        const height = 0.7 + ((x * 7 + y * 13) % 5) * 0.16;
+        const rock = keep(MeshBuilder.CreatePolyhedron("rock", { type: 2, size: 0.55 }, this.scene));
+        rock.scaling.y = height;
+        rock.rotation.y = x * 2.1 + y * 1.3;
+        rock.position.set(x + 0.5 - field.width / 2, height * 0.3, field.length / 2 - y - 0.5);
+        rock.material = stone;
+      }
+    }
   }
 
   resize(): void {
@@ -171,9 +235,9 @@ export class Stage {
   notice(events: readonly SimEvent[]): void {
     for (const event of events) {
       if (event.type === "hit" && event.kind !== "bolt") {
-        this.effects.push({ kind: event.kind === "cannon" ? "splash" : "frost", x: worldX(event.x), z: worldZ(event.y), age: 0 });
+        this.effects.push({ kind: event.kind === "cannon" ? "splash" : "frost", x: worldX(this.field, event.x), z: worldZ(this.field, event.y), age: 0 });
       } else if (event.type === "kill") {
-        this.effects.push({ kind: "crumbs", x: worldX(event.x), z: worldZ(event.y), age: 0 });
+        this.effects.push({ kind: "crumbs", x: worldX(this.field, event.x), z: worldZ(this.field, event.y), age: 0 });
       } else if (event.type === "leak") {
         this.coreHurt = 1;
       }
@@ -184,7 +248,7 @@ export class Stage {
    * @param alpha how far we are between the last tick and the next, 0 to 1
    * @param seconds since the last frame
    */
-  draw(sim: Sim, view: CameraView, alpha: number, seconds: number, ghost: Ghost | null, selected: number): void {
+  draw(sim: Sim, view: CameraView, alpha: number, seconds: number, ghost: Ghost | null, selected: number, pending: readonly Pending[] = []): void {
     this.time += seconds;
     const [ex, ey, ez] = eye(view);
     this.camera.position.set(ex, ey, ez);
@@ -193,6 +257,7 @@ export class Stage {
 
     this.drawRoute(sim, ghost);
     this.drawTowers(sim, ghost, selected);
+    this.drawPending(pending);
     this.drawEnemies(sim, alpha, seconds, view.yaw);
     this.drawShots(sim, alpha);
     this.drawEffects(seconds);
@@ -205,28 +270,31 @@ export class Stage {
   private drawRoute(sim: Sim, ghost: Ghost | null): void {
     if (this.routeSource !== sim.distance) {
       this.routeSource = sim.distance;
-      this.route = traceRoute(sim.blocked, sim.distance);
+      this.routes = sim.field.gates.map((_, player) => traceRoute(sim.field, sim.blocked, sim.distance, player));
     }
-    const isNew = !!ghost?.newRoute;
-    const route = ghost?.newRoute ?? this.route;
-    const pool = isNew ? this.models.newDot : this.models.dot;
-    route.forEach((cell, i) => {
-      const dot = pool.next();
-      dot.position.set(cellX(cell) + 0.5 - FIELD.width / 2, 0.04, FIELD.length / 2 - cellY(cell) - 0.5);
-      // A ripple that runs from the gate to the core.
-      const phase = (((i - this.time * 9) % 9) + 9) % 9;
-      dot.scaling.setAll(1 + Math.max(0, phase - 6) * 0.45);
+    const { field } = sim;
+    this.routes.forEach((usual, player) => {
+      const isNew = ghost?.newRoute && ghost.lane === player;
+      const pool = isNew ? this.models.newDot : this.models.dot;
+      (isNew ? ghost.newRoute! : usual).forEach((cell, i) => {
+        const dot = pool.next();
+        dot.position.set(cellX(field, cell) + 0.5 - field.width / 2, 0.04, field.length / 2 - cellY(field, cell) - 0.5);
+        // A ripple that runs from the gate to the core.
+        const phase = (((i - this.time * 9) % 9) + 9) % 9;
+        dot.scaling.setAll(1 + Math.max(0, phase - 6) * 0.45);
+      });
     });
   }
 
   private drawTowers(sim: Sim, ghost: Ghost | null, selected: number): void {
     for (const tower of sim.towers) {
       const model = this.models.towers[tower.kind][tower.level - 1]!;
-      const x = worldX(towerCenter(tower.x));
-      const z = worldZ(towerCenter(tower.y));
+      const x = worldX(this.field, towerCenter(tower.x));
+      const z = worldZ(this.field, towerCenter(tower.y));
       model.base.next().position.set(x, 0, z);
+      if (sim.players > 1) this.models.flags[tower.owner]!.next().position.set(x - 0.78, 0.3, z - 0.78);
       const target = sim.enemy(tower.aim);
-      const wanted = target ? Math.atan2(worldX(target.x) - x, worldZ(target.y) - z) : null;
+      const wanted = target ? Math.atan2(worldX(this.field, target.x) - x, worldZ(this.field, target.y) - z) : null;
       this.placeHead(model.head.next(), tower.kind, tower.level, tower.id, x, z, wanted);
     }
 
@@ -234,8 +302,8 @@ export class Stage {
     this.reach.isVisible = !!shown;
     this.tile.isVisible = !!shown;
     if (!shown) return;
-    const x = worldX(towerCenter(shown.x));
-    const z = worldZ(towerCenter(shown.y));
+    const x = worldX(this.field, towerCenter(shown.x));
+    const z = worldZ(this.field, towerCenter(shown.y));
     const reach = TOWERS[shown.kind].range / CELL;
     this.reach.position.set(x, 0.05, z);
     this.reach.scaling.set(reach, reach, 1);
@@ -245,6 +313,14 @@ export class Stage {
       const model = this.models.towers[ghost.kind][0]!;
       model.base.next().position.set(x, 0, z);
       this.placeHead(model.head.next(), ghost.kind, 1, 0, x, z, null);
+    }
+  }
+
+  private drawPending(pending: readonly Pending[]): void {
+    for (const tower of pending) {
+      const x = worldX(this.field, towerCenter(tower.x));
+      const z = worldZ(this.field, towerCenter(tower.y));
+      this.models.towers[tower.kind][0]!.base.next().position.set(x, -0.25, z); // still rising
     }
   }
 
@@ -268,7 +344,7 @@ export class Stage {
     for (const enemy of sim.enemies) {
       const { x, z } = this.enemySpot(enemy, alpha);
       const body = this.models.enemies[enemy.kind].next();
-      const heading = Math.atan2(cellX(enemy.to) - cellX(enemy.from), cellY(enemy.from) - cellY(enemy.to));
+      const heading = Math.atan2(this.stepX(enemy), this.stepZ(enemy));
       body.rotation.y = this.turn(enemy.id, heading, Math.min(1, seconds * 12));
       const pace = ENEMIES[enemy.kind].speed / 12;
       body.position.set(x, Math.abs(Math.sin(this.time * pace + enemy.id)) * 0.12, z);
@@ -291,6 +367,14 @@ export class Stage {
     }
   }
 
+  private stepX(enemy: Enemy): number {
+    return cellX(this.field, enemy.to) - cellX(this.field, enemy.from);
+  }
+
+  private stepZ(enemy: Enemy): number {
+    return cellY(this.field, enemy.from) - cellY(this.field, enemy.to);
+  }
+
   private placeBar(bar: InstancedMesh, x: number, y: number, z: number, width: number, height: number, turn: Quaternion): void {
     bar.position.set(x, y, z);
     bar.scaling.set(width, height, 1);
@@ -299,8 +383,8 @@ export class Stage {
 
   private enemySpot(enemy: Enemy, alpha: number): { x: number; z: number } {
     return {
-      x: worldX(enemy.lastX + (enemy.x - enemy.lastX) * alpha),
-      z: worldZ(enemy.lastY + (enemy.y - enemy.lastY) * alpha),
+      x: worldX(this.field, enemy.lastX + (enemy.x - enemy.lastX) * alpha),
+      z: worldZ(this.field, enemy.lastY + (enemy.y - enemy.lastY) * alpha),
     };
   }
 
@@ -311,7 +395,7 @@ export class Stage {
       const y = shot.fromY + (shot.toY - shot.fromY) * t;
       const start = HEAD_HEIGHT(shot.level) + 0.7;
       const arc = shot.kind === "cannon" ? Math.sin(t * Math.PI) * 1.6 : 0;
-      this.models.shots[shot.kind].next().position.set(worldX(x), start + (0.5 - start) * t + arc, worldZ(y));
+      this.models.shots[shot.kind].next().position.set(worldX(this.field, x), start + (0.5 - start) * t + arc, worldZ(this.field, y));
     }
   }
 

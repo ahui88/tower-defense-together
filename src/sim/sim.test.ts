@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { CELL, FIELD, RULES, TOWERS } from "../config/gameData";
-import { PLANS, play, serpentine } from "../bots/bots";
+import { CELL, RULES, TOWERS } from "../config/gameData";
+import { MAP_IDS, ROAD, SHARED, fieldFor } from "../config/maps";
+import { OPEN_PLANS, ROAD_PLANS, plansFor, play, serpentine } from "../bots/bots";
 import { replay } from "./match";
-import { GATE_CELLS, UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
-import { Sim, footprintOf, type Command } from "./sim";
+import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
+import { Sim, footprintOf, type Command, type MatchSetup } from "./sim";
 
 const build = (x: number, y: number, kind: "bolt" | "cannon" | "frost" = "bolt"): Command =>
   ({ type: "build", player: 0, kind, x, y });
 
 /** A sim with plenty of gold. */
-function rich(): Sim {
-  const sim = new Sim();
-  sim.gold[0] = 1_000_000;
+function rich(setup?: MatchSetup): Sim {
+  const sim = new Sim(setup);
+  sim.gold.fill(1_000_000);
   return sim;
 }
 
@@ -36,9 +37,10 @@ describe("building", () => {
 
   it("refuses the gate, the core and the outside", () => {
     const sim = new Sim();
-    for (const [x, y] of [[0, 1], [0, FIELD.length - 3], [-1, 5], [FIELD.width - 1, 5], [2.5, 5], [NaN, 5]] as const) {
+    for (const [x, y] of [[-1, 5], [19, 5], [2.5, 5], [NaN, 5], [0, 27]] as const) {
       expect(sim.whyNotHere(x, y)).toBe("outside");
     }
+    for (const [x, y] of [[0, 1], [0, 25]] as const) expect(sim.whyNotHere(x, y)).toBe("road");
   });
 
   it("refuses what you can't pay for", () => {
@@ -88,7 +90,7 @@ describe("no way to seal the path or trap anyone", () => {
         if (roll(4) === 0 && sim.towers.length) commands.push({ type: "sell", player: 0, id: sim.towers[roll(sim.towers.length)]!.id });
         if (roll(100) === 0) commands.push({ type: "callWave", player: 0 });
         sim.step(commands);
-        expect(sim.distance[GATE_CELLS[0]!]).not.toBe(UNREACHABLE);
+        expect(sim.distance[sim.field.gates[0]![0]!]).not.toBe(UNREACHABLE);
         for (const e of sim.enemies) {
           expect(sim.distance[e.to]).not.toBe(UNREACHABLE);
           expect(sim.blocked[e.to]).toBe(0);
@@ -101,21 +103,22 @@ describe("no way to seal the path or trap anyone", () => {
 describe("the route", () => {
   it("never cuts a corner", () => {
     const { match } = play(serpentine(3));
-    const { blocked, distance } = match.sim;
-    const route = traceRoute(blocked, distance);
+    const { blocked, distance, field } = match.sim;
+    const route = traceRoute(field, blocked, distance);
     expect(route.length).toBeGreaterThan(50);
     for (let i = 1; i < route.length; i++) {
-      const [ax, ay, bx, by] = [cellX(route[i - 1]!), cellY(route[i - 1]!), cellX(route[i]!), cellY(route[i]!)];
-      expect(blocked[cellAt(ax, by)]).toBe(0);
-      expect(blocked[cellAt(bx, ay)]).toBe(0);
+      const [ax, ay] = [cellX(field, route[i - 1]!), cellY(field, route[i - 1]!)];
+      const [bx, by] = [cellX(field, route[i]!), cellY(field, route[i]!)];
+      expect(blocked[cellAt(field, ax, by)]).toBe(0);
+      expect(blocked[cellAt(field, bx, ay)]).toBe(0);
     }
   });
 
   it("sends enemies around a new tower at once", () => {
     const sim = rich();
-    const before = sim.routeLength;
+    const before = sim.routeLength();
     sim.step(Array.from({ length: 9 }, (_, i) => build(i * 2, 10)));
-    expect(sim.routeLength).toBeGreaterThan(before);
+    expect(sim.routeLength()).toBeGreaterThan(before);
   });
 });
 
@@ -131,7 +134,7 @@ describe("gold", () => {
     expect(sim.refundFor(sim.towers[0]!)).toBe(25);
     sim.step([{ type: "sell", player: 0, id }]);
     expect(sim.gold[0]).toBe(175);
-    expect(sim.blocked[footprintOf(0, 20)[0]!]).toBe(0);
+    expect(sim.blocked[footprintOf(sim.field, 0, 20)[0]!]).toBe(0);
   });
 
   it("can't be made from nothing by building, upgrading and selling", () => {
@@ -170,9 +173,10 @@ describe("waves", () => {
 
 describe("multiplayer promises", { timeout: 60_000 }, () => {
   it("replays every scripted match to exactly the same fingerprint", () => {
-    for (const plan of [PLANS["loose maze, mixed"]!, PLANS["6 walls, cannon + frost"]!]) {
-      const { match } = play(plan(), { callEarly: true });
-      const again = replay(match.log, match.sim.tick);
+    for (const map of MAP_IDS) for (const players of [1, 2]) {
+      const plan = Object.values(plansFor(map))[4]!;
+      const { match } = play(Array.from({ length: players }, plan), { callEarly: true, map });
+      const again = replay(match.log, match.sim.tick, match.setup);
       expect(again.fingerprint()).toBe(match.sim.fingerprint());
     }
   });
@@ -207,12 +211,113 @@ describe("multiplayer promises", { timeout: 60_000 }, () => {
   });
 });
 
+describe("fixed roads", () => {
+  it("lead every gate to the core, with grass beside them", () => {
+    for (const map of MAP_IDS) for (const players of [1, 2]) {
+      const sim = new Sim({ map, players });
+      const { field } = sim;
+      expect(field.gates).toHaveLength(players);
+      const lengths = field.gates.map((_, i) => sim.routeLength(i));
+      expect(new Set(lengths).size, `${map} is fair`).toBe(1);
+      if (field.isFixed) {
+        expect(lengths[0]).toBeGreaterThan(60);
+        for (const cell of traceRoute(field, sim.blocked, sim.distance)) expect(field.ground[cell]).toBe(ROAD);
+      }
+    }
+  });
+
+  it("stay the same whatever you build", () => {
+    const sim = rich({ map: "spiral", players: 1 });
+    const before = sim.distance.slice();
+    for (let y = 0; y < 28; y++) for (let x = 0; x < 20; x++) sim.step([build(x, y)]);
+    expect(sim.towers.length).toBeGreaterThan(40);
+    expect(sim.distance).toEqual(before);
+    for (const t of sim.towers) {
+      for (const cell of footprintOf(sim.field, t.x, t.y)) expect(sim.field.ground[cell]).not.toBe(ROAD);
+    }
+  });
+});
+
+describe("two players", () => {
+  const duo: MatchSetup = { map: "open", players: 2 };
+  const by = (player: number, command: Command): Command => ({ ...command, player });
+
+  it("build in their own lane and in the shared part", () => {
+    const sim = rich(duo);
+    expect(sim.whyNotHere(4, 6, 0)).toBeNull();
+    expect(sim.whyNotHere(4, 6, 1)).toBe("theirLane");
+    expect(sim.whyNotHere(30, 6, 1)).toBeNull();
+    expect(sim.whyNotHere(20, 6, 0)).toBe("outside");
+    const shared = fieldFor("open", 2).lane.lastIndexOf(SHARED) - 42 * 3 - 4;
+    expect(sim.whyNotHere(shared % 42, Math.trunc(shared / 42), 0)).toBeNull();
+    sim.step([by(0, { type: "away", player: 0, away: true })]);
+    expect(sim.whyNotHere(4, 6, 1)).toBeNull();
+  });
+
+  it("can't sell or upgrade each other's towers", () => {
+    const sim = rich(duo);
+    sim.step([build(4, 6)]);
+    const { id } = sim.towers[0]!;
+    expect(sim.whyNotSell(1, id)).toBe("notYours");
+    expect(sim.whyNotUpgrade(1, id)).toBe("notYours");
+  });
+
+  it("start a wave when both are ready, or when the other one is gone", () => {
+    const sim = new Sim(duo);
+    sim.step([{ type: "callWave", player: 0 }]);
+    expect(sim.wave).toBe(0);
+    expect(sim.whyNotCall(0)).toBe("voted");
+    sim.step([{ type: "callWave", player: 1 }]);
+    expect(sim.wave).toBe(1);
+
+    const alone = new Sim(duo);
+    alone.step([{ type: "callWave", player: 0 }]);
+    alone.step([{ type: "away", player: 1, away: true }]);
+    expect(alone.wave).toBe(1);
+
+    const nobody = new Sim(duo);
+    nobody.step([{ type: "away", player: 0, away: true }, { type: "away", player: 1, away: true }]);
+    expect(nobody.wave).toBe(0);
+  });
+
+  it("earn the gold of their own lane, and hold it for someone who left", () => {
+    const sim = new Sim(duo);
+    const gifts = sim.gold.slice();
+    sim.step([{ type: "callWave", player: 0 }, { type: "callWave", player: 1 }, build(6, 6), build(12, 6), build(6, 9), build(12, 9)]);
+    for (let i = 0; i < 250; i++) sim.step();
+    expect(sim.kills).toBeGreaterThan(0);
+    expect(sim.gold[0]).toBe(gifts[0]! - 80 + sim.kills * 4);
+    expect(sim.gold[1]).toBe(gifts[1]);
+    sim.step([{ type: "away", player: 0, away: true }]);
+    const before = sim.gold.slice();
+    const kills = sim.kills;
+    for (let i = 0; i < 200; i++) sim.step();
+    expect(sim.kills).toBeGreaterThan(kills);
+    expect(sim.gold).toEqual([before[0], before[1]! + (sim.kills - kills) * 4]);
+  });
+
+  it("can give gold, but only gold they have", () => {
+    const sim = new Sim(duo);
+    const give = (amount: number, to = 1): Command => ({ type: "give", player: 0, to, amount });
+    sim.step([give(50), give(1000), give(-5), give(0), give(0.5), give(10, 0), give(10, 7)]);
+    expect(sim.gold).toEqual([150, 250]);
+  });
+});
+
 describe("balance", { timeout: 60_000 }, () => {
-  it("rewards mazes: no plan without one wins, and long mazes do", () => {
-    for (const [name, plan] of Object.entries(PLANS)) {
+  it("rewards mazes on the open field", () => {
+    for (const [name, plan] of Object.entries(OPEN_PLANS)) {
       if (/^(no maze|beginner)/.test(name)) expect(play(plan()).won, name).toBe(false);
     }
     expect(play(serpentine(6)).won).toBe(true);
     expect(play(serpentine(6, ["cannon", "frost"])).won).toBe(true);
+  });
+
+  it("rewards a good mix on the fixed roads, alone and together", () => {
+    for (const map of ["switchback", "spiral"] as const) for (const players of [1, 2]) {
+      const team = (plan: string) => Array.from({ length: players }, ROAD_PLANS[plan]!);
+      expect(play(team("beginner, bolts"), { map }).won, map).toBe(false);
+      expect(play(team("good spots, cannons + frost"), { map }).won, map).toBe(true);
+    }
   });
 });

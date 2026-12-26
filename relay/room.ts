@@ -1,0 +1,274 @@
+// ROOM: one group of friends. It hands out seats, numbers the turns and puts everyone's
+// commands in order. It knows no game rules: it only checks that a message has the right
+// shape. No Cloudflare and no Node in here, so it can be tested without a network.
+
+import { TOWER_KINDS } from "../src/config/gameData";
+import { MAX_PLAYERS, isMapId, type MapId } from "../src/config/maps";
+import { cleanName, type FromRelay, type LoggedTurn, type Seat, type ToRelay } from "../src/net/protocol";
+import type { Command } from "../src/sim/sim";
+
+export interface Connection {
+  send(text: string): void;
+  close(): void;
+}
+
+interface Player {
+  name: string;
+  /** A secret only this player's browser knows, to get the same seat back. */
+  token: string;
+  connection: Connection | null;
+}
+
+interface Guard {
+  allowance: number;
+  lastHeard: number;
+}
+
+/** Messages allowed at once, and per second after that. */
+const BURST = 80;
+const PER_SECOND = 30;
+const MAX_MESSAGE = 600;
+/** After this long without a word, a connection counts as lost. */
+const SILENCE_MS = 15_000;
+/** Two hours. Nobody needs a longer match, and a forgotten one shouldn't run forever. */
+const MAX_TURNS = 72_000;
+
+export class Room {
+  private players: Player[] = [];
+  private guards = new Map<Connection, Guard>();
+  private version = "";
+  private map: MapId = "switchback";
+  private matchId = 0;
+  private isPlaying = false;
+  private log: LoggedTurn[] = [];
+  private next = 0;
+  private waiting: Command[] = [];
+  private speed = 1;
+  private paused = false;
+  private over = new Set<number>();
+  private checks = new Map<number, Map<number, number>>();
+  private beat = 0;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  get isEmpty(): boolean {
+    return this.guards.size === 0;
+  }
+
+  open(connection: Connection): void {
+    this.guards.set(connection, { allowance: BURST, lastHeard: this.now() });
+  }
+
+  close(connection: Connection): void {
+    if (!this.guards.delete(connection)) return;
+    const seat = this.seatOf(connection);
+    if (seat < 0) return;
+    this.players[seat]!.connection = null;
+    if (this.isPlaying) {
+      this.waiting.push({ type: "away", player: seat, away: true });
+      this.tellState(seat);
+    } else {
+      // Nothing to come back to, so the seat is free again.
+      this.players = this.players.filter((p) => p.connection);
+      if (this.players.length === 0) this.version = "";
+      this.tellLobby();
+    }
+  }
+
+  hear(connection: Connection, text: unknown): void {
+    const guard = this.guards.get(connection);
+    if (!guard) return;
+    const now = this.now();
+    guard.allowance = Math.min(BURST, guard.allowance + ((now - guard.lastHeard) / 1000) * PER_SECOND) - 1;
+    guard.lastHeard = now;
+    if (guard.allowance < 0) return this.refuse(connection, "busy");
+    if (typeof text !== "string" || text.length > MAX_MESSAGE) return;
+    let message: ToRelay;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (typeof message !== "object" || message === null) return;
+    if (message.t === "ping") return this.tell(connection, { t: "pong" });
+    if (message.t === "hello") return this.seat(connection, message);
+    const seat = this.seatOf(connection);
+    if (seat >= 0) this.obey(seat, message);
+  }
+
+  private seat(connection: Connection, hello: Extract<ToRelay, { t: "hello" }>): void {
+    if (this.seatOf(connection) >= 0) return;
+    const token = typeof hello.token === "string" ? hello.token.slice(0, 64) : "";
+    const version = String(hello.version).slice(0, 64);
+    const known = token.length >= 16 ? this.players.findIndex((p) => p.token === token) : -1;
+    if (this.players.length > 0 && version !== this.version) return this.refuse(connection, "version");
+
+    if (known >= 0) {
+      const player = this.players[known]!;
+      const old = player.connection;
+      player.connection = connection;
+      if (old) {
+        this.guards.delete(old);
+        this.tell(old, { t: "no", reason: "replaced" });
+        old.close();
+      }
+      if (!this.isPlaying) return this.tellLobby();
+      this.waiting.push({ type: "away", player: known, away: false });
+      this.tellMatch(known);
+      return this.tellState(known);
+    }
+    if (this.isPlaying) return this.refuse(connection, "started");
+    if (this.players.length >= MAX_PLAYERS) return this.refuse(connection, "full");
+    this.version = version;
+    this.players.push({ name: cleanName(hello.name), token, connection });
+    this.tellLobby();
+  }
+
+  private obey(seat: number, message: ToRelay): void {
+    switch (message.t) {
+      case "map":
+        if (this.isPlaying || !isMapId(message.map)) return;
+        this.map = message.map;
+        return this.tellLobby();
+      case "start":
+        if (!this.isPlaying && this.players.length > 1 && this.players.every((p) => p.connection)) this.start();
+        return;
+      case "cmd": {
+        const command = this.isPlaying ? cleanCommand(message.c, seat) : null;
+        if (command && this.waiting.length < 200) this.waiting.push(command);
+        return;
+      }
+      case "speed":
+        if (!this.isPlaying || (message.speed !== 1 && message.speed !== 2)) return;
+        this.speed = message.speed;
+        return this.tellState(seat);
+      case "pause":
+        if (!this.isPlaying) return;
+        this.paused = message.paused === true;
+        return this.tellState(seat);
+      case "check":
+        if (this.isPlaying && message.match === this.matchId) this.compare(seat, message.n, message.f);
+        return;
+      case "over":
+        if (!this.isPlaying || message.match !== this.matchId) return;
+        this.over.add(seat);
+        // Back to the lobby once everyone still here has seen the end.
+        if (this.players.every((p, i) => !p.connection || this.over.has(i))) {
+          this.isPlaying = false;
+          this.players = this.players.filter((p) => p.connection);
+          this.tellLobby();
+        }
+    }
+  }
+
+  private start(): void {
+    this.isPlaying = true;
+    this.matchId += 1;
+    this.log = [];
+    this.next = 0;
+    this.waiting = [];
+    this.speed = 1;
+    this.paused = false;
+    this.over.clear();
+    this.checks.clear();
+    this.players.forEach((_, seat) => this.tellMatch(seat));
+  }
+
+  /** Call this every TURN_MS / 2. At normal speed every second call makes a turn. */
+  pulse(): void {
+    const now = this.now();
+    for (const [connection, guard] of [...this.guards]) {
+      if (now - guard.lastHeard < SILENCE_MS) continue;
+      connection.close();
+      this.close(connection);
+    }
+    this.beat += 1;
+    if (!this.isPlaying || this.paused || (this.speed === 1 && this.beat % 2 === 1)) return;
+    if (this.next >= MAX_TURNS || !this.players.some((p) => p.connection)) return;
+    const n = this.next++;
+    const c = this.waiting;
+    this.waiting = [];
+    if (c.length > 0) this.log.push({ n, c });
+    this.tellAll(c.length > 0 ? { t: "turn", n, c } : { t: "turn", n });
+  }
+
+  /** With the same turns, everyone must get the same fingerprint. */
+  private compare(seat: number, n: unknown, f: unknown): void {
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(f) || (n as number) > this.next) return;
+    let reports = this.checks.get(n as number);
+    if (!reports) this.checks.set(n as number, (reports = new Map()));
+    reports.set(seat, f as number);
+    if (new Set(reports.values()).size > 1) {
+      this.checks.clear();
+      this.tellAll({ t: "resync", log: this.log, next: this.next });
+    }
+    for (const old of [...this.checks.keys()]) if (this.checks.size > 20) this.checks.delete(old);
+  }
+
+  // ── Talking back ───────────────────────────────────────────────────────────
+
+  private seatOf(connection: Connection): number {
+    return this.players.findIndex((p) => p.connection === connection);
+  }
+
+  private get seats(): Seat[] {
+    return this.players.map((p) => ({ name: p.name, isHere: p.connection !== null }));
+  }
+
+  private tell(connection: Connection, message: FromRelay): void {
+    try {
+      connection.send(JSON.stringify(message));
+    } catch { /* already gone; its close event follows */ }
+  }
+
+  private tellAll(message: FromRelay): void {
+    for (const player of this.players) if (player.connection) this.tell(player.connection, message);
+  }
+
+  private refuse(connection: Connection, reason: Extract<FromRelay, { t: "no" }>["reason"]): void {
+    this.tell(connection, { t: "no", reason });
+    connection.close();
+    this.close(connection);
+  }
+
+  private tellLobby(): void {
+    this.players.forEach((player, you) => {
+      if (player.connection) this.tell(player.connection, { t: "lobby", you, seats: this.seats, map: this.map });
+    });
+  }
+
+  private tellMatch(you: number): void {
+    const { connection } = this.players[you]!;
+    if (!connection) return;
+    this.tell(connection, {
+      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length },
+      log: this.log, next: this.next, speed: this.speed, paused: this.paused,
+    });
+  }
+
+  private tellState(by: number): void {
+    this.tellAll({ t: "state", seats: this.seats, speed: this.speed, paused: this.paused, by });
+  }
+}
+
+/** Copies only the fields we know, and signs it with the sender's own seat. */
+export function cleanCommand(value: unknown, player: number): Command | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { type, kind, x, y, id, to, amount } = value as Record<string, unknown>;
+  const whole = (n: unknown): n is number => Number.isSafeInteger(n);
+  switch (type) {
+    case "build": {
+      const known = TOWER_KINDS.find((k) => k === kind);
+      return known && whole(x) && whole(y) ? { type, player, kind: known, x, y } : null;
+    }
+    case "upgrade":
+    case "sell":
+      return whole(id) ? { type, player, id } : null;
+    case "callWave":
+      return { type, player };
+    case "give":
+      return whole(to) && whole(amount) ? { type, player, to, amount } : null;
+    default:
+      return null; // "away" too: only the relay itself may say that
+  }
+}

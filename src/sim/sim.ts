@@ -8,18 +8,28 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  CELL, ENEMIES, FIELD, RULES, TICKS_PER_SECOND, TOWERS, WAVES,
+  CELL, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, WAVES,
   type EnemyKind, type TowerKind,
 } from "../config/gameData";
-import {
-  CELL_COUNT, GATE_CELLS, UNREACHABLE, cellAt, cellX, cellY, isCore, measureDistances, nextCell,
-} from "./paths";
+import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type MapId } from "../config/maps";
+import { UNREACHABLE, cellAt, cellX, cellY, measureDistances, nextCell } from "./paths";
+
+/** Everything that has to be agreed on before the first tick. */
+export interface MatchSetup {
+  map: MapId;
+  players: number;
+}
+
+export const SOLO: MatchSetup = { map: "open", players: 1 };
 
 export type Command =
   | { type: "build"; player: number; kind: TowerKind; x: number; y: number }
   | { type: "upgrade"; player: number; id: number }
   | { type: "sell"; player: number; id: number }
-  | { type: "callWave"; player: number };
+  | { type: "callWave"; player: number }
+  | { type: "give"; player: number; to: number; amount: number }
+  /** Sent by the relay when someone's connection drops or returns, never by a player. */
+  | { type: "away"; player: number; away: boolean };
 
 export interface Tower {
   id: number;
@@ -40,6 +50,8 @@ export interface Tower {
 export interface Enemy {
   id: number;
   kind: EnemyKind;
+  /** The player whose gate it came through. They earn its gold, whoever stops it. */
+  lane: number;
   wave: number;
   health: number;
   maxHealth: number;
@@ -88,14 +100,15 @@ export type Phase = "ready" | "break" | "wave" | "won" | "lost";
 /** Things worth showing. Never read by the rules. */
 export type SimEvent =
   | { type: "hit"; kind: TowerKind; x: number; y: number }
-  | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number }
-  | { type: "leak"; lives: number }
+  | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
+  | { type: "leak"; lives: number; lane: number }
+  | { type: "gift"; from: number; to: number; amount: number }
   | { type: "waveStart"; wave: number; bonus: number }
   | { type: "waveClear"; wave: number; bonus: number };
 
 export type Refusal =
-  | "outside" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
-  | "missing" | "notYours" | "maxLevel" | "spawning" | "lastWave";
+  | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
+  | "missing" | "notYours" | "maxLevel" | "spawning" | "lastWave" | "voted";
 
 export const TOWER_SIZE = 2;
 export const MAX_LEVEL = 3;
@@ -105,7 +118,10 @@ const isWhole = (n: unknown): n is number => typeof n === "number" && Number.isI
 export class Sim {
   tick = 0;
   phase: Phase = "ready";
-  lives = RULES.startLives;
+  readonly field: Field;
+  readonly players: number;
+  readonly startLives: number;
+  lives: number;
   gold: number[];
   /** The last wave that started. */
   wave = 0;
@@ -114,7 +130,14 @@ export class Sim {
   towers: Tower[] = [];
   enemies: Enemy[] = [];
   shots: Shot[] = [];
-  readonly blocked = new Uint8Array(CELL_COUNT);
+  /** Who has lost their connection. */
+  readonly away: boolean[];
+  /** Who wants the next wave now. It starts when everyone present does. */
+  readonly ready: boolean[];
+  /** Where nobody can walk: rocks, towers, and on fixed maps everything but the road. */
+  readonly blocked: Uint8Array;
+  /** Where towers stand. */
+  readonly taken: Uint8Array;
   distance: Int32Array;
   /** What happened in the latest tick. */
   events: SimEvent[] = [];
@@ -123,9 +146,17 @@ export class Sim {
   private nextId = 1;
   private enemyById = new Map<number, Enemy>();
 
-  constructor(players = 1) {
+  constructor(readonly setup: MatchSetup = SOLO) {
+    const { map, players } = setup;
+    const field = (this.field = fieldFor(map, players));
+    this.players = players;
+    this.lives = this.startLives = RULES.startLives + RULES.livesPerExtraPlayer * (players - 1);
     this.gold = Array.from({ length: players }, () => RULES.startGold);
-    this.distance = measureDistances(this.blocked);
+    this.away = this.gold.map(() => false);
+    this.ready = this.gold.map(() => false);
+    this.taken = new Uint8Array(field.ground.length);
+    this.blocked = field.ground.map((g) => (g === ROCK || (field.isFixed && g !== ROAD) ? 1 : 0));
+    this.distance = measureDistances(field, this.blocked);
   }
 
   // ── Questions the screen may ask ───────────────────────────────────────────
@@ -138,9 +169,9 @@ export class Sim {
     return this.phase === "ready" || this.phase === "break";
   }
 
-  /** Steps from the gate to the core, in cells. */
-  get routeLength(): number {
-    return Math.round(this.distance[GATE_CELLS[0]!]! / 10);
+  /** Steps from a player's gate to the core, in cells. */
+  routeLength(player = 0): number {
+    return Math.round(this.distance[this.field.gates[player]![0]!]! / 10);
   }
 
   enemy(id: number): Enemy | undefined {
@@ -152,24 +183,33 @@ export class Sim {
   }
 
   /** Why the ground can't take a tower here, whatever it costs. Null = it can. */
-  whyNotHere(x: number, y: number): Refusal | null {
+  whyNotHere(x: number, y: number, player = 0): Refusal | null {
     if (!isWhole(x) || !isWhole(y)) return "outside";
-    const { width, length, clearRows } = FIELD;
-    if (x < 0 || y < clearRows || x + TOWER_SIZE > width || y + TOWER_SIZE > length - clearRows) return "outside";
-    const footprint = footprintOf(x, y);
-    if (footprint.some((cell) => this.blocked[cell])) return "occupied";
-    if (this.enemies.some((e) => usesAny(e, footprint))) return "enemy";
+    const { field } = this;
+    if (x < 0 || y < 0 || x + TOWER_SIZE > field.width || y + TOWER_SIZE > field.length) return "outside";
+    const footprint = footprintOf(field, x, y);
+    if (footprint.some((cell) => field.ground[cell] === ROCK)) return "outside";
+    if (footprint.some((cell) => field.ground[cell] !== GRASS)) return "road";
+    if (footprint.some((cell) => !this.mayUse(player, field.lane[cell]!))) return "theirLane";
+    if (footprint.some((cell) => this.taken[cell])) return "occupied";
+    if (field.isFixed) return null; // nothing built here can touch the road
 
+    if (this.enemies.some((e) => usesAny(field, e, footprint))) return "enemy";
     const distance = this.distancesWith(x, y);
-    if (distance[GATE_CELLS[0]!] === UNREACHABLE) return "sealed";
+    if (field.gates.some((gate) => distance[gate[0]!] === UNREACHABLE)) return "sealed";
     if (this.enemies.some((e) => distance[e.to] === UNREACHABLE)) return "trapped";
     return null;
+  }
+
+  /** Your own lane, the shared ground, and the lane of a friend who dropped out. */
+  private mayUse(player: number, lane: number): boolean {
+    return lane === SHARED || lane === player || this.away[lane] === true;
   }
 
   whyNotBuild(player: number, kind: TowerKind, x: number, y: number): Refusal | null {
     if (this.isOver) return "over";
     if (typeof kind !== "string" || !Object.hasOwn(TOWERS, kind) || this.gold[player] === undefined) return "missing";
-    const ground = this.whyNotHere(x, y);
+    const ground = this.whyNotHere(x, y, player);
     if (ground) return ground;
     return this.gold[player] < TOWERS[kind].cost ? "gold" : null;
   }
@@ -190,10 +230,11 @@ export class Sim {
     return tower.owner === player ? null : "notYours";
   }
 
-  whyNotCall(): Refusal | null {
+  whyNotCall(player: number): Refusal | null {
     if (this.isOver) return "over";
     if (this.wave >= RULES.waves) return "lastWave";
-    return this.active.some((w) => w.group < WAVES[w.wave - 1]!.length) ? "spawning" : null;
+    if (this.active.some((w) => w.group < WAVES[w.wave - 1]!.length)) return "spawning";
+    return this.ready[player] ? "voted" : null;
   }
 
   refundFor(tower: Tower): number {
@@ -209,12 +250,12 @@ export class Sim {
 
   /** Distances as they would be with one more tower. */
   distancesWith(x: number, y: number): Int32Array {
-    return measureDistances(this.blockedWith(x, y));
+    return measureDistances(this.field, this.blockedWith(x, y));
   }
 
   blockedWith(x: number, y: number): Uint8Array {
     const blocked = this.blocked.slice();
-    for (const cell of footprintOf(x, y)) blocked[cell] = 1;
+    for (const cell of footprintOf(this.field, x, y)) blocked[cell] = 1;
     return blocked;
   }
 
@@ -270,27 +311,60 @@ export class Sim {
         return;
       }
       case "callWave":
-        if (!this.whyNotCall()) this.startWave(this.earlyBonus);
+        if (this.whyNotCall(player)) return;
+        this.ready[player] = true;
+        this.startIfEveryoneIsReady();
+        return;
+      case "give": {
+        const { to, amount } = command;
+        if (!isWhole(to) || !isWhole(amount) || this.gold[to] === undefined || to === player) return;
+        if (amount <= 0 || amount > this.gold[player]) return;
+        this.gold[player]! -= amount;
+        this.gold[to]! += amount;
+        this.events.push({ type: "gift", from: player, to, amount });
+        return;
+      }
+      case "away":
+        this.away[player] = command.away === true;
+        this.startIfEveryoneIsReady();
+    }
+  }
+
+  private startIfEveryoneIsReady(): void {
+    if (this.ready.some((isReady, i) => isReady && !this.away[i]) && this.ready.every((isReady, i) => isReady || this.away[i])) {
+      this.startWave(this.earlyBonus);
     }
   }
 
   private setGround(x: number, y: number, value: 0 | 1): void {
-    for (const cell of footprintOf(x, y)) this.blocked[cell] = value;
-    this.distance = measureDistances(this.blocked);
+    for (const cell of footprintOf(this.field, x, y)) {
+      this.taken[cell] = value;
+      if (!this.field.isFixed) this.blocked[cell] = value;
+    }
+    if (!this.field.isFixed) this.distance = measureDistances(this.field, this.blocked);
   }
 
   private startWave(bonus: number): void {
     this.wave += 1;
     this.breakLeft = 0;
     this.phase = "wave";
+    this.ready.fill(false);
     this.payEveryone(bonus);
-    const left = WAVES[this.wave - 1]!.reduce((sum, g) => sum + g.count, 0);
+    const left = WAVES[this.wave - 1]!.reduce((sum, g) => sum + g.count, 0) * this.players;
     this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, left });
     this.events.push({ type: "waveStart", wave: this.wave, bonus });
   }
 
   private payEveryone(gold: number): void {
     for (let i = 0; i < this.gold.length; i++) this.gold[i]! += gold;
+  }
+
+  /** While someone is away, their lane's gold goes to whoever is holding it for them. */
+  private shareAmongPresent(gold: number): void {
+    const present = this.gold.map((_, i) => i).filter((i) => !this.away[i]);
+    present.forEach((player, i) => {
+      this.gold[player]! += Math.trunc(gold / present.length) + (i < gold % present.length ? 1 : 0);
+    });
   }
 
   private sendEnemies(): void {
@@ -302,7 +376,7 @@ export class Sim {
         active.wait -= 1;
         continue;
       }
-      this.spawn(group.kind, active.wave);
+      for (let lane = 0; lane < this.players; lane++) this.spawn(group.kind, active.wave, lane);
       active.sent += 1;
       active.wait = group.gap - 1;
       if (active.sent >= group.count) {
@@ -312,14 +386,15 @@ export class Sim {
     }
   }
 
-  private spawn(kind: EnemyKind, wave: number): void {
+  private spawn(kind: EnemyKind, wave: number, lane: number): void {
     const id = this.nextId++;
-    const cell = GATE_CELLS[id % GATE_CELLS.length]!;
-    const health = healthInWave(kind, wave);
-    const x = centerX(cell);
-    const y = centerY(cell);
+    const gate = this.field.gates[lane]!;
+    const cell = gate[Math.trunc(id / this.players) % gate.length]!;
+    const health = Math.trunc((healthInWave(kind, wave) * MAPS[this.field.map].health[this.players - 1]!) / 100);
+    const x = this.centerX(cell);
+    const y = this.centerY(cell);
     const enemy: Enemy = {
-      id, kind, wave, health, maxHealth: health,
+      id, kind, lane, wave, health, maxHealth: health,
       from: cell, to: cell, walked: 0, stepLength: 0,
       x, y, lastX: x, lastY: y, slow: 0, slowTicks: 0, incoming: 0,
     };
@@ -340,24 +415,25 @@ export class Sim {
       }
       enemy.walked += walk;
       while (enemy.walked >= enemy.stepLength) {
-        if (isCore(enemy.to)) {
+        if (this.field.core.includes(enemy.to)) {
           through.push(enemy);
           break;
         }
         enemy.walked -= enemy.stepLength;
         enemy.from = enemy.to;
-        enemy.to = nextCell(this.blocked, this.distance, enemy.from);
-        enemy.stepLength = stepLength(enemy.from, enemy.to);
+        enemy.to = nextCell(this.field, this.blocked, this.distance, enemy.from);
+        enemy.stepLength = stepLength(this.field, enemy.from, enemy.to);
       }
       const part = Math.min(enemy.walked, enemy.stepLength);
       const span = Math.max(1, enemy.stepLength);
-      enemy.x = centerX(enemy.from) + Math.trunc(((centerX(enemy.to) - centerX(enemy.from)) * part) / span);
-      enemy.y = centerY(enemy.from) + Math.trunc(((centerY(enemy.to) - centerY(enemy.from)) * part) / span);
+      const { from, to } = enemy;
+      enemy.x = this.centerX(from) + Math.trunc(((this.centerX(to) - this.centerX(from)) * part) / span);
+      enemy.y = this.centerY(from) + Math.trunc(((this.centerY(to) - this.centerY(from)) * part) / span);
     }
     for (const enemy of through) {
       const lives = ENEMIES[enemy.kind].lives;
       this.lives -= lives;
-      this.events.push({ type: "leak", lives });
+      this.events.push({ type: "leak", lives, lane: enemy.lane });
       this.remove(enemy);
     }
   }
@@ -409,8 +485,9 @@ export class Sim {
   private kill(enemy: Enemy): void {
     const gold = ENEMIES[enemy.kind].gold;
     this.kills += 1;
-    this.payEveryone(gold);
-    this.events.push({ type: "kill", kind: enemy.kind, x: enemy.x, y: enemy.y, gold });
+    if (this.away[enemy.lane] && this.away.includes(false)) this.shareAmongPresent(gold);
+    else this.gold[enemy.lane]! += gold;
+    this.events.push({ type: "kill", kind: enemy.kind, x: enemy.x, y: enemy.y, gold, lane: enemy.lane });
     this.remove(enemy);
   }
 
@@ -459,6 +536,14 @@ export class Sim {
     return best;
   }
 
+  private centerX(cell: number): number {
+    return cellX(this.field, cell) * CELL + CELL / 2;
+  }
+
+  private centerY(cell: number): number {
+    return cellY(this.field, cell) * CELL + CELL / 2;
+  }
+
   private wayLeft(enemy: Enemy): number {
     return this.distance[enemy.to]! * (CELL / 10) + enemy.stepLength - enemy.walked;
   }
@@ -500,13 +585,14 @@ export class Sim {
     add(this.tick);
     addText(this.phase);
     [this.lives, this.wave, this.breakLeft, this.kills, this.nextId, ...this.gold].forEach(add);
+    this.away.forEach((a, i) => add((a ? 2 : 0) + (this.ready[i] ? 1 : 0)));
     for (const t of this.towers) {
       addText(t.kind);
       [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.aim].forEach(add);
     }
     for (const e of this.enemies) {
       addText(e.kind);
-      [e.id, e.wave, e.health, e.from, e.to, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming].forEach(add);
+      [e.id, e.lane, e.wave, e.health, e.from, e.to, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming].forEach(add);
     }
     for (const s of this.shots) {
       addText(s.kind);
@@ -519,8 +605,9 @@ export class Sim {
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 
-export function footprintOf(x: number, y: number): number[] {
-  return [cellAt(x, y), cellAt(x + 1, y), cellAt(x, y + 1), cellAt(x + 1, y + 1)];
+export function footprintOf(field: Field, x: number, y: number): number[] {
+  const cell = cellAt(field, x, y);
+  return [cell, cell + 1, cell + field.width, cell + field.width + 1];
 }
 
 /** The middle of a tower, along one axis. */
@@ -534,20 +621,17 @@ export function healthInWave(kind: EnemyKind, wave: number): number {
   return Math.trunc(health / 100);
 }
 
-const centerX = (cell: number) => cellX(cell) * CELL + CELL / 2;
-const centerY = (cell: number) => cellY(cell) * CELL + CELL / 2;
-
 const isWithin = (dx: number, dy: number, reach: number) => dx * dx + dy * dy <= reach * reach;
 
-function stepLength(from: number, to: number): number {
-  const isDiagonal = cellX(from) !== cellX(to) && cellY(from) !== cellY(to);
+function stepLength(field: Field, from: number, to: number): number {
+  const isDiagonal = cellX(field, from) !== cellX(field, to) && cellY(field, from) !== cellY(field, to);
   return isDiagonal ? 1414 : CELL;
 }
 
 /** Is this enemy on, or stepping onto or past, any of these cells? */
-function usesAny(enemy: Enemy, footprint: number[]): boolean {
+function usesAny(field: Field, enemy: Enemy, footprint: number[]): boolean {
   if (footprint.includes(enemy.from) || footprint.includes(enemy.to)) return true;
   // A diagonal step brushes the two cells beside it.
-  return footprint.includes(cellAt(cellX(enemy.from), cellY(enemy.to)))
-    || footprint.includes(cellAt(cellX(enemy.to), cellY(enemy.from)));
+  return footprint.includes(cellAt(field, cellX(field, enemy.from), cellY(field, enemy.to)))
+    || footprint.includes(cellAt(field, cellX(field, enemy.to), cellY(field, enemy.from)));
 }

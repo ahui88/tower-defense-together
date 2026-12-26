@@ -7,23 +7,17 @@
 // hundreds of enemies, and it's only redone when a tower comes or goes.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { FIELD } from "../config/gameData";
+import type { Field } from "../config/maps";
 
-const W = FIELD.width;
-const H = FIELD.length;
-export const CELL_COUNT = W * H;
 export const UNREACHABLE = 0x7fffffff;
 
 /** A straight step costs 10 and a diagonal one 14 (10 × √2, as a whole number). */
 export const STRAIGHT = 10;
 export const DIAGONAL = 14;
 
-export const cellAt = (x: number, y: number) => y * W + x;
-export const cellX = (cell: number) => cell % W;
-export const cellY = (cell: number) => Math.trunc(cell / W);
-
-export const GATE_CELLS = FIELD.gateColumns.map((x) => cellAt(x, 0));
-export const CORE_CELLS = FIELD.gateColumns.map((x) => cellAt(x, H - 1));
+export const cellAt = (field: Field, x: number, y: number) => y * field.width + x;
+export const cellX = (field: Field, cell: number) => cell % field.width;
+export const cellY = (field: Field, cell: number) => Math.trunc(cell / field.width);
 
 /** Order matters: when two ways are equally short, the first one wins, on every computer. */
 const STEPS = [
@@ -32,17 +26,17 @@ const STEPS = [
 ] as const;
 
 /** Calls `visit` for each cell you can step to. Never cuts a corner between two towers. */
-function eachNeighbor(blocked: Uint8Array, cell: number, visit: (next: number, cost: number) => void): void {
-  const x = cellX(cell);
-  const y = cellY(cell);
+function eachNeighbor(field: Field, blocked: Uint8Array, cell: number, visit: (next: number, cost: number) => void): void {
+  const x = cell % field.width;
+  const y = Math.trunc(cell / field.width);
   for (const [dx, dy] of STEPS) {
     const nx = x + dx;
     const ny = y + dy;
-    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-    const next = cellAt(nx, ny);
+    if (nx < 0 || ny < 0 || nx >= field.width || ny >= field.length) continue;
+    const next = cellAt(field, nx, ny);
     if (blocked[next]) continue;
     if (dx !== 0 && dy !== 0) {
-      if (blocked[cellAt(nx, y)] || blocked[cellAt(x, ny)]) continue;
+      if (blocked[cellAt(field, nx, y)] || blocked[cellAt(field, x, ny)]) continue;
       visit(next, DIAGONAL);
     } else {
       visit(next, STRAIGHT);
@@ -51,10 +45,10 @@ function eachNeighbor(blocked: Uint8Array, cell: number, visit: (next: number, c
 }
 
 /** Distance from every cell to the core (Dijkstra's algorithm, sorted into buckets by distance). */
-export function measureDistances(blocked: Uint8Array): Int32Array {
-  const distance = new Int32Array(CELL_COUNT).fill(UNREACHABLE);
+export function measureDistances(field: Field, blocked: Uint8Array): Int32Array {
+  const distance = new Int32Array(blocked.length).fill(UNREACHABLE);
   const buckets: number[][] = [[]];
-  for (const cell of CORE_CELLS) {
+  for (const cell of field.core) {
     distance[cell] = 0;
     buckets[0]!.push(cell);
   }
@@ -63,7 +57,7 @@ export function measureDistances(blocked: Uint8Array): Int32Array {
     if (!bucket) continue;
     for (const cell of bucket) {
       if (distance[cell] !== d) continue; // a shorter way was found meanwhile
-      eachNeighbor(blocked, cell, (next, cost) => {
+      eachNeighbor(field, blocked, cell, (next, cost) => {
         const total = d + cost;
         if (total < distance[next]!) {
           distance[next] = total;
@@ -76,10 +70,10 @@ export function measureDistances(blocked: Uint8Array): Int32Array {
 }
 
 /** The next cell on the way to the core. */
-export function nextCell(blocked: Uint8Array, distance: Int32Array, cell: number): number {
+export function nextCell(field: Field, blocked: Uint8Array, distance: Int32Array, cell: number): number {
   let best = cell;
   let bestTotal = UNREACHABLE;
-  eachNeighbor(blocked, cell, (next, cost) => {
+  eachNeighbor(field, blocked, cell, (next, cost) => {
     const there = distance[next]!;
     if (there !== UNREACHABLE && there + cost < bestTotal) {
       bestTotal = there + cost;
@@ -89,14 +83,12 @@ export function nextCell(blocked: Uint8Array, distance: Int32Array, cell: number
   return best;
 }
 
-export const isCore = (cell: number) => CORE_CELLS.includes(cell);
-
-/** The whole route from the gate, for drawing. */
-export function traceRoute(blocked: Uint8Array, distance: Int32Array): number[] {
-  let cell = GATE_CELLS[0]!;
+/** The whole route from a player's gate, for drawing. */
+export function traceRoute(field: Field, blocked: Uint8Array, distance: Int32Array, player = 0): number[] {
+  let cell = field.gates[player]![0]!;
   const route = [cell];
-  while (!isCore(cell) && route.length <= CELL_COUNT) {
-    const next = nextCell(blocked, distance, cell);
+  while (!field.core.includes(cell) && route.length <= blocked.length) {
+    const next = nextCell(field, blocked, distance, cell);
     if (next === cell) break;
     route.push(next);
     cell = next;

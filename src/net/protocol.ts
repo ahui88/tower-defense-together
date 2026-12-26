@@ -1,0 +1,63 @@
+// PROTOCOL: what the game and the relay say to each other. Used by both.
+//
+// Time online is cut into turns of 2 ticks (a tenth of a second). The relay numbers them and
+// puts everyone's commands in one order. Every computer plays the same turns, so every
+// computer has the same match, and the list of turns is all a returning player needs.
+
+import type { MapId } from "../config/maps";
+import type { Command } from "../sim/sim";
+
+export const TICKS_PER_TURN = 2;
+export const TURN_MS = 100;
+/** How often everyone reports a fingerprint, in turns. */
+export const CHECK_EVERY = 50;
+
+export interface LoggedTurn {
+  n: number;
+  c: Command[];
+}
+
+export interface Seat {
+  name: string;
+  isHere: boolean;
+}
+
+export interface MatchInfo {
+  id: number;
+  map: MapId;
+  players: number;
+}
+
+export type ToRelay =
+  | { t: "hello"; name: string; token: string; version: string }
+  | { t: "map"; map: MapId }
+  | { t: "start" }
+  | { t: "cmd"; c: Command }
+  | { t: "speed"; speed: number }
+  | { t: "pause"; paused: boolean }
+  | { t: "check"; match: number; n: number; f: number }
+  | { t: "over"; match: number }
+  | { t: "ping" };
+
+export type RefusalReason = "full" | "version" | "started" | "replaced" | "busy";
+
+export type FromRelay =
+  | { t: "lobby"; you: number; seats: Seat[]; map: MapId }
+  /** Everything needed to join or rejoin a match: all turns so far that had commands. */
+  | { t: "match"; you: number; seats: Seat[]; match: MatchInfo; log: LoggedTurn[]; next: number; speed: number; paused: boolean }
+  | { t: "turn"; n: number; c?: Command[] }
+  | { t: "state"; seats: Seat[]; speed: number; paused: boolean; by: number }
+  /** Our computers disagreed. Play the match again from the list. */
+  | { t: "resync"; log: LoggedTurn[]; next: number }
+  | { t: "no"; reason: RefusalReason }
+  | { t: "pong" };
+
+/** Room codes: no letters or digits that look alike. */
+export const CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const CODE_LENGTH = 8;
+export const isCode = (text: string) =>
+  text.length === CODE_LENGTH && [...text].every((letter) => CODE_LETTERS.includes(letter));
+
+/** Player names are other people's text: keep them short and free of control characters. */
+export const cleanName = (value: unknown) =>
+  (typeof value === "string" ? value : "").replace(/[\p{C}\p{Z}]+/gu, " ").trim().slice(0, 16).trim() || "Player";

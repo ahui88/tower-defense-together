@@ -4,6 +4,9 @@
 import { Color3, Color4, Mesh, MeshBuilder, StandardMaterial, VertexBuffer, type InstancedMesh, type Scene, type ShadowGenerator } from "../core/babylon";
 import type { EnemyKind, TowerKind } from "../config/gameData";
 
+/** Blue and orange: easy to tell apart, also for color-blind players. */
+export const PLAYER_COLORS = ["#2f6fe0", "#f08a24"];
+
 type Part = [mesh: Mesh, color: string, x?: number, y?: number, z?: number, pitch?: number];
 
 /** Many copies of one mesh, drawn in one go. Each frame: `reset`, `next` for each copy, `finish`. */
@@ -50,6 +53,8 @@ export class Models {
   readonly chill: Copies;
   readonly barBack: Copies;
   readonly barFill: Copies;
+  /** One color per player, to see whose tower is whose. */
+  readonly flags: Copies[];
   readonly pools: Copies[] = [];
 
   private readonly painted: StandardMaterial;
@@ -70,6 +75,10 @@ export class Models {
       cannon: this.solid("cannonShot", this.sphere(0.42), "#33302e"),
       frost: this.solid("frostShot", this.sphere(0.3), "#8fe3ff"),
     };
+    this.flags = PLAYER_COLORS.map((color, i) => this.painted3d(`flag${i}`, [
+      [this.box(0.08, 1.5, 0.08), "#f4ead2", 0, 0.75],
+      [this.box(0.06, 0.36, 0.6), color, 0, 1.3, 0.32],
+    ]));
     this.crumbs = this.solid("crumb", this.box(0.2, 0.2, 0.2), "#7a3b46");
     this.dot = this.solid("dot", this.disc(0.13), "#fff6d6");
     this.newDot = this.solid("newDot", this.disc(0.2), "#ff9d2e");

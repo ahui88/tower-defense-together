@@ -1,0 +1,227 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Room, cleanCommand, type Connection } from "../../relay/room";
+import { serpentine } from "../bots/bots";
+import { replay } from "../sim/match";
+import { cleanName, isCode, type RefusalReason } from "./protocol";
+import { Session, type Socket } from "./session";
+
+/** A pretend network between one room and its players, with delay and cable cutting. */
+class Net {
+  room = new Room(() => Date.now());
+  cables: { cut(): void }[] = [];
+  constructor(private readonly delay: () => number) {
+    setInterval(() => this.room.pulse(), 50);
+  }
+  socket = (): Socket => {
+    const socket: Socket = { send: () => {}, close: () => cut(), onopen: null, onmessage: null, onclose: null };
+    let isOpen = true;
+    let upAt = 0;
+    let downAt = 0;
+    const connection: Connection = {
+      send: (data) => {
+        // Messages never overtake each other, like on a real connection.
+        downAt = Math.max(downAt, Date.now() + this.delay());
+        setTimeout(() => isOpen && socket.onmessage?.({ data }), downAt - Date.now());
+      },
+      close: () => setTimeout(cut, this.delay()),
+    };
+    const cut = () => {
+      if (!isOpen) return;
+      isOpen = false;
+      this.room.close(connection);
+      socket.onclose?.();
+    };
+    socket.send = (text) => {
+      upAt = Math.max(upAt, Date.now() + this.delay());
+      setTimeout(() => isOpen && this.room.hear(connection, text), upAt - Date.now());
+    };
+    setTimeout(() => {
+      this.room.open(connection);
+      socket.onopen?.();
+    }, this.delay());
+    this.cables.push({ cut });
+    return socket;
+  };
+}
+
+function join(net: Net, name: string, version = "1") {
+  const seen = { refused: null as RefusalReason | null, resyncs: 0, lobbies: 0 };
+  const session = new Session(net.socket, { name, token: `${name}-secret-secret-secret`, version }, {
+    onLobby: () => (seen.lobbies += 1), onMatch: () => {}, onState: () => {}, onConnection: () => {},
+    onRefused: (reason) => (seen.refused = reason), onResync: () => (seen.resyncs += 1),
+  });
+  return { session, seen };
+}
+
+type Friend = ReturnType<typeof join>;
+
+/** Lets time pass, with each player's screen drawing at its own rate. */
+function pass(ms: number, friends: Friend[], onFrame?: (elapsed: number) => void): void {
+  for (let t = 0; t < ms; t += 20) {
+    vi.advanceTimersByTime(20);
+    friends.forEach((f, i) => {
+      if ((t / 20) % (i + 1) === 0) f.session.advance(0.02 * (i + 1), () => {});
+    });
+    onFrame?.(t);
+  }
+}
+
+function startTwo(delay: () => number = () => 40): { net: Net; a: Friend; b: Friend } {
+  const net = new Net(delay);
+  const a = join(net, "Ann");
+  pass(200, [a]);
+  const b = join(net, "Ben");
+  pass(300, [a, b]);
+  a.session.tell({ t: "map", map: "open" });
+  a.session.tell({ t: "start" });
+  pass(500, [a, b]);
+  return { net, a, b };
+}
+
+/** Both players build and call waves like bots, through the network. */
+function shop(friends: Friend[]): () => void {
+  const plan = serpentine(3, ["cannon", "frost"]);
+  let frame = 0;
+  return () => {
+    if (++frame % 25) return;
+    for (const { session } of friends) {
+      const { sim } = session.match!;
+      if (!session.isConnected || sim.isOver) continue;
+      const wish = plan(sim, session.you);
+      if (wish) session.command(wish);
+      else if (!sim.whyNotCall(session.you) && sim.phase === "ready") session.command({ type: "callWave", player: 0 });
+    }
+  };
+}
+
+/** Plays both to the same tick, then compares. */
+function settle(friends: Friend[]): void {
+  friends[0]!.session.tell({ t: "pause", paused: true });
+  pass(3000, friends);
+  const [a, b] = friends.map((f) => f.session.match!.sim);
+  expect(a!.tick).toBe(b!.tick);
+  expect(a!.fingerprint()).toBe(b!.fingerprint());
+}
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe("two players", { timeout: 60_000 }, () => {
+  it("meet in the lobby and start on the chosen map", () => {
+    const { a, b } = startTwo();
+    expect(a.session.seats.map((s) => s.name)).toEqual(["Ann", "Ben"]);
+    expect([a.session.you, b.session.you]).toEqual([0, 1]);
+    expect(b.session.match!.setup).toEqual({ map: "open", players: 2 });
+  });
+
+  it("stay the same through a bad connection", () => {
+    let n = 7;
+    const { a, b } = startTwo(() => 20 + ((n = (n * 1103515245 + 12345) & 0x7fffffff) % 400));
+    pass(120_000, [a, b], shop([a, b]));
+    expect(a.session.match!.sim.wave).toBeGreaterThan(1);
+    expect(a.session.match!.sim.towers.length).toBeGreaterThan(10);
+    settle([a, b]);
+    expect(a.seen.resyncs + b.seen.resyncs).toBe(0);
+  });
+
+  it("carries on after someone drops out and comes back", () => {
+    const { net, a, b } = startTwo();
+    pass(20_000, [a, b], shop([a, b]));
+    net.cables[1]!.cut();
+    const lost = b.session.match;
+    let wasAway = false;
+    pass(2000, [a, b], () => (wasAway ||= a.session.match!.sim.away[1]!));
+    expect(wasAway).toBe(true);
+    pass(20_000, [a, b], shop([a, b]));
+    expect(a.session.match!.sim.away).toEqual([false, false]);
+    expect(b.session.match).toBe(lost); // it went on where it was
+    settle([a, b]);
+  });
+
+  it("lets someone back in with an empty browser", () => {
+    const { net, a, b } = startTwo();
+    pass(30_000, [a, b], shop([a, b]));
+    b.session.close();
+    pass(5000, [a]);
+    const again = join(net, "Ben");
+    pass(2000, [a, again]);
+    expect(again.session.you).toBe(1);
+    settle([a, again]);
+    const { log, sim, setup } = again.session.match!;
+    expect(replay(log, sim.tick, setup).fingerprint()).toBe(sim.fingerprint());
+  });
+
+  it("notices when two computers disagree, and repairs it", () => {
+    const { a, b } = startTwo();
+    pass(8000, [a, b], shop([a, b]));
+    b.session.match!.sim.gold[0]! += 1;
+    pass(8000, [a, b], shop([a, b]));
+    expect(b.seen.resyncs).toBe(1);
+    settle([a, b]);
+  });
+
+  it("share pause and speed", () => {
+    const { a, b } = startTwo();
+    b.session.tell({ t: "speed", speed: 2 });
+    pass(1000, [a, b]);
+    const before = a.session.match!.sim.tick;
+    pass(5000, [a, b]);
+    expect(a.session.match!.sim.tick - before).toBeGreaterThan(190);
+    b.session.tell({ t: "pause", paused: true });
+    pass(1000, [a, b]);
+    expect(a.session.paused).toBe(true);
+    const held = a.session.match!.sim.tick;
+    pass(3000, [a, b]);
+    expect(a.session.match!.sim.tick).toBe(held);
+  });
+});
+
+describe("the door", () => {
+  it("turns away a third player, an old version and a latecomer", () => {
+    const net = new Net(() => 10);
+    const a = join(net, "Ann");
+    pass(100, [a]);
+    const old = join(net, "Old", "0");
+    pass(200, [a]);
+    expect(old.seen.refused).toBe("version");
+    const b = join(net, "Ben");
+    pass(200, [a, b]);
+    const third = join(net, "Cat");
+    pass(200, [a, b]);
+    expect(third.seen.refused).toBe("full");
+    a.session.tell({ t: "start" });
+    pass(200, [a, b]);
+    const late = join(net, "Dan");
+    pass(200, [a, b]);
+    expect(late.seen.refused).toBe("started");
+  });
+
+  it("copies only known fields, and never trusts who you say you are", () => {
+    expect(cleanCommand({ type: "sell", player: 0, id: 3, extra: "x" }, 1)).toEqual({ type: "sell", player: 1, id: 3 });
+    for (const bad of [null, 5, {}, { type: "away", away: true }, { type: "build", kind: "castle", x: 1, y: 1 },
+      { type: "build", kind: "bolt", x: 1.5, y: 1 }, { type: "give", to: "0", amount: 5 }]) {
+      expect(cleanCommand(bad, 0)).toBeNull();
+    }
+  });
+
+  it("survives garbage and floods", () => {
+    const room = new Room(() => 0);
+    let isClosed = false;
+    const connection: Connection = { send: () => {}, close: () => (isClosed = true) };
+    room.open(connection);
+    for (const junk of ["", "{", "null", "[]", '{"t":"cmd"}', '{"t":"hello"}', "x".repeat(9999), 7]) room.hear(connection, junk);
+    expect(isClosed).toBe(false);
+    for (let i = 0; i < 200; i++) room.hear(connection, '{"t":"ping"}');
+    expect(isClosed).toBe(true);
+    expect(room.isEmpty).toBe(true);
+  });
+
+  it("cleans names and checks codes", () => {
+    expect(cleanName("  Ann\n\u200b\u0000 B  ")).toBe("Ann B");
+    expect(cleanName(undefined)).toBe("Player");
+    expect(cleanName("x".repeat(99))).toHaveLength(16);
+    expect(isCode("ABCD2345")).toBe(true);
+    expect(isCode("ABCD234O")).toBe(false);
+    expect(isCode("abcd2345")).toBe(false);
+  });
+});

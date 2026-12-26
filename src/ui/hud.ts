@@ -1,7 +1,9 @@
 // HUD: the numbers, buttons and messages on top of the game.
 
 import "./style.css";
+import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
 import { ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, type TowerKind } from "../config/gameData";
+import type { RefusalReason, Seat } from "../net/protocol";
 import { MAX_LEVEL, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
 
 export interface HudActions {
@@ -12,11 +14,38 @@ export interface HudActions {
   deselect(): void;
   toggleSpeed(): void;
   togglePause(): void;
-  start(): void;
+  chooseMap(map: MapId): void;
+  playAlone(): void;
+  /** Opens a new room, or joins the one in the link. */
+  meet(name: string): void;
+  startTogether(): void;
+  give(): void;
+  playAgain(): void;
+  leave(): void;
 }
+
+/** What the top bar shows about the friend you play with. */
+export interface Partner {
+  name: string;
+  gold: number;
+  isHere: boolean;
+  isReady: boolean;
+}
+
+export const GIFT = 25;
+
+export const REFUSED: Record<RefusalReason, string> = {
+  full: "This room is full.",
+  version: "You two have different versions of the game. Reload the page on both computers and try again.",
+  started: "This match has already started without you.",
+  replaced: "You opened this match in another window, so this one stopped.",
+  busy: "The connection was closed because it sent too much. Try again.",
+};
 
 export const REFUSALS: Record<Refusal, string> = {
   outside: "Can't build here",
+  road: "Keep the road clear",
+  theirLane: "That's your friend's lane",
   occupied: "There's a tower here",
   enemy: "An enemy is in the way",
   sealed: "This would close the path",
@@ -28,15 +57,17 @@ export const REFUSALS: Record<Refusal, string> = {
   maxLevel: "Fully upgraded",
   spawning: "This wave is still arriving",
   lastWave: "This is the last wave",
+  voted: "Waiting for your friend",
 };
 
 export class Hud {
   private readonly root: HTMLElement;
   private toastUntil = 0;
+  private held: string | null = null;
   private floats: { el: HTMLElement; until: number }[] = [];
   private shownTower = "";
 
-  constructor(root: HTMLElement, actions: HudActions) {
+  constructor(root: HTMLElement, actions: HudActions, canMeet: boolean) {
     this.root = root;
     root.innerHTML = `
       <div class="top">
@@ -44,6 +75,10 @@ export class Hud {
           <span class="lives" title="Lives">♥ <b></b> <small>lives</small></span>
           <span class="gold" title="Gold">● <b></b> <small>gold</small></span>
           <span class="route" title="Steps from the gate to the core">↝ <b></b> <small>steps</small></span>
+        </div>
+        <div class="partner panel" hidden>
+          <span class="who"></span><span class="gold">● <b></b></span>
+          <button class="give" title="Give gold">Give ${GIFT}</button>
         </div>
         <div class="wave panel"><b></b><small></small></div>
         <div class="tools panel">
@@ -64,18 +99,46 @@ export class Hud {
       </div>
       <div class="cover start"><div class="panel">
         <h1>Tower Defense Together</h1>
-        <p>Enemies walk from the gate to your core. Your towers are the walls, so <b>build a maze</b>: the longer they walk, the longer you shoot.</p>
-        <ul>
-          <li>You can never close the path completely.</li>
-          <li>Between waves you can sell for a full refund, so try things. During a wave you get half.</li>
-          <li>Calling a wave early earns extra gold.</li>
-        </ul>
-        <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, <b>drag for a whole wall</b> · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade or <kbd>X</kbd> sell · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
-        <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Drag to look around, pinch to zoom.</p>
-        <button class="play">Play</button>
+        <p>Enemies walk from the gate to your core. Stop them with towers.</p>
+        <div class="maps">${MAP_IDS.map((map) => `
+          <button class="map" data-map="${map}"><img alt="" src="${drawMap(map)}" /><b>${MAPS[map].name}</b><small>${MAPS[map].about}</small></button>`).join("")}
+        </div>
+        <div class="row">
+          <button class="play alone">Play alone</button>
+          ${canMeet ? `<button class="play second friends">Play with a friend</button>` : ""}
+        </div>
+        <details><summary>How to play</summary>
+          <ul>
+            <li>Cannon and Frost work well together: slowed enemies bunch up.</li>
+            <li>On the open field your towers are the walls. Make the path long, but you can never close it.</li>
+            <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
+            <li>Calling a wave early earns extra gold.</li>
+          </ul>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade or <kbd>X</kbd> sell · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Drag to look around, pinch to zoom.</p>
+        </details>
       </div></div>
-      <div class="cover paused" hidden><div class="panel"><h1>Paused</h1><p>Take your time.</p><button class="play">Continue</button></div></div>
-      <div class="cover end" hidden><div class="panel"><h1></h1><p></p><button class="play">Play again</button></div></div>`;
+      <div class="cover name" hidden><form class="panel">
+        <h1></h1>
+        <label>Your name <input maxlength="16" autocomplete="nickname" spellcheck="false" /></label>
+        <div class="row"><button class="play">Continue</button><button type="button" class="play second leave">Back</button></div>
+      </form></div>
+      <div class="cover lobby" hidden><div class="panel">
+        <h1>Playing together</h1>
+        <p class="status" role="status"></p>
+        <div class="invite"><input readonly aria-label="Link for your friend" /><button class="play second copy">Copy link</button></div>
+        <ol class="seats"></ol>
+        <div class="maps">${MAP_IDS.map((map) => `
+          <button class="map" data-map="${map}"><img alt="" src="${drawMap(map, 2)}" /><b>${MAPS[map].name}</b></button>`).join("")}
+        </div>
+        <div class="row"><button class="play together">Start</button><button class="play second leave">Leave</button></div>
+      </div></div>
+      <div class="cover paused" hidden><div class="panel"><h1>Paused</h1><p></p>
+        <div class="row"><button class="play resume">Continue</button><button class="play second leave">Leave match</button></div></div></div>
+      <div class="cover end" hidden><div class="panel"><h1></h1><p></p>
+        <div class="row"><button class="play again">Play again</button><button class="play second leave">Choose a map</button></div></div></div>
+      <div class="cover notice" hidden><div class="panel"><h1>Can't play together</h1><p></p>
+        <div class="row"><button class="play leave">Back</button></div></div></div>`;
 
     const on = (selector: string, action: () => void) =>
       root.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => button.addEventListener("click", () => {
@@ -86,15 +149,39 @@ export class Hud {
     on(".call", actions.call);
     on(".speed", actions.toggleSpeed);
     on(".pause", actions.togglePause);
-    on(".start .play", actions.start);
-    on(".end .play", actions.start);
-    on(".paused .play", actions.togglePause);
+    on(".alone", actions.playAlone);
+    on(".friends", () => this.askName(null));
+    on(".together", actions.startTogether);
+    on(".give", actions.give);
+    on(".again", actions.playAgain);
+    on(".resume", actions.togglePause);
+    on(".leave", actions.leave);
+    for (const map of MAP_IDS) on(`.map[data-map=${map}]`, () => actions.chooseMap(map));
+    this.find(".name form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      actions.meet(this.nameBox.value);
+    });
+    on(".copy", async () => {
+      const box = this.find(".invite input") as HTMLInputElement;
+      box.select();
+      try {
+        await navigator.clipboard.writeText(box.value);
+        this.find(".copy").textContent = "Copied";
+      } catch {
+        this.find(".copy").textContent = "Press Ctrl+C";
+      }
+      setTimeout(() => (this.find(".copy").textContent = "Copy link"), 1800);
+    });
     this.find(".tower").addEventListener("click", (event) => {
       const action = (event.target as HTMLElement).closest("button")?.dataset.do;
       if (action === "upgrade") actions.upgrade();
       if (action === "sell") actions.sell();
       if (action === "close") actions.deselect();
     });
+  }
+
+  private get nameBox(): HTMLInputElement {
+    return this.find(".name input") as HTMLInputElement;
   }
 
   private find(selector: string): HTMLElement {
@@ -107,26 +194,28 @@ export class Hud {
     if (el.textContent !== text) el.textContent = text;
   }
 
-  update(sim: Sim, picked: TowerKind | null, selected: Tower | undefined, speed: number): void {
-    const gold = sim.gold[0]!;
+  update(sim: Sim, me: number, picked: TowerKind | null, selected: Tower | undefined, speed: number, partner: Partner | null): void {
+    const gold = sim.gold[me]!;
     this.set(".lives b", `${sim.lives}`);
     this.find(".lives").classList.toggle("low", sim.lives <= 5);
     this.set(".gold b", `${gold}`);
-    this.set(".route b", `${sim.routeLength}`);
+    this.set(".route b", `${sim.routeLength(me)}`);
     this.set(".speed", `${speed}×`);
 
     this.set(".wave b", sim.wave === 0 ? `${RULES.waves} waves` : `Wave ${sim.wave} of ${RULES.waves}`);
     this.set(".wave small", sim.wave < RULES.waves ? `Next: ${describeWave(sim.wave + 1)}` : "The last one. Hold on!");
 
     const call = this.find(".call") as HTMLButtonElement;
-    const refusal = sim.whyNotCall();
+    const refusal = sim.whyNotCall(me);
     call.disabled = refusal !== null;
-    const label = sim.phase === "ready" ? "Start wave 1" : sim.wave >= RULES.waves ? "Last wave" : `Call wave ${sim.wave + 1}`;
+    const label = refusal === "voted" ? `Ready for wave ${sim.wave + 1}` : sim.phase === "ready" ? "Start wave 1" : sim.wave >= RULES.waves ? "Last wave" : `Call wave ${sim.wave + 1}`;
     this.set(".call span", label);
     const wait = Math.ceil(sim.breakLeft / TICKS_PER_SECOND);
     this.set(".call small",
-      refusal === "spawning" ? "still arriving"
+      refusal === "voted" ? `waiting for ${partner?.name ?? "your friend"}`
+      : refusal === "spawning" ? "still arriving"
       : refusal ? ""
+      : partner?.isReady ? `${partner.name} is ready`
       : sim.phase === "ready" ? "when you're ready"
       : `${sim.phase === "break" ? `in ${wait} s · ` : ""}+${sim.earlyBonus} gold now`);
 
@@ -135,7 +224,13 @@ export class Hud {
       card.classList.toggle("on", picked === kind);
       card.classList.toggle("poor", gold < TOWERS[kind].cost);
     }
-    this.updateTower(sim, selected);
+    this.updateTower(sim, me, selected);
+    this.find(".partner").hidden = !partner;
+    if (partner) {
+      this.set(".partner .who", partner.isHere ? partner.name : `${partner.name} (away)`);
+      this.set(".partner .gold b", `${partner.gold}`);
+      (this.find(".give") as HTMLButtonElement).disabled = gold < GIFT;
+    }
 
     const now = performance.now();
     if (this.toastUntil && now > this.toastUntil) {
@@ -149,7 +244,7 @@ export class Hud {
     });
   }
 
-  private updateTower(sim: Sim, tower: Tower | undefined): void {
+  private updateTower(sim: Sim, me: number, tower: Tower | undefined): void {
     const box = this.find(".tower");
     if (!tower) {
       box.hidden = true;
@@ -159,7 +254,8 @@ export class Hud {
     const cost = upgradeCost(tower);
     const isMax = tower.level >= MAX_LEVEL;
     const refund = sim.refundFor(tower);
-    const canPay = sim.gold[0]! >= cost;
+    const canPay = sim.gold[me]! >= cost;
+    const isMine = tower.owner === me;
     // Rebuild only on a change, or a click could land on a button that was just replaced.
     const key = [tower.id, tower.level, refund, canPay].join();
     if (key === this.shownTower) return;
@@ -177,8 +273,8 @@ export class Hud {
         <dt>Range</dt><dd>${data.range / 1000}</dd>
         <dt>Every</dt><dd>${(data.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
       </dl>
-      <button data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : "Upgrade"} <kbd class="mouse-only">U</kbd></span><span>${isMax ? "" : `−${cost}`}</span></button>
-      <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>`;
+      ${isMine ? `<button data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : "Upgrade"} <kbd class="mouse-only">U</kbd></span><span>${isMax ? "" : `−${cost}`}</span></button>
+      <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
     box.hidden = false;
   }
 
@@ -193,6 +289,7 @@ export class Hud {
   }
 
   toast(text: string, seconds = 1.8): void {
+    if (this.held) return;
     const el = this.find(".toast");
     el.textContent = text;
     el.style.opacity = "1";
@@ -212,24 +309,93 @@ export class Hud {
     this.floats.push({ el, until: performance.now() + 780 });
   }
 
-  showStart(isShown: boolean): void {
-    this.find(".start").hidden = !isShown;
+  /** Shows one full-screen card, or none. */
+  show(cover: "start" | "name" | "lobby" | "notice" | "end" | null): void {
+    for (const name of ["start", "name", "lobby", "notice", "end"]) this.find(`.cover.${name}`).hidden = name !== cover;
+    if (cover !== null) this.showPaused(null);
   }
 
-  showPaused(isShown: boolean): void {
-    this.find(".paused").hidden = !isShown;
+  /** @param by who paused, "" for yourself, null to continue */
+  showPaused(by: string | null): void {
+    this.find(".cover.paused").hidden = by === null;
+    this.set(".paused p", by ? `${by} paused the match.` : "Take your time.");
   }
 
-  showEnd(sim: Sim | null): void {
-    this.find(".end").hidden = !sim;
-    if (!sim) return;
+  markMap(map: MapId): void {
+    this.root.querySelectorAll<HTMLElement>(".map").forEach((card) => {
+      card.classList.toggle("on", card.dataset.map === map);
+      card.setAttribute("aria-pressed", `${card.dataset.map === map}`);
+    });
+  }
+
+  /** @param room the room in the link, or null to open a new one */
+  askName(room: string | null, known = this.nameBox.value): void {
+    this.set(".name h1", room ? "Join your friend" : "Play with a friend");
+    this.nameBox.value = known;
+    this.show("name");
+    this.nameBox.focus();
+  }
+
+  updateLobby(link: string, seats: readonly Seat[], you: number, map: MapId): void {
+    (this.find(".invite input") as HTMLInputElement).value = link;
+    this.find(".seats").replaceChildren(...seats.map((seat, i) => {
+      const item = document.createElement("li");
+      item.textContent = seat.name + (i === you ? " (you)" : ""); // other people's text, so never as HTML
+      return item;
+    }));
+    const isFull = seats.length > 1;
+    this.set(".lobby .status", seats.length === 0 ? "Connecting…" : isFull ? "Everyone's here. Either of you can start." : "Send this link to a friend. The match starts when you both are here.");
+    (this.find(".together") as HTMLButtonElement).disabled = !isFull;
+    this.markMap(map);
+  }
+
+  showNotice(text: string): void {
+    this.set(".notice p", text);
+    this.show("notice");
+  }
+
+  /** A message that stays until it's cleared, for a lost connection. */
+  hold(text: string | null): void {
+    this.held = text;
+    const el = this.find(".toast");
+    if (text) el.textContent = text;
+    el.style.opacity = text ? "1" : "0";
+    this.toastUntil = 0;
+  }
+
+  showEnd(sim: Sim, me: number, isTogether: boolean): void {
+    this.show("end");
+    this.set(".end .again", isTogether ? "Back to the lobby" : "Play again");
+    this.set(".end .leave", isTogether ? "Leave" : "Choose a map");
     const minutes = Math.max(1, Math.round(sim.tick / TICKS_PER_SECOND / 60));
     this.set(".end h1", sim.phase === "won" ? "The core is safe!" : `The core fell in wave ${sim.wave}`);
     this.set(".end p", `${sim.kills} enemies stopped with ${sim.towers.length} towers in ${minutes} min. ` +
-      `${sim.phase === "won" ? `${sim.lives} of ${RULES.startLives} lives left. ` : ""}Your maze was ${sim.routeLength} steps long.`);
+      `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}`);
   }
 }
 
 function describeWave(wave: number): string {
   return WAVES[wave - 1]!.map((g) => `${g.count} ${ENEMIES[g.kind].name}s`).join(", ");
+}
+
+/** A little picture of a map, drawn from the real thing. */
+function drawMap(map: MapId, players = 1): string {
+  const field = fieldFor(map, players);
+  const canvas = document.createElement("canvas");
+  // As on a wide screen: a long field lies on its side, with the gate at the left.
+  const isTurned = field.length > field.width;
+  const px = 6;
+  canvas.width = (isTurned ? field.length : field.width) * px;
+  canvas.height = (isTurned ? field.width : field.length) * px;
+  const pen = canvas.getContext("2d")!;
+  const box = (cell: number, color: string, grow = 0) => {
+    const x = cell % field.width;
+    const y = Math.trunc(cell / field.width);
+    pen.fillStyle = color;
+    pen.fillRect((isTurned ? y : x) * px - grow, (isTurned ? x : y) * px - grow, px + grow * 2, px + grow * 2);
+  };
+  field.ground.forEach((ground, cell) => box(cell, ground === ROAD ? "#dcc597" : ground === ROCK ? "#77717f" : "#8ac766"));
+  for (const gate of field.gates) for (const cell of gate) box(cell, "#6d4a7f", 1);
+  for (const cell of field.core) box(cell, "#1f9fd8", 1);
+  return canvas.toDataURL();
 }

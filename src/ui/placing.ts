@@ -1,6 +1,7 @@
 // PLACING: from a spot under the mouse to tower corners. No page access, so it's tested.
 
-import { CELL, FIELD } from "../config/gameData";
+import { CELL } from "../config/gameData";
+import type { Field } from "../config/maps";
 import { TOWER_SIZE } from "../sim/sim";
 
 export interface Spot {
@@ -9,15 +10,14 @@ export interface Spot {
 }
 
 /** The tower corner that puts its middle closest to a point (in field units), or null far outside. */
-export function snap(unitsX: number, unitsY: number): Spot | null {
+export function snap(field: Field, unitsX: number, unitsY: number): Spot | null {
   const x = Math.round(unitsX / CELL - TOWER_SIZE / 2);
   const y = Math.round(unitsY / CELL - TOWER_SIZE / 2);
-  const maxX = FIELD.width - TOWER_SIZE;
-  const minY = FIELD.clearRows;
-  const maxY = FIELD.length - FIELD.clearRows - TOWER_SIZE;
+  const maxX = field.width - TOWER_SIZE;
+  const maxY = field.length - TOWER_SIZE;
   const slack = 2;
-  if (x < -slack || x > maxX + slack || y < minY - slack || y > maxY + slack) return null;
-  return { x: Math.max(0, Math.min(maxX, x)), y: Math.max(minY, Math.min(maxY, y)) };
+  if (x < -slack || x > maxX + slack || y < -slack || y > maxY + slack) return null;
+  return { x: Math.max(0, Math.min(maxX, x)), y: Math.max(0, Math.min(maxY, y)) };
 }
 
 export type Direction = "across" | "along";

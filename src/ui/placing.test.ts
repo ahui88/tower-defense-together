@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { fieldFor } from "../config/maps";
 import { snap, wallBetween } from "./placing";
+
+const field = fieldFor("open", 1);
 
 describe("placing", () => {
   it("centers the tower on the mouse and stays on the field", () => {
-    expect(snap(10_000, 10_000)).toEqual({ x: 9, y: 9 });
-    expect(snap(10_400, 10_600)).toEqual({ x: 9, y: 10 });
-    expect(snap(0, 1_400)).toEqual({ x: 0, y: 2 });
-    expect(snap(-9_000, 10_000)).toBeNull();
+    expect(snap(field, 10_000, 10_000)).toEqual({ x: 9, y: 9 });
+    expect(snap(field, 10_400, 10_600)).toEqual({ x: 9, y: 10 });
+    expect(snap(field, -1_000, 1_400)).toEqual({ x: 0, y: 0 });
+    expect(snap(field, -9_000, 10_000)).toBeNull();
   });
 
   it("draws walls along the longer direction", () => {

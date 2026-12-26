@@ -13,18 +13,11 @@ const cells = (n: number) => Math.round(n * CELL);
 const seconds = (n: number) => Math.round(n * TICKS_PER_SECOND);
 const cellsPerSecond = (n: number) => Math.round((n * CELL) / TICKS_PER_SECOND);
 
-export const FIELD = {
-  width: 20,
-  length: 28,
-  /** Rows at each end where nobody can build, so the gate and the core stay clear. */
-  clearRows: 2,
-  /** Columns of the gate (first row) and the core (last row). */
-  gateColumns: [9, 10],
-};
-
 export const RULES = {
   startGold: 200,
   startLives: 20,
+  /** Lives are shared, so each extra player adds some. */
+  livesPerExtraPlayer: 10,
   waves: 10,
   breakTicks: seconds(20),
   /** Gold per second skipped when you call a wave early. */
@@ -60,7 +53,7 @@ export interface TowerData {
 
 export const TOWERS: Record<TowerKind, TowerData> = {
   bolt: {
-    name: "Bolt", job: "Cheap. The bricks of your maze",
+    name: "Bolt", job: "Cheap. Strong in numbers",
     cost: 20, upgradeCost: [30, 45], damage: [5, 10, 20],
     cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(16),
     splash: 0, slow: [0, 0, 0], slowTicks: 0,

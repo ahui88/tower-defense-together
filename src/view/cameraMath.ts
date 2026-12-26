@@ -1,7 +1,8 @@
 // CAMERA MATH: between the ground and the glass, in both directions. No Babylon in here,
 // so it can be tested. The camera has a fixed tilt; it can slide, zoom and be turned a quarter.
 
-import { CELL, FIELD } from "../config/gameData";
+import { CELL } from "../config/gameData";
+import type { Field } from "../config/maps";
 
 export const TILT = 1.02; // radians above the horizon, about 58°
 export const FOV = 0.6; // up and down, in radians
@@ -19,8 +20,8 @@ export interface CameraView {
 }
 
 /** Field units (thousandths of a cell) to world meters. One cell is one meter, and the field is centered. */
-export const worldX = (unitsX: number) => unitsX / CELL - FIELD.width / 2;
-export const worldZ = (unitsY: number) => FIELD.length / 2 - unitsY / CELL;
+export const worldX = (field: Field, unitsX: number) => unitsX / CELL - field.width / 2;
+export const worldZ = (field: Field, unitsY: number) => field.length / 2 - unitsY / CELL;
 
 type Vec = [number, number, number];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -60,10 +61,11 @@ export function toGround(view: CameraView, px: number, py: number, height = 0): 
 }
 
 /** The closest view that shows the whole field between the bars at the top and bottom. */
-export function fitField(width: number, height: number, top: number, bottom: number): CameraView {
-  const yaw = width > height ? Math.PI / 2 : 0;
-  const hw = FIELD.width / 2 + 0.5;
-  const hl = FIELD.length / 2 + 0.5;
+export function fitField(field: Field, width: number, height: number, top: number, bottom: number): CameraView {
+  // The long side of the field goes along the long side of the screen.
+  const yaw = width > height === field.length > field.width ? Math.PI / 2 : 0;
+  const hw = field.width / 2 + 0.5;
+  const hl = field.length / 2 + 0.5;
   const corners = [[-hw, -hl], [hw, -hl], [-hw, hl], [hw, hl]] as const;
   const lookAt = (slide: number, distance: number): CameraView =>
     ({ x: slide * Math.sin(yaw), z: slide * Math.cos(yaw), distance, yaw, width, height });
@@ -71,7 +73,7 @@ export function fitField(width: number, height: number, top: number, bottom: num
   let bestScore = Infinity;
   let nearest = Infinity;
   for (let distance = 18; distance <= Math.min(160, nearest * 1.12); distance += 0.5) {
-    for (let slide = -12; slide <= 12; slide += 0.25) {
+    for (let slide = -14; slide <= 14; slide += 0.25) {
       const view = lookAt(slide, distance);
       const spots = corners.map(([x, z]) => toScreen(view, x, 0, z));
       const above = Math.min(...spots.map((p) => p.y)) - top;

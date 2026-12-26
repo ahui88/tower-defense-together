@@ -1,29 +1,45 @@
 // MAIN: puts the pieces together. Input becomes commands, the match runs in ticks,
 // and the stage draws whatever the match looks like now.
 
-import { CELL, FIELD, TICKS_PER_SECOND, TOWER_KINDS, type TowerKind } from "./config/gameData";
+import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, type TowerKind } from "./config/gameData";
+import { isMapId, type MapId } from "./config/maps";
+import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
+import { CODE_LENGTH, CODE_LETTERS, cleanName, isCode, type ToRelay } from "./net/protocol";
+import { Session, type Socket } from "./net/session";
 import { Match } from "./sim/match";
-import { GATE_CELLS, traceRoute } from "./sim/paths";
-import type { Command } from "./sim/sim";
+import { cellX, cellY, traceRoute } from "./sim/paths";
+import { towerCenter, type Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
-import { Stage, type Ghost } from "./view/stage";
-import { Hud, REFUSALS } from "./ui/hud";
+import { Stage, type Ghost, type Pending } from "./view/stage";
+import { GIFT, Hud, REFUSALS, REFUSED } from "./ui/hud";
 import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
 
-const ME = 0;
+/** Set at build time. Friends need the same version, or their matches would differ. */
+declare const __VERSION__: string;
+
+/** `?relay=local` works only on your own computer, so a link can't send anyone to a strange server. */
+const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+const relay = isLocal && new URLSearchParams(location.search).get("relay") === "local" ? "ws://localhost:8787" : RELAY_URL;
+
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const hudRoot = document.querySelector<HTMLElement>("#hud")!;
 
+let map: MapId = "switchback";
+let match = new Match({ map, players: 1 });
+/** The online match, or null when playing alone. */
+let session: Session | null = null;
+let room: string | null = null;
+let me = 0;
+
 let stage: Stage;
 try {
-  stage = new Stage(canvas);
+  stage = new Stage(canvas, match.sim.field);
 } catch (error) {
   hudRoot.textContent = "This game needs WebGL, which your browser has switched off or doesn't support.";
   throw error;
 }
 
-let match = new Match();
 let speed = 1;
 let isPlaying = false;
 let isPaused = false;
@@ -39,28 +55,182 @@ let wallStart: Spot | null = null;
 let wallDirection: Direction | null = null;
 /** Placed during this drag, so a refused spot isn't tried on every mouse move. */
 let wallDone = new Set<string>();
+/** Towers sent to the relay that haven't come back yet. */
+let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, sell, toggleSpeed, togglePause, start,
+  pick, call, upgrade, sell, toggleSpeed, togglePause, chooseMap, playAlone, meet, startTogether, give, playAgain, leave,
   deselect: () => { selected = 0; },
-});
+}, relay !== "");
 
-const send = (command: Command) => match.send(command);
+function send(command: Command): void {
+  if (!session) return match.send(command);
+  session.command(command);
+  if (command.type === "build") pending.push({ kind: command.kind, x: command.x, y: command.y, until: performance.now() + 1500 });
+}
 
-// ── What the player can do ───────────────────────────────────────────────────
+/** Browser storage can be switched off; the game works without it. */
+const memory = {
+  read(key: string): string {
+    try {
+      return localStorage.getItem(`tower-defense-${key}`) ?? "";
+    } catch {
+      return "";
+    }
+  },
+  write(key: string, value: string): void {
+    try {
+      localStorage.setItem(`tower-defense-${key}`, value);
+    } catch { /* fine */ }
+  },
+};
 
-function start(): void {
-  match = new Match();
-  stage.clear();
+// ── Starting, meeting and leaving ────────────────────────────────────────────
+
+/** Shows a match from the start (or, after rejoining, from wherever it is). */
+function begin(next: Match, seat: number): void {
+  match = next;
+  me = seat;
+  map = next.setup.map;
   isPlaying = true;
   isPaused = false;
   endShown = false;
   selected = 0;
+  pending = [];
   drop();
-  hud.showStart(false);
-  hud.showEnd(null);
+  stage.setField(match.sim.field);
+  stage.clear();
+  zoom = 1;
+  hud.show(null);
+  hud.showPaused(null);
+  // The bars change size with what's in them, so measure after filling them.
+  updateHud();
+  resize();
 }
+
+function playAlone(): void {
+  begin(new Match({ map, players: 1 }), 0);
+}
+
+function chooseMap(next: MapId): void {
+  if (session) return session.tell({ t: "map", map: next });
+  map = next;
+  memory.write("map", map);
+  hud.markMap(map);
+  // The chosen map shows behind the menu.
+  match = new Match({ map, players: 1 });
+  stage.setField(match.sim.field);
+  resize();
+}
+
+function secret(length: number, letters: string): string {
+  // 256 isn't a multiple of 31, so skip the few values that would favor some letters.
+  const limit = 256 - (256 % letters.length);
+  let text = "";
+  while (text.length < length) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(length * 2))) {
+      if (byte < limit && text.length < length) text += letters[byte % letters.length];
+    }
+  }
+  return text;
+}
+
+const linkTo = (code: string) => `${location.href.split("#")[0]}#room=${code}`;
+
+function meet(typed: string): void {
+  const name = cleanName(typed);
+  memory.write("name", name);
+  room ??= secret(CODE_LENGTH, CODE_LETTERS);
+  history.replaceState(null, "", linkTo(room));
+  // Remembered per room, so reopening the link gives you your own seat back.
+  const token = memory.read(`seat-${room}`) || secret(24, CODE_LETTERS);
+  memory.write(`seat-${room}`, token);
+  const code = room;
+  session?.close();
+  session = new Session(() => new WebSocket(`${relay}/room/${code}`) as unknown as Socket, { name, token, version: __VERSION__ }, {
+    onLobby: () => {
+      if (!isPlaying || endShown === false) {
+        isPlaying = false;
+        hud.show("lobby");
+      }
+      showLobby();
+    },
+    onMatch: (next) => begin(next, session!.you),
+    onState: (by) => {
+      const { seats, you } = session!;
+      if (isPaused !== session!.paused) {
+        isPaused = session!.paused;
+        wallStart = null;
+        hud.showPaused(isPaused && !match.sim.isOver ? (by === you ? "" : seats[by]?.name ?? "Your friend") : null);
+      }
+      if (speed !== session!.speed && by !== you) hud.toast(`${seats[by]?.name ?? "Your friend"} set the speed to ${session!.speed}×`);
+      speed = session!.speed;
+      seats.forEach((seat, i) => {
+        const was = here[i] ?? true;
+        if (i !== you && was !== seat.isHere) hud.toast(seat.isHere ? `${seat.name} is back` : `${seat.name} lost the connection. Hold their lane!`, 3);
+      });
+      here = seats.map((seat) => seat.isHere);
+    },
+    onConnection: (isConnected) => {
+      hud.hold(isConnected ? null : isPlaying ? "Connection lost. Trying to get back…" : "Can't reach the server yet. Trying again…");
+    },
+    onRefused: (reason) => {
+      stopSession();
+      isPlaying = false;
+      hud.showNotice(REFUSED[reason]);
+    },
+    onResync: () => hud.toast("Your computers disagreed, so the match was replayed", 3),
+  });
+  here = [];
+  hud.show("lobby");
+  showLobby();
+}
+let here: boolean[] = [];
+
+function showLobby(): void {
+  if (session && room) hud.updateLobby(linkTo(room), session.seats, session.you, session.map);
+}
+
+function startTogether(): void {
+  session?.tell({ t: "start" });
+}
+
+function stopSession(): void {
+  session?.close();
+  session = null;
+  room = null;
+  hud.hold(null);
+  history.replaceState(null, "", location.href.split("#")[0]);
+}
+
+function leave(): void {
+  if (session || room) stopSession();
+  isPlaying = false;
+  isPaused = false;
+  endShown = false;
+  speed = 1;
+  me = 0;
+  pending = [];
+  drop();
+  selected = 0;
+  hud.show("start");
+  chooseMap(map);
+}
+
+function playAgain(): void {
+  if (!session) return playAlone();
+  isPlaying = false;
+  endShown = false;
+  hud.show("lobby");
+  showLobby();
+}
+
+function give(): void {
+  if (session && match.sim.gold[me]! >= GIFT) send({ type: "give", player: me, to: 1 - me, amount: GIFT });
+}
+
+// ── What the player can do ───────────────────────────────────────────────────
 
 function pick(kind: TowerKind): void {
   if (!isPlaying || isPaused || match.sim.isOver) return;
@@ -81,40 +251,44 @@ function drop(): void {
 
 function call(): void {
   if (!isPlaying || isPaused) return;
-  const refusal = match.sim.whyNotCall();
+  const refusal = match.sim.whyNotCall(me);
   if (refusal) hud.toast(REFUSALS[refusal]);
-  else send({ type: "callWave", player: ME });
+  else send({ type: "callWave", player: me });
 }
 
 function upgrade(): void {
   if (!selected || isPaused) return;
-  const refusal = match.sim.whyNotUpgrade(ME, selected);
+  const refusal = match.sim.whyNotUpgrade(me, selected);
   if (refusal) hud.toast(REFUSALS[refusal]);
-  else send({ type: "upgrade", player: ME, id: selected });
+  else send({ type: "upgrade", player: me, id: selected });
 }
 
 function sell(): void {
-  if (!selected || isPaused || match.sim.whyNotSell(ME, selected)) return;
-  send({ type: "sell", player: ME, id: selected });
+  if (!selected || isPaused || match.sim.whyNotSell(me, selected)) return;
+  send({ type: "sell", player: me, id: selected });
   selected = 0;
 }
 
 function place(at: Spot, isQuiet: boolean): void {
   if (!picked) return;
-  const refusal = match.sim.whyNotBuild(ME, picked, at.x, at.y);
-  if (!refusal) send({ type: "build", player: ME, kind: picked, x: at.x, y: at.y });
+  const refusal = match.sim.whyNotBuild(me, picked, at.x, at.y);
+  if (pending.some((p) => Math.abs(p.x - at.x) < 2 && Math.abs(p.y - at.y) < 2)) return;
+  if (!refusal) send({ type: "build", player: me, kind: picked, x: at.x, y: at.y });
   else if (!isQuiet) hud.toast(REFUSALS[refusal]);
 }
 
 function toggleSpeed(): void {
-  speed = speed === 1 ? 2 : 1;
+  const next = speed === 1 ? 2 : 1;
+  if (session) session.tell({ t: "speed", speed: next } satisfies ToRelay);
+  else speed = next;
 }
 
 function togglePause(): void {
   if (!isPlaying || match.sim.isOver) return;
+  if (session) return session.tell({ t: "pause", paused: !isPaused });
   isPaused = !isPaused;
   wallStart = null;
-  hud.showPaused(isPaused);
+  hud.showPaused(isPaused ? "" : null);
 }
 
 // ── Camera ───────────────────────────────────────────────────────────────────
@@ -130,7 +304,7 @@ function resize(): void {
   const top = hudRoot.querySelector(".top")!.getBoundingClientRect().bottom + 22;
   const bottom = height - hudRoot.querySelector(".bottom")!.getBoundingClientRect().top + 6;
   const before = view as CameraView | undefined;
-  fitted = fitField(width, height, top, bottom);
+  fitted = fitField(match.sim.field, width, height, top, bottom);
   view = { ...fitted, distance: fitted.distance * zoom };
   if (before && zoom < 1) {
     view.x = before.x;
@@ -149,8 +323,9 @@ function zoomBy(factor: number): void {
 function slide(right: number, up: number): void {
   const x = view.x + right * Math.cos(view.yaw) + up * Math.sin(view.yaw);
   const z = view.z - right * Math.sin(view.yaw) + up * Math.cos(view.yaw);
-  const roomX = (FIELD.width / 2) * (1 - zoom);
-  const roomZ = (FIELD.length / 2) * (1 - zoom);
+  const { width, length } = match.sim.field;
+  const roomX = (width / 2) * (1 - zoom);
+  const roomZ = (length / 2) * (1 - zoom);
   view.x = Math.max(fitted.x - roomX, Math.min(fitted.x + roomX, x));
   view.z = Math.max(fitted.z - roomZ, Math.min(fitted.z + roomZ, z));
 }
@@ -160,12 +335,13 @@ function slide(right: number, up: number): void {
 /** Field position under a pixel, in field units. */
 function fieldAt(px: number, py: number, height = 0): { x: number; y: number } {
   const ground = toGround(view, px, py, height);
-  return { x: (ground.x + FIELD.width / 2) * CELL, y: (FIELD.length / 2 - ground.z) * CELL };
+  const { width, length } = match.sim.field;
+  return { x: (ground.x + width / 2) * CELL, y: (length / 2 - ground.z) * CELL };
 }
 
 function aimAt(px: number, py: number): void {
   const at = fieldAt(px, py);
-  spot = snap(at.x, at.y);
+  spot = snap(match.sim.field, at.x, at.y);
 }
 
 function selectAt(px: number, py: number): void {
@@ -286,14 +462,12 @@ canvas.addEventListener("wheel", (event) => {
 
 const held = new Set<string>();
 window.addEventListener("keydown", (event) => {
+  if (event.target instanceof HTMLInputElement) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!isPlaying || match.sim.isOver) return; // the menus use their own buttons
   if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
   held.add(event.code);
   if (event.repeat) return;
-  if (!isPlaying || match.sim.isOver) {
-    if (event.code === "Enter" && !(event.target instanceof HTMLButtonElement)) start();
-    return;
-  }
   const digit = /^(?:Digit|Numpad)([1-3])$/.exec(event.code);
   if (digit) return pick(TOWER_KINDS[Number(digit[1]) - 1]!);
   switch (event.code) {
@@ -315,7 +489,7 @@ window.addEventListener("blur", () => {
   wallStart = null;
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && isPlaying && !isPaused && !match.sim.isBetweenWaves) togglePause();
+  if (document.hidden && !session && isPlaying && !isPaused && !match.sim.isBetweenWaves) togglePause();
 });
 
 function moveCamera(seconds: number): void {
@@ -340,73 +514,123 @@ const loop = new FixedTickLoop({
   maxTicksPerFrame: 8,
   onTick: () => {
     match.step();
-    const { events } = match.sim;
-    stage.notice(events);
-    for (const event of events) {
-      if (event.type === "kill") {
-        const at = toScreen(view, worldX(event.x), 1, worldZ(event.y));
-        hud.float(`+${event.gold}`, at.x, at.y);
-      } else if (event.type === "waveStart") {
-        hud.toast(`Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
-      } else if (event.type === "waveClear") {
-        hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold`);
-      }
-    }
+    afterTick();
   },
 });
+
+function afterTick(): void {
+  const { events, field } = match.sim;
+  stage.notice(events);
+  for (const event of events) {
+    if (event.type === "kill") {
+      const at = toScreen(view, worldX(field, event.x), 1, worldZ(field, event.y));
+      if (event.lane === me) hud.float(`+${event.gold}`, at.x, at.y);
+    } else if (event.type === "waveStart") {
+      hud.toast(`Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
+    } else if (event.type === "waveClear") {
+      hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold`);
+    } else if (event.type === "gift" && session) {
+      const { seats } = session;
+      hud.toast(event.to === me ? `${seats[event.from]?.name ?? "Your friend"} gave you ${event.amount} gold` : `You gave ${event.amount} gold`);
+    }
+  }
+}
 
 /** Working out a new route takes a moment, so only do it when something changed. */
 let ghostKey = "";
 let ghost: Ghost | null = null;
+let hintText: string | null = null;
 function updateGhost(): void {
   const { sim } = match;
+  const { field } = sim;
   if (!picked || !spot || isPaused || sim.isOver) {
     ghost = null;
     ghostKey = "";
     hud.hint(null);
     return;
   }
-  const refusal = sim.whyNotBuild(ME, picked, spot.x, spot.y);
-  const key = [picked, spot.x, spot.y, refusal, sim.towers.length, sim.routeLength].join();
+  const refusal = sim.whyNotBuild(me, picked, spot.x, spot.y);
+  const key = [picked, spot.x, spot.y, refusal, sim.towers.length, sim.routeLength(me)].join();
   if (key !== ghostKey) {
     ghostKey = key;
     let newRoute: number[] | null = null;
-    let longer = 0;
-    if (!refusal || refusal === "gold") {
+    let lane = me;
+    hintText = refusal ? REFUSALS[refusal] : null;
+    if (field.isFixed && !refusal) {
+      hintText = `Covers ${stepsInReach(picked, spot)} steps of road`;
+    } else if (!refusal || refusal === "gold") {
       const distance = sim.distancesWith(spot.x, spot.y);
-      longer = Math.round(distance[GATE_CELLS[0]!]! / 10) - sim.routeLength;
-      if (longer > 0) newRoute = traceRoute(sim.blockedWith(spot.x, spot.y), distance);
+      const longer = field.gates.map((gate, i) => Math.round(distance[gate[0]!]! / 10) - sim.routeLength(i));
+      // In the shared part, a tower can lengthen a friend's path and not yours.
+      lane = longer[me]! > 0 ? me : longer.findIndex((steps) => steps > 0);
+      if (lane >= 0) {
+        newRoute = traceRoute(field, sim.blockedWith(spot.x, spot.y), distance, lane);
+        if (!refusal) hintText = `Path +${longer[lane]}`;
+      }
     }
-    ghost = { kind: picked, x: spot.x, y: spot.y, isAllowed: !refusal, newRoute };
-    hintText = refusal ? REFUSALS[refusal] : longer > 0 ? `Path +${longer}` : null;
+    ghost = { kind: picked, x: spot.x, y: spot.y, isAllowed: !refusal, lane, newRoute };
   }
-  const below = toScreen(view, worldX((spot.x + 1) * CELL), 0, worldZ((spot.y + 1) * CELL));
+  const below = toScreen(view, worldX(field, (spot.x + 1) * CELL), 0, worldZ(field, (spot.y + 1) * CELL));
   hud.hint(hintText, !!refusal, below.x, below.y + (24 * 30) / view.distance + 12);
 }
-let hintText: string | null = null;
+
+/** How much of all roads a tower here would reach. */
+function stepsInReach(kind: TowerKind, at: Spot): number {
+  const { field, blocked, distance } = match.sim;
+  const seen = new Set<number>();
+  field.gates.forEach((_, i) => {
+    for (const cell of traceRoute(field, blocked, distance, i)) {
+      const dx = (cellX(field, cell) + 0.5) * CELL - towerCenter(at.x);
+      const dy = (cellY(field, cell) + 0.5) * CELL - towerCenter(at.y);
+      if (dx * dx + dy * dy <= TOWERS[kind].range ** 2) seen.add(cell);
+    }
+  });
+  return seen.size;
+}
+
+function updateHud(): void {
+  const { sim } = match;
+  const friend = session && sim.players > 1 ? 1 - me : -1;
+  hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), speed, friend < 0 ? null : {
+    name: session!.seats[friend]?.name ?? "Friend", gold: sim.gold[friend]!, isHere: !sim.away[friend], isReady: sim.ready[friend]!,
+  });
+}
 
 let last = performance.now();
 let alpha = 0;
 function frame(now: number): void {
   const seconds = Math.min(0.25, Math.max(0, (now - last) / 1000));
   last = now;
-  if (isPlaying && !isPaused) alpha = loop.advance(seconds * speed);
+  // Online the relay decides about time, so keep up with it even while paused.
+  if (session) alpha = session.advance(seconds, afterTick);
+  else if (isPlaying && !isPaused) alpha = loop.advance(seconds * speed);
   const { sim } = match;
   if (selected && !sim.towers.some((t) => t.id === selected)) selected = 0;
-  if (!isPaused) moveCamera(seconds);
+  if (pending.length) pending = pending.filter((p) => now < p.until && !sim.towerAt(p.x, p.y));
+  if (isPlaying && !isPaused) moveCamera(seconds);
   updateGhost();
-  hud.update(sim, picked, sim.towers.find((t) => t.id === selected), speed);
-  stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected);
-  if (sim.isOver && !endShown) {
+  updateHud();
+  stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected, pending);
+  if (sim.isOver && !endShown && isPlaying && !session?.isCatchingUp) {
     endShown = true;
     selected = 0;
     drop();
-    hud.showEnd(sim);
+    hud.showEnd(sim, me, session !== null);
   }
 }
 
-hud.update(match.sim, null, undefined, speed);
+const wanted = memory.read("map");
+updateHud();
 resize();
+chooseMap(isMapId(wanted) ? wanted : "switchback");
+const invited = /^#room=(.+)$/.exec(location.hash)?.[1] ?? "";
+if (relay && isCode(invited)) {
+  room = invited;
+  hud.askName(room, memory.read("name"));
+} else {
+  hud.askName(null, memory.read("name")); // fills in the name for later
+  hud.show("start");
+}
 window.addEventListener("resize", resize);
 stage.engine.runRenderLoop(() => frame(performance.now()));
 
@@ -416,9 +640,11 @@ Object.assign(window, {
     get sim() { return match.sim; },
     get match() { return match; },
     stage,
-    screenOf: (x: number, y: number) => toScreen(view, worldX(x * CELL), 0, worldZ(y * CELL)),
+    screenOf: (x: number, y: number) => toScreen(view, worldX(match.sim.field, x * CELL), 0, worldZ(match.sim.field, y * CELL)),
     get speed() { return speed; },
     set speed(value: number) { speed = value; },
+    get session() { return session; },
+    get me() { return me; },
     get zoom() { return zoom; },
     get isPaused() { return isPaused; },
   },
