@@ -11,10 +11,14 @@ import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
-import { KeepArt } from "./keep";
+import { BUILDS, EnemyArt } from "./enemyArt";
+import { Landmarks } from "./landmarks";
+import { ModelFiles } from "./modelFiles";
 import { Models } from "./models";
 import { MOODS, type Mood, type MoodId } from "./moods";
 import { WATER, buildRiver } from "./river";
+import { Smoke } from "./smoke";
+import { TowerArt, type Blast } from "./towerArt";
 
 export interface Ghost {
   kind: TowerKind;
@@ -34,11 +38,17 @@ export interface Pending {
 }
 
 interface Effect {
-  kind: "splash" | "frost" | "crumbs";
+  kind: "splash" | "frost" | "crumbs" | "flash";
   x: number;
+  y: number;
   z: number;
+  /** 0 when it starts, 1 when it's over. */
   age: number;
 }
+
+/** In seconds. */
+const LIFE: Record<Effect["kind"], number> = { splash: 0.7, frost: 0.9, crumbs: 0.5, flash: 0.16 };
+const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].map((hex) => Color3.FromHexString(hex)) as [Color3, Color3, Color3, Color3];
 
 const HEAD_HEIGHT = (level: number) => 0.65 + level * 0.25;
 const GREEN = Color3.FromHexString("#4be07a");
@@ -55,7 +65,18 @@ export class Stage {
   private coreHeight = 1.9;
   private water: DynamicTexture | null = null;
   private readonly shadows: ShadowGenerator;
-  private readonly keep: KeepArt;
+  private readonly towers: TowerArt;
+  private readonly enemies: EnemyArt;
+  private readonly landmarks: Landmarks;
+  private gates: [number, number, number][] = [];
+  private shrine: { spot: [number, number, number]; size: number } = { spot: [0, 0, 0], size: 1 };
+  /** Simple shapes that make way for the detailed ones. */
+  private standIns: Mesh[] = [];
+  /** People and creatures: painted corners instead of pictures. */
+  private readonly cloth: StandardMaterial;
+  private readonly smoke: Smoke;
+  /** Whether the detailed models are in. Until then the simple shapes stand in. */
+  hasModels = false;
   /** Done when the detailed models are in. */
   readonly loaded: Promise<void>;
   private readonly fires: Fires;
@@ -74,6 +95,8 @@ export class Stage {
   private routes: number[][] = [];
   private routeSource: Int32Array | null = null;
   private time = 0;
+  /** Whether this frame leaves a puff behind what flies: about 25 a second, however fast the computer is. */
+  private isPuffing = false;
   private coreHurt = 0;
 
   constructor(canvas: HTMLCanvasElement, field: Field) {
@@ -102,12 +125,23 @@ export class Stage {
 
     this.shadows = shadows;
     this.models = new Models(scene, shadows);
-    this.keep = new KeepArt(scene, shadows);
-    this.models.pools.push(...this.keep.pools);
+    const files = new ModelFiles(scene, shadows, "./models/");
+    this.cloth = files.material("people");
+    this.towers = new TowerArt(files, this.cloth);
+    this.enemies = new EnemyArt(files, this.cloth);
+    this.landmarks = new Landmarks(files);
+    this.models.pools.push(...files.pools);
+    this.smoke = new Smoke(scene);
+    this.models.pools.push(this.smoke.pool);
     this.fires = new Fires(scene);
     this.models.pools.push(...this.fires.pools);
     // The game works without the pictures, so a failed download only means plainer towers.
-    this.loaded = this.keep.load("./models/").catch((error) => console.warn(error));
+    this.loaded = Promise.all([files.load(), this.towers.load(), this.landmarks.load()])
+      .then(() => {
+        this.hasModels = true;
+        for (const mesh of this.standIns) mesh.isVisible = false;
+      })
+      .catch((error) => console.warn(error));
     this.setField(field);
 
     this.tile = MeshBuilder.CreateGround("tile", { width: 2.5, height: 2.5 }, scene);
@@ -141,7 +175,9 @@ export class Stage {
     const [x, y, z] = mood.sunFrom;
     this.sun.direction = new Vector3(-x, -y, -z);
     this.shadows.setDarkness(mood.shadows);
-    this.keep.setMood(mood.people);
+    this.cloth.emissiveColor.set(mood.people, mood.people, mood.people);
+    this.towers.setMood(mood.fire);
+    this.smoke.setMood(mood.smoke);
     this.aimSun();
   }
 
@@ -188,16 +224,24 @@ export class Stage {
     }
     this.placeRocks(field, stone, keep);
 
+    this.gates = [];
+    this.standIns = [];
+    const standIn = (mesh: Mesh): Mesh => {
+      mesh.isVisible = !this.hasModels;
+      this.standIns.push(mesh);
+      return keep(mesh);
+    };
     for (const gate of field.gates) {
       // Between the gate's two cells, at its far edge.
       const x = (cellX(field, gate[0]!) + cellX(field, gate[1]!) + 1) / 2 - width / 2;
       const z = length / 2 - cellY(field, gate[0]!) + 0.1;
+      this.gates.push([x, 0, z]);
       for (const side of [-1.35, 1.35]) {
-        const pillar = keep(MeshBuilder.CreateBox("pillar", { width: 0.6, height: 2.3, depth: 0.6 }, scene));
+        const pillar = standIn(MeshBuilder.CreateBox("pillar", { width: 0.6, height: 2.3, depth: 0.6 }, scene));
         pillar.position.set(x + side, 1.15, z);
         pillar.material = stone;
       }
-      const arch = keep(MeshBuilder.CreateBox("arch", { width: 3.6, height: 0.5, depth: 0.7 }, scene));
+      const arch = standIn(MeshBuilder.CreateBox("arch", { width: 3.6, height: 0.5, depth: 0.7 }, scene));
       arch.position.set(x, 2.5, z);
       arch.material = stone;
     }
@@ -206,11 +250,12 @@ export class Stage {
     const atEdge = cellY(field, first) === length - 1;
     const coreX = (cellX(field, first) + cellX(field, field.core[1]!) + 1) / 2 - width / 2;
     const coreZ = length / 2 - cellY(field, first) - (atEdge ? 1.6 : 0);
-    const pedestal = keep(MeshBuilder.CreateCylinder("pedestal", { diameter: atEdge ? 3 : 2, height: 0.5, tessellation: 8 }, scene));
+    const pedestal = standIn(MeshBuilder.CreateCylinder("pedestal", { diameter: atEdge ? 3 : 2, height: 0.5, tessellation: 8 }, scene));
     pedestal.position.set(coreX, atEdge ? 0.1 : this.low + 0.1, coreZ);
+    this.shrine = { spot: [coreX, atEdge ? -0.05 : this.low - 0.05, coreZ], size: atEdge ? 1.45 : 1 };
     this.coreHeight = atEdge ? 1.9 : this.low + 1.7;
     pedestal.material = stone;
-    this.core = keep(MeshBuilder.CreatePolyhedron("core", { type: 1, size: atEdge ? 0.85 : 0.65 }, scene));
+    this.core = standIn(MeshBuilder.CreatePolyhedron("core", { type: 1, size: atEdge ? 0.85 : 0.65 }, scene));
     this.core.position.set(coreX, 1.9, coreZ);
     const glow = paint("core", "#36c9ff");
     glow.emissiveColor = Color3.FromHexString("#1a7fb0");
@@ -286,7 +331,9 @@ export class Stage {
   clear(): void {
     this.effects = [];
     this.facing.clear();
-    this.keep.clear();
+    this.towers.clear();
+    this.enemies.clear();
+    this.smoke.clear();
     this.routeSource = null;
   }
 
@@ -294,9 +341,21 @@ export class Stage {
   notice(events: readonly SimEvent[]): void {
     for (const event of events) {
       if (event.type === "hit" && event.kind !== "bolt") {
-        this.effects.push({ kind: event.kind === "cannon" ? "splash" : "frost", x: worldX(this.field, event.x), z: worldZ(this.field, event.y), age: 0 });
+        const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
+        const isFire = event.kind === "cannon";
+        this.effects.push({ kind: isFire ? "splash" : "frost", x, z, y: this.low, age: 0 });
+        for (let i = 0; i < 6; i++) {
+          const angle = i * 1.05 + x * 5;
+          const out = isFire ? 2.2 : 2.8;
+          this.smoke.add({
+            x, y: this.low + 0.25, z, dx: Math.cos(angle) * out, dy: isFire ? 0.5 : 0.08, dz: Math.sin(angle) * out,
+            size: 0.3, grow: isFire ? 0.8 : 0.7, life: isFire ? 0.85 : 0.7, color: isFire ? (i % 2 ? SOOT : DUST) : MIST, alpha: isFire ? 0.7 : 0.5,
+          });
+        }
       } else if (event.type === "kill") {
-        this.effects.push({ kind: "crumbs", x: worldX(this.field, event.x), z: worldZ(this.field, event.y), age: 0 });
+        const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
+        this.enemies.fell(event.kind, x, z, this.low ? this.low - 0.08 : 0);
+        this.effects.push({ kind: "crumbs", x, z, y: this.low, age: 0 });
       } else if (event.type === "leak") {
         this.coreHurt = 1;
       }
@@ -308,6 +367,7 @@ export class Stage {
    * @param seconds since the last frame
    */
   draw(sim: Sim, view: CameraView, alpha: number, seconds: number, ghost: Ghost | null, selected: number, pending: readonly Pending[] = []): void {
+    this.isPuffing = Math.floor(this.time * 25) !== Math.floor((this.time + seconds) * 25);
     this.time += seconds;
     if (this.water) {
       this.water.uOffset = this.time * 0.02;
@@ -317,7 +377,7 @@ export class Stage {
     this.camera.position.set(ex, ey, ez);
     this.camera.setTarget(new Vector3(view.x, 0, view.z));
     for (const pool of this.models.pools) pool.reset();
-    this.keep.beginFrame();
+    this.towers.beginFrame();
 
     this.drawRoute(sim, ghost);
     this.drawTowers(sim, ghost, selected);
@@ -326,7 +386,10 @@ export class Stage {
     this.drawShots(sim, alpha);
     this.drawEffects(seconds);
     this.drawCore(seconds);
-    this.fires.draw(this.keep.glows, this.mood.fire, this.time, view.yaw);
+    if (this.hasModels) this.enemies.endFrame(seconds);
+    for (const blast of this.towers.blasts) this.blast(blast);
+    this.smoke.draw(seconds, view.yaw);
+    this.fires.draw(this.towers.glows, this.mood.fire, this.time, view.yaw);
     if (this.mood.isRaining) this.drawRain(view);
 
     for (const pool of this.models.pools) pool.finish();
@@ -354,18 +417,17 @@ export class Stage {
 
   private drawTowers(sim: Sim, ghost: Ghost | null, selected: number): void {
     for (const tower of sim.towers) {
-      const model = this.models.towers[tower.kind][tower.level - 1]!;
       const x = worldX(this.field, towerCenter(tower.x));
       const z = worldZ(this.field, towerCenter(tower.y));
-      const isKeep = tower.kind === "bolt" && this.keep.isReady;
-      if (!isKeep) model.base.next().position.set(x, 0, z);
       if (sim.players > 1) this.models.flags[tower.owner]!.next().position.set(x - 0.78, 0.3, z - 0.78);
       const target = sim.enemy(tower.aim);
       const wanted = target ? Math.atan2(worldX(this.field, target.x) - x, worldZ(this.field, target.y) - z) : null;
-      if (isKeep) {
+      if (this.hasModels) {
         const facing = wanted === null ? this.facing.get(tower.id) ?? 0 : this.turn(tower.id, wanted, 0.2);
-        this.keep.draw(tower.id, tower.level, x, 0, z, facing, wanted !== null, tower.wait, this.time);
+        this.towers.draw({ id: tower.id, kind: tower.kind, level: tower.level, x, y: 0, z, facing, hasTarget: wanted !== null, wait: tower.wait }, this.time);
       } else {
+        const model = this.models.towers[tower.kind][tower.level - 1]!;
+        model.base.next().position.set(x, 0, z);
         this.placeHead(model.head.next(), tower.kind, tower.level, tower.id, x, z, wanted);
       }
     }
@@ -382,8 +444,8 @@ export class Stage {
     this.tile.position.set(x, 0.06, z);
     this.tilePaint.emissiveColor = ghost && !ghost.isAllowed ? RED : GREEN;
     if (ghost) {
-      if (ghost.kind === "bolt" && this.keep.isReady) {
-        this.keep.draw(0, 1, x, 0, z, 0, false, 0, this.time);
+      if (this.hasModels) {
+        this.towers.draw({ id: 0, kind: ghost.kind, level: 1, x, y: 0, z, facing: 0, hasTarget: false, wait: 0 }, this.time);
         return;
       }
       const model = this.models.towers[ghost.kind][0]!;
@@ -396,8 +458,9 @@ export class Stage {
     for (const tower of pending) {
       const x = worldX(this.field, towerCenter(tower.x));
       const z = worldZ(this.field, towerCenter(tower.y));
-      if (tower.kind === "bolt" && this.keep.isReady) {
-        this.keep.draw(-1, 1, x, -0.9, z, 0, false, 0, this.time);
+      if (this.hasModels) {
+        const sunk = tower.kind === "cannon" ? -0.5 : -0.9;
+        this.towers.draw({ id: -1, kind: tower.kind, level: 1, x, y: sunk, z, facing: 0, hasTarget: false, wait: 0 }, this.time);
         continue;
       }
       this.models.towers[tower.kind][0]!.base.next().position.set(x, -0.25, z); // still rising
@@ -423,11 +486,16 @@ export class Stage {
     const along = [Math.cos(yaw), -Math.sin(yaw)] as const;
     for (const enemy of sim.enemies) {
       const { x, z } = this.enemySpot(enemy, alpha);
-      const body = this.models.enemies[enemy.kind].next();
       const heading = Math.atan2(this.stepX(enemy), this.stepZ(enemy));
-      body.rotation.y = this.turn(enemy.id, heading, Math.min(1, seconds * 12));
-      const pace = ENEMIES[enemy.kind].speed / 12;
-      body.position.set(x, this.low + Math.abs(Math.sin(this.time * pace + enemy.id)) * 0.12 - (this.low ? 0.08 : 0), z);
+      const facing = this.turn(-enemy.id, heading, Math.min(1, seconds * 10));
+      const wade = this.low ? this.low - 0.08 : 0;
+      if (this.hasModels) {
+        this.enemies.draw(enemy.id, enemy.kind, x, wade, z, facing, this.mood.fire, this.towers.glows);
+      } else {
+        const body = this.models.enemies[enemy.kind].next();
+        body.rotation.y = facing;
+        body.position.set(x, wade + Math.abs(Math.sin((this.time * ENEMIES[enemy.kind].speed) / 12 + enemy.id)) * 0.12, z);
+      }
 
       if (enemy.slowTicks > 0) {
         const chill = this.models.chill.next();
@@ -436,7 +504,7 @@ export class Stage {
       }
       if (enemy.health < enemy.maxHealth) {
         const width = enemy.kind === "brute" ? 1.1 : 0.8;
-        const height = enemy.kind === "brute" ? 2 : 1.4;
+        const height = BUILDS[enemy.kind].bar;
         const part = enemy.health / enemy.maxHealth;
         this.placeBar(this.models.barBack.next(), x, this.low + height, z, width + 0.08, 0.2, towardCamera);
         const shift = (-width * (1 - part)) / 2;
@@ -471,8 +539,9 @@ export class Stage {
   private drawShots(sim: Sim, alpha: number): void {
     for (const shot of sim.shots) {
       const t = Math.min(1, (shot.ticks - shot.ticksLeft + alpha) / shot.ticks);
-      if (shot.kind === "bolt" && this.keep.isReady) {
-        this.drawArrow(shot, t);
+      if (this.hasModels) {
+        if (shot.kind === "bolt") this.drawArrow(shot, t);
+        else this.drawLob(shot, t);
         continue;
       }
       const x = shot.fromX + (shot.toX - shot.fromX) * t;
@@ -485,7 +554,7 @@ export class Stage {
 
   private drawArrow(shot: Shot, t: number): void {
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
-    const [ox, oy, oz] = this.keep.originOf(towerX, towerZ);
+    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ);
     const from = new Vector3(towerX + ox, oy, towerZ + oz);
     const path = new Vector3(worldX(this.field, shot.toX), this.low + 0.5, worldZ(this.field, shot.toY)).subtractInPlace(from);
     const reach = Math.max(0.01, path.length());
@@ -504,7 +573,49 @@ export class Stage {
     trail.rotation.copyFrom(arrow.rotation);
     trail.scaling.set(isMagic ? 0.075 : 0.035, isMagic ? 0.075 : 0.035, long);
     trail.position.copyFrom(arrow.position).subtractInPlace(path.scale((long / 2 + 0.2) / reach));
-    if (isMagic) this.keep.glows.push({ x: arrow.position.x, y: arrow.position.y, z: arrow.position.z, isMagic: true, isFlame: false, seed: shot.id });
+    if (isMagic) this.towers.glows.push({ x: arrow.position.x, y: arrow.position.y, z: arrow.position.z, isMagic: true, isFlame: false, seed: shot.id });
+  }
+
+  /** An iron ball trailing smoke, or a spinning splinter trailing cold. */
+  private drawLob(shot: Shot, t: number): void {
+    const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
+    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ);
+    const [toX, toY, toZ] = [worldX(this.field, shot.toX), this.low + 0.3, worldZ(this.field, shot.toY)];
+    const rise = shot.kind === "cannon" ? 1.1 : 0.45;
+    const x = towerX + ox + (toX - towerX - ox) * t;
+    const y = oy + (toY - oy) * t + Math.sin(t * Math.PI) * rise;
+    const z = towerZ + oz + (toZ - towerZ - oz) * t;
+    if (shot.kind === "cannon") {
+      const ball = this.models.ball.next();
+      ball.position.set(x, y, z);
+      ball.scaling.setAll(0.8 + shot.level * 0.15);
+      if (this.isPuffing) this.smoke.add({ x, y, z, dx: 0, dy: 0.15, dz: 0, size: 0.22, grow: 0.25, life: 0.45, color: SOOT, alpha: 0.55 });
+      if (shot.level === 3) this.towers.glows.push({ x, y, z, isMagic: false, isFlame: false, seed: shot.id, size: 0.5 });
+      return;
+    }
+    for (let i = 0; i < shot.level; i++) {
+      const splinter = this.towers.splinter.next();
+      const around = this.time * 11 + (i * Math.PI * 2) / shot.level;
+      const wide = shot.level === 1 ? 0 : 0.13;
+      splinter.position.set(x + Math.cos(around) * wide, y + Math.sin(around) * wide, z);
+      splinter.rotation.set(Math.PI / 2, Math.atan2(toX - towerX, toZ - towerZ), 0);
+      splinter.scaling.setAll(1.5);
+    }
+    this.towers.glows.push({ x, y, z, isMagic: true, isFlame: false, seed: shot.id, size: 1.1 });
+    if (this.isPuffing) this.smoke.add({ x, y, z, dx: 0, dy: -0.1, dz: 0, size: 0.2, grow: 0.2, life: 0.4, color: MIST, alpha: 0.4 });
+  }
+
+  /** Fire and smoke out of a gun. */
+  private blast({ x, y, z, facing, level }: Blast): void {
+    this.effects.push({ kind: "flash", x, z, y, age: 0 });
+    for (let i = 0; i < 4 + level; i++) {
+      const spread = facing + (i % 3 - 1) * 0.35;
+      const push = 1 + i * 0.7;
+      this.smoke.add({
+        x, y, z, dx: Math.sin(spread) * push, dy: 0.15 + (i % 2) * 0.12, dz: Math.cos(spread) * push,
+        size: 0.18, grow: 0.42 + level * 0.09, life: 0.8 + i * 0.08, color: POWDER, alpha: 0.75,
+      });
+    }
   }
 
   private drawRain(view: CameraView): void {
@@ -522,24 +633,47 @@ export class Stage {
   }
 
   private drawEffects(seconds: number): void {
+    const { glows } = this.towers;
     for (const effect of this.effects) {
-      effect.age += seconds * (effect.kind === "crumbs" ? 2 : 3.2);
-      if (effect.age >= 1) continue;
-      if (effect.kind === "crumbs") {
-        for (let i = 0; i < 5; i++) {
-          const angle = i * 1.26 + effect.x * 7;
-          const crumb = this.models.crumbs.next();
-          const out = effect.age * 0.9;
-          crumb.position.set(effect.x + Math.cos(angle) * out, this.low + 0.4 + effect.age * (1 - effect.age) * 4, effect.z + Math.sin(angle) * out);
-          crumb.rotation.y = angle + effect.age * 6;
-          crumb.scaling.setAll(1 - effect.age);
+      effect.age += seconds / LIFE[effect.kind];
+      const { x, y, z, age } = effect;
+      if (age >= 1) continue;
+      const fade = 1 - age;
+      if (effect.kind === "flash") {
+        glows.push({ x, y, z, isMagic: false, isFlame: true, seed: x, size: 1.6 * fade });
+        continue;
+      }
+      // Bone, earth or ice flying about.
+      const count = effect.kind === "crumbs" ? 5 : 8;
+      for (let i = 0; i < count; i++) {
+        const angle = (i * Math.PI * 2) / count + x * 7;
+        const out = age * (effect.kind === "crumbs" ? 0.8 : 1.3) * (0.6 + ((i * 7) % 5) / 6);
+        if (effect.kind === "frost") {
+          // Splinters shoot up out of the ground and melt.
+          if (!this.hasModels) break;
+          const splinter = this.towers.splinter.next();
+          const far = 0.35 + ((i * 3) % 4) * 0.28;
+          splinter.position.set(x + Math.cos(angle) * far, y + Math.min(1, age * 7) * 0.12, z + Math.sin(angle) * far);
+          splinter.rotation.set(Math.sin(angle) * 0.4, angle, -Math.cos(angle) * 0.4);
+          splinter.scaling.setAll(Math.min(1, age * 7) * (1.1 + (i % 3) * 0.5) * Math.min(1, fade * 2.5));
+          continue;
         }
-      } else {
-        const reach = TOWERS[effect.kind === "splash" ? "cannon" : "frost"].splash / CELL;
-        const ring = (effect.kind === "splash" ? this.models.ring : this.models.frostRing).next();
-        ring.position.set(effect.x, this.low + 0.25, effect.z);
-        const size = reach * Math.sqrt(effect.age);
-        ring.scaling.set(size, 1 - effect.age, size);
+        const crumb = (effect.kind === "crumbs" ? this.models.crumbs : this.models.dirt).next();
+        const high = effect.kind === "crumbs" ? 3.2 : 5;
+        crumb.position.set(x + Math.cos(angle) * out, y + 0.3 + age * fade * high, z + Math.sin(angle) * out);
+        crumb.rotation.set(age * 8 + i, angle + age * 6, 0);
+        crumb.scaling.setAll(fade * (0.6 + (i % 3) * 0.3));
+      }
+      if (effect.kind === "crumbs") continue;
+      // A thin ring shows how far it reaches.
+      const isFire = effect.kind === "splash";
+      const t = Math.min(1, age * 2.2);
+      if (t < 1) {
+        const reach = (TOWERS[isFire ? "cannon" : "frost"].splash / CELL) * Math.sqrt(t);
+        const ring = (isFire ? this.models.ring : this.models.frostRing).next();
+        ring.position.set(x, y + 0.2, z);
+        ring.scaling.set(reach, 1 - t, reach);
+        glows.push({ x, y: y + 0.4, z, isMagic: !isFire, isFlame: isFire, seed: z, size: (isFire ? 2.2 : 2.6) * (1 - t) });
       }
     }
     this.effects = this.effects.filter((e) => e.age < 1);
@@ -547,6 +681,12 @@ export class Stage {
 
   private drawCore(seconds: number): void {
     this.coreHurt = Math.max(0, this.coreHurt - seconds * 1.5);
+    if (this.hasModels) {
+      const { glows } = this.towers;
+      for (const gate of this.gates) this.landmarks.drawGate(gate, glows);
+      this.landmarks.drawShrine(this.shrine.spot, this.shrine.size, this.coreHurt, this.time, glows);
+      return;
+    }
     this.core.rotation.y = this.time * 0.6;
     this.core.position.y = this.coreHeight + Math.sin(this.time * 1.7) * 0.12;
     this.core.scaling.setAll(1 + this.coreHurt * 0.35);

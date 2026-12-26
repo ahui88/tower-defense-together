@@ -1,19 +1,11 @@
-"""Builds the stone keep (the Bolt tower, three levels) and bakes its textures.
-
-    pip install bpy          # Blender as a Python package
-    python3 art/build_keep.py [out folder] [texture size]
-
-Every stone is its own block, cut and laid by numbers, then dirt, moss, cracks and soft
-shadow are baked into one picture per level. The game only loads the result. One Blender
-unit is one cell of the field. All of it is our own design; nothing is taken from a film or game.
-"""
-import json, math, os, random, struct, sys
+"""Laying stones and baking them: what all the towers share. See build_towers.py."""
+import math, os, sys
 import bpy
 from mathutils import Vector
+from packing import pack
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "public/models"
 SIZE = int(sys.argv[2]) if len(sys.argv) > 2 else 1024
-LEVELS = [int(n) for n in sys.argv[3]] if len(sys.argv) > 3 else [1, 2, 3]
 os.makedirs(OUT, exist_ok=True)
 
 # ── Laying stones ────────────────────────────────────────────────────────────
@@ -108,154 +100,41 @@ def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0):
     core = half1 - 0.05
     h.slab((0, 0, (z0 + z1) / 2), (core * 2, core * 2, z1 - z0), "mortar", 0.3, 0.02)
 
-def keep(level):
-    rng = random.Random(40 + level)
-    h = Heap()
-    top = [1.2, 1.55, 1.95][level - 1]
-    # Footing: rough boulders the rest stands on.
-    for side in range(4):
-        turn = side * math.pi / 2
-        u = -0.93
-        while u < 0.9:
-            w = rng.uniform(0.24, 0.42)
-            c = u + w / 2
-            x, y = math.cos(turn) * c + math.sin(turn) * 0.82, math.sin(turn) * c - math.cos(turn) * 0.82
-            tall = rng.uniform(0.2, 0.32)
-            h.slab((x, y, tall / 2 - 0.04), (w, 0.3, tall), "stone", rng.uniform(0.1, 0.45), 0.2, turn + rng.uniform(-0.1, 0.1), rng.uniform(-0.12, 0.05))
-            u += w * 0.95
-    slit = lambda lo, hi, s=None: (0.07, lo, hi, s)
-    door = (0.17, 0.0, 0.62, 0)
-    holes = [door, slit(top - 0.72, top - 0.32, 1), slit(top - 0.72, top - 0.32, 2), slit(top - 0.72, top - 0.32, 3)]
-    if level > 1:
-        holes.append(slit(top - 0.62, top - 0.24, 0))
-    wall(h, rng, 0.8, 0.72, 0.1, top, 0.165, holes, wear=0.14 if level == 1 else 0.06)
-    # Door and slits: dark, set back, framed.
-    h.slab((0, -0.7, 0.33), (0.36, 0.06, 0.62), "wood", 0.25, 0.05)
-    for z in (0.18, 0.48):
-        h.slab((0, -0.735, z), (0.36, 0.02, 0.05), "iron", 0.4, 0.1)
-    h.slab((0, -0.79, 0.69), (0.52, 0.2, 0.13), "stone", 0.7, 0.12)
-    # Corbels carry a wider fighting deck.
-    deck = 0.88
-    for side in range(4):
-        turn = side * math.pi / 2
-        for i in range(6):
-            c = -0.7 + i * 0.28
-            at = lambda out: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out)
-            x, y = at(0.77)
-            h.slab((x, y, top - 0.03), (0.12, 0.18, 0.13), "stone", rng.uniform(0.3, 0.7), 0.16, turn)
-    wall_top = top + 0.07
-    for side in range(4):
-        turn = side * math.pi / 2
-        u = -deck
-        while u < deck - 0.02:
-            w = min(rng.uniform(0.3, 0.5), deck - u)
-            if deck - u - w < 0.15:
-                w = deck - u
-            c = u + w / 2
-            x, y = math.cos(turn) * c + math.sin(turn) * (deck - 0.07), math.sin(turn) * c - math.cos(turn) * (deck - 0.07)
-            h.slab((x, y, wall_top + 0.06), (w - 0.01, 0.17, 0.17), "stone", rng.uniform(0.3, 0.75), 0.1, turn)
-            u += w
-        # Merlons. On the oldest keep some have fallen.
-        for i in range(4):
-            c = -deck + 0.11 + i * (2 * deck - 0.22) / 3
-            if i == 3:
-                continue  # the next side lays this corner
-            broken = level == 1 and (side, i) in ((0, 2), (1, 1), (3, 2))
-            tall = 0.09 if broken else rng.uniform(0.2, 0.24)
-            x, y = math.cos(turn) * c + math.sin(turn) * (deck - 0.08), math.sin(turn) * c - math.cos(turn) * (deck - 0.08)
-            h.slab((x, y, wall_top + 0.145 + tall / 2), (0.24, 0.19, tall), "stone", rng.uniform(0.35, 0.8), 0.12, turn + rng.uniform(-0.03, 0.03), 0.12 if broken else 0)
-            if not broken:
-                h.slab((x, y, wall_top + 0.16 + tall), (0.27, 0.22, 0.045), "stone", rng.uniform(0.2, 0.5), 0.2, turn)
-    # Planks, raised in the middle so the archers stand clear of the wall.
-    for i in range(8):
-        c = -0.7 + i * 0.2
-        h.slab((c, 0, wall_top + 0.06), (0.19, 1.6, 0.05), "wood", rng.uniform(0.3, 0.7), 0.06, 0, rng.uniform(-0.004, 0.004))
-    for i in range(5):
-        c = -0.36 + i * 0.18
-        h.slab((c, 0, wall_top + 0.15), (0.17, 0.98, 0.13), "wood", rng.uniform(0.35, 0.8), 0.06)
+def drum(h, rng, r0, r1, z0, z1, course, wear=0.0, stone=0.3, mat="stone", gap=None):
+    """A round wall. `gap(angle, height)` says where a stone is missing."""
+    z, row = z0, 0
+    while z < z1 - 0.02:
+        ch = min(course * rng.uniform(0.85, 1.15), z1 - z)
+        if z1 - z - ch < course * 0.4:
+            ch = z1 - z
+        r = r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+        n = max(7, round(math.tau * r / stone))
+        shift = rng.random()
+        for i in range(n):
+            t = (i + shift) * math.tau / n
+            if gap and gap(t % math.tau, z + ch / 2):
+                continue
+            out = rng.uniform(-0.012, 0.02) - (0.045 if rng.random() < wear else 0)
+            w = math.tau * (r + 0.02) / n - 0.012
+            h.slab((math.cos(t) * (r + out - 0.09), math.sin(t) * (r + out - 0.09), z + ch / 2), (w, 0.18, ch - 0.012), mat,
+                   min(1, max(0, rng.gauss(0.5, 0.2))), 0.1, t + math.pi / 2 + rng.uniform(-0.03, 0.03))
+        z += ch
+        row += 1
+    h.tube((0, 0, z0 - 0.05), (0, 0, z1 - 0.01), r0 - 0.1, r1 - 0.07, "mortar", 0.3, 16)
 
-    flames, glow = [], Heap()
-    def brazier(x, y, z):
-        for a in range(3):
-            t = a * math.tau / 3
-            h.tube((x + math.cos(t) * 0.08, y + math.sin(t) * 0.08, z), (x - math.cos(t) * 0.015, y - math.sin(t) * 0.015, z + 0.22), 0.012, 0.012, "iron", 0.4, 5)
-        h.tube((x, y, z + 0.2), (x, y, z + 0.3), 0.05, 0.1, "iron", 0.5, 8)
-        flames.append([x, z + 0.31, y])
-    def torch(side, out, z, c):
-        turn = side * math.pi / 2
-        at = lambda o: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o)
-        a, b = at(out), at(out + 0.12)
-        h.tube((*a, z), (*b, z + 0.17), 0.018, 0.028, "wood", 0.3, 6)
-        h.tube((*b, z + 0.15), (*b, z + 0.21), 0.04, 0.045, "iron", 0.4, 6)
-        flames.append([b[0], z + 0.22, b[1]])
-    def banner(side, z, tall, wide):
-        turn = side * math.pi / 2
-        at = lambda c, o: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o)
-        rows = 6
-        verts, faces = [], []
-        for r in range(rows + 1):
-            t = r / rows
-            for k, c in enumerate((-wide / 2, -wide / 6, wide / 6, wide / 2)):
-                drop = tall * t + (0.09 if r == rows and k in (1, 2) else 0)
-                x, y = at(c, 0.99 - 0.13 * min(1, t * 2.2) + 0.014 * math.sin(k * 2 + r))
-                verts.append((x, y, z - drop))
-        for r in range(rows):
-            for k in range(3):
-                a = r * 4 + k
-                faces.append([a, a + 4, a + 5, a + 1])
-        h.add(verts, faces, "cloth", 0.5)
-        x0, y0 = at(-wide / 2 - 0.05, 0.99); x1, y1 = at(wide / 2 + 0.05, 0.99)
-        h.tube((x0, y0, z), (x1, y1, z), 0.018, 0.018, "wood", 0.3, 6)
-    if level == 1:
-        torch(0, 0.78, 0.62, 0.36)
-        # Old timber props where the wall has sunk.
-        for c in (-0.5, 0.5):
-            h.tube((-0.98, c, 0.0), (-0.76, c * 0.95, 0.82), 0.045, 0.04, "wood", 0.3, 6)
-    if level >= 2:
-        brazier(0.66, -0.66, wall_top + 0.08)
-        brazier(-0.66, 0.66, wall_top + 0.08)
-        torch(0, 0.77, 0.66, 0.36)
-        torch(3, 0.77, 0.9, 0.36)
-        for side in ((0, 3) if level == 2 else (0, 1, 2, 3)):
-            banner(side, wall_top + 0.02, 0.62 if level == 2 else 0.8, 0.3)
-        # Iron bands hold the old walls together.
-        for z in ((0.98,) if level == 2 else (0.92, 1.36)):
-            half = 0.8 - 0.08 * (z - 0.1) / (top - 0.1) + 0.02
-            for side in range(4):
-                turn = side * math.pi / 2
-                h.slab((math.sin(turn) * half, -math.cos(turn) * half, z), (half * 2 + 0.03, 0.03, 0.055), "iron", 0.4, 0.2, turn)
-                for c in (-0.6, -0.2, 0.2, 0.6):
-                    h.slab((math.cos(turn) * c + math.sin(turn) * (half + 0.02), math.sin(turn) * c - math.cos(turn) * (half + 0.02), z), (0.035, 0.03, 0.035), "iron", 0.8, 0.3, turn)
-    if level == 3:
-        # A stair turret with a slate cap, on the corner away from the camera.
-        cx, cy, r = 0.62, 0.62, 0.27
-        z = wall_top
-        while z < wall_top + 0.78:
-            for i in range(9):
-                t = (i + (0.5 if int(z * 100) % 2 else 0)) * math.tau / 9 + rng.uniform(-0.03, 0.03)
-                h.slab((cx + math.cos(t) * r, cy + math.sin(t) * r, z + 0.065), (0.12, 0.19, 0.125), "stone", rng.gauss(0.5, 0.18), 0.12, t)
-            z += 0.13
-        h.tube((cx, cy, wall_top), (cx, cy, wall_top + 0.8), r - 0.02, r - 0.02, "mortar", 0.3, 10)
-        for ring in range(5):
-            z0, z1 = wall_top + 0.78 + ring * 0.15, wall_top + 0.98 + ring * 0.15
-            r0, r1 = 0.42 * (1 - ring / 5.4), 0.42 * (1 - (ring + 1.25) / 5.4)
-            h.tube((cx, cy, z0), (cx, cy, z1), r0, max(0.02, r1), "slate", 0.35 + 0.1 * (ring % 2), 12)
-        h.tube((cx, cy, wall_top + 1.6), (cx, cy, wall_top + 1.86), 0.015, 0.006, "iron", 0.6, 5)
-        # Carved runes: straight strokes of our own, cut into the walls above the lower band.
-        strokes = [[(0, 0, 0, 1), (0, 0.9, 0.45, 0.6), (0, 0.45, 0.45, 0.15)], [(0, 0, 0, 1), (0.5, 0, 0.5, 1), (0, 0.65, 0.5, 0.35)],
-                   [(0.25, 0, 0.25, 1), (0, 0.7, 0.25, 1), (0.5, 0.7, 0.25, 1), (0, 0.25, 0.5, 0.25)], [(0, 0, 0.5, 0.5), (0.5, 0.5, 0, 1), (0.5, 0, 0.5, 1)]]
-        for side in range(4):
-            turn = side * math.pi / 2
-            for n, c0 in enumerate((-0.58, 0.32)):
-                for x0, z0, x1, z1 in strokes[(side + n * 2) % 4]:
-                    out = 0.775
-                    at = lambda c, z: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out, z)
-                    glow.tube(at(c0 + x0 * 0.4, 1.02 + z0 * 0.27), at(c0 + x1 * 0.4, 1.02 + z1 * 0.27), 0.016, 0.016, "glow", 0.5, 4)
-    return h, glow, {"deck": wall_top + 0.215, "flames": flames}
+def boulders(h, rng, r, low=0.18, high=0.3):
+    """Rough stones around the foot of a round tower."""
+    t = 0.0
+    while t < math.tau - 0.15:
+        w = min(rng.uniform(0.24, 0.42), (math.tau - t) * r)
+        a = t + w / r / 2
+        tall = rng.uniform(low, high)
+        h.slab((math.cos(a) * r, math.sin(a) * r, tall / 2 - 0.04), (w, 0.28, tall), "stone", rng.uniform(0.1, 0.45), 0.2, a + math.pi / 2 + rng.uniform(-0.1, 0.1), rng.uniform(-0.05, 0.12))
+        t += w * 0.95 / r
 
 # ── What things are made of ──────────────────────────────────────────────────
 
-def material(name, image, normal):
+def material(name, image, normal, cold=False):
     """Paints color, dirt and soft shadow straight into light, so it can be baked in one go."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -310,7 +189,14 @@ def material(name, image, normal):
         lift = N("ShaderNodeMath", operation="MAXIMUM"); L(low, lift.inputs[0])
         flat = N("ShaderNodeMath", operation="MULTIPLY"); L(up.outputs["Z"], flat.inputs[0]); flat.inputs[1].default_value = 0.55
         L(flat.outputs[0], lift.inputs[1]); L(lift.outputs[0], moss.inputs[1])
-        c = mix("MIX", moss.outputs[0], c, ramp(noise(30), (0.3, (0.035, 0.06, 0.018)), (0.7, (0.12, 0.16, 0.05))))
+        if cold:  # snow lies on whatever faces up, and frost creeps over the rest
+            c = mix("MULTIPLY", 1.0, c, (0.80, 0.93, 1.10))
+            c = mix("MIX", ramp(noise(6, 7, 0.7), (0.50, 0.0), (0.66, 0.5)), c, (0.34, 0.42, 0.50))
+            lies = N("ShaderNodeMath", operation="MULTIPLY")  # in drifts, not everywhere
+            L(ramp(up.outputs["Z"], (0.45, 0.0), (0.8, 0.92)), lies.inputs[0]); L(ramp(noise(3.4, 6, 0.65), (0.42, 0.0), (0.52, 1.0)), lies.inputs[1])
+            c = mix("MIX", lies.outputs[0], c, ramp(noise(18), (0.3, (0.29, 0.34, 0.41)), (0.6, (0.37, 0.42, 0.47))))
+        else:
+            c = mix("MIX", moss.outputs[0], c, ramp(noise(30), (0.3, (0.035, 0.06, 0.018)), (0.7, (0.12, 0.16, 0.05))))
         strength = 0.9
     elif name == "wood":
         grain = noise(16, 6, 0.65, (1, 0.12, 1))
@@ -319,6 +205,8 @@ def material(name, image, normal):
         c = mix("MIX", ramp(noise(12, 6, 0.7), (0.45, 0.0), (0.62, 0.85)), (0.075, 0.075, 0.08), (0.17, 0.075, 0.035))  # rust
     elif name == "cloth":
         c = mix("MULTIPLY", 0.7, mix("MULTIPLY", 0.6, (0.30, 0.035, 0.03), ramp(noise(9, 6, 0.7), (0.3, 0.3), (0.65, 1.0))), ramp(noise(60, 2), (0.3, 0.6), (0.6, 1.0)))
+    elif name == "ice":
+        c = mix("MULTIPLY", 0.6, ramp(tint.outputs["Fac"], (0, (0.10, 0.27, 0.42)), (1, (0.42, 0.68, 0.80))), ramp(noise(11, 6, 0.6, (1, 1, 0.3)), (0.35, 0.45), (0.62, 1.0)))
     else:  # slate
         c = mix("MULTIPLY", 0.8, ramp(tint.outputs["Fac"], (0, (0.05, 0.06, 0.075)), (1, (0.17, 0.19, 0.22))), ramp(noise(22, 7, 0.7), (0.3, 0.35), (0.65, 1.0)))
     ao = N("ShaderNodeAmbientOcclusion", samples=12); ao.inputs["Distance"].default_value = 0.42
@@ -326,7 +214,7 @@ def material(name, image, normal):
     c = mix("MULTIPLY", 0.9, c, ramp(ao.outputs["AO"], (0.0, 0.12), (0.85, 1.0)))
     c = mix("MULTIPLY", 0.8, c, ramp(deep.outputs["AO"], (0.15, 0.15), (0.75, 1.0)))
     emit, out = N("ShaderNodeEmission"), N("ShaderNodeOutputMaterial")
-    emit.inputs["Strength"].default_value = {"stone": 2.0, "wood": 1.05, "slate": 1.7, "cloth": 1.7}.get(name, 1.5)
+    emit.inputs["Strength"].default_value = {"stone": 2.0, "wood": 1.05, "slate": 1.7, "cloth": 1.7, "ice": 1.6}.get(name, 1.5)
     L(c, emit.inputs[0]); L(emit.outputs[0], out.inputs[0])
     bsdf, bump = N("ShaderNodeBsdfDiffuse"), N("ShaderNodeBump")
     bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = strength, 0.02
@@ -386,13 +274,7 @@ def write_mesh(path, me, uv=True, color=None):
                 seen[key] = len(at)
                 at.append(((p.x, p.z, p.y), (n.x, n.z, n.y), extra))
             faces.append(seen[key])
-    width = len(at[0][2])
-    with open(path, "wb") as f:
-        f.write(struct.pack("<III", len(at), len(faces), width))
-        for part in range(3):
-            for v in at:
-                f.write(struct.pack(f"<{len(v[part])}f", *v[part]))
-        f.write(struct.pack(f"<{len(faces)}H", *faces))
+    pack(path, at, faces)
     return len(at), len(faces) // 3
 
 def bake(ob, kind, image, aims, samples, path, quality):
@@ -406,54 +288,47 @@ def bake(ob, kind, image, aims, samples, path, quality):
     sc.view_settings.view_transform = "Standard"
     image.save_render(path)
 
-def main():
-    info = {}
-    for level in LEVELS:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        sc = bpy.context.scene
-        sc.render.engine = "CYCLES"
-        sc.cycles.device = "CPU"
-        h, glow, data = keep(level)
-        ob, me = mesh_from(h, f"keep{level}")
-        image = bpy.data.images.new("color", SIZE, SIZE)
-        normal = bpy.data.images.new("normal", SIZE, SIZE)
-        normal.colorspace_settings.name = "Non-Color"
-        names = ["stone", "mortar", "wood", "iron", "cloth", "slate"]
-        aims = []
-        for name in names:
-            m, aim = material(name, image, normal)
-            me.materials.append(m)
-            aims.append(aim)
-        tint = me.attributes.new("tint", "FLOAT", "FACE")
-        for i, poly in enumerate(me.polygons):
-            poly.material_index = names.index(h.mats[i])
-            tint.data[i].value = h.tints[i]
-        fix_normals(ob)
-        whole = me.copy()  # the shadows in the joints still come from the whole thing
-        cut_hidden(me)
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.0015)
-        bpy.ops.object.mode_set(mode="OBJECT")
-        # The hidden faces come back as a second object that only throws shadow.
-        shade = bpy.data.objects.new("shade", whole)
-        sc.collection.objects.link(shade)
-        shade.scale = (0.9995, 0.9995, 0.9995)
-        # A floor, so the foot of the tower gets its shadow too.
-        bpy.ops.mesh.primitive_plane_add(size=8, location=(0, 0, 0))
-        bpy.context.view_layer.objects.active = ob
-        bpy.ops.object.select_all(action="DESELECT")
-        ob.select_set(True)
-        bake(ob, "EMIT", image, aims, 24, f"{OUT}/keep{level}.webp", 86)
-        bake(ob, "NORMAL", normal, aims, 4, f"{OUT}/keep{level}-n.webp", 82)
-        verts, tris = write_mesh(f"{OUT}/keep{level}.bin", me)
-        if glow.faces:
-            gob, gme = mesh_from(glow, "glow")
-            fix_normals(gob)
-            write_mesh(f"{OUT}/keep{level}-glow.bin", gme, uv=False)
-        info[level] = data
-        print(f"keep {level}: {verts} corners, {tris} triangles", flush=True)
-    with open(f"{OUT}/keep.json", "w") as f:
-        json.dump(info, f, separators=(",", ":"))
-
-main()
+def build(name, h, glow, cold=False):
+    """Turns a heap of stones into a mesh with one baked picture for color and one for bumps."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    ob, me = mesh_from(h, name)
+    image = bpy.data.images.new("color", SIZE, SIZE)
+    normal = bpy.data.images.new("normal", SIZE, SIZE)
+    normal.colorspace_settings.name = "Non-Color"
+    names = ["stone", "mortar", "wood", "iron", "cloth", "slate", "ice"]
+    aims = []
+    for kind in names:
+        m, aim = material(kind, image, normal, cold)
+        me.materials.append(m)
+        aims.append(aim)
+    tint = me.attributes.new("tint", "FLOAT", "FACE")
+    for i, poly in enumerate(me.polygons):
+        poly.material_index = names.index(h.mats[i])
+        tint.data[i].value = h.tints[i]
+    fix_normals(ob)
+    whole = me.copy()  # the shadows in the joints still come from the whole thing
+    cut_hidden(me)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.0015)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # The hidden faces come back as a second object that only throws shadow.
+    shade = bpy.data.objects.new("shade", whole)
+    sc.collection.objects.link(shade)
+    shade.scale = (0.9995, 0.9995, 0.9995)
+    # A floor, so the foot of the tower gets its shadow too.
+    bpy.ops.mesh.primitive_plane_add(size=8, location=(0, 0, 0))
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bake(ob, "EMIT", image, aims, 24, f"{OUT}/{name}.webp", 86)
+    bake(ob, "NORMAL", normal, aims, 4, f"{OUT}/{name}-n.webp", 82)
+    verts, tris = write_mesh(f"{OUT}/{name}.bin", me)
+    if glow.faces:
+        gob, gme = mesh_from(glow, "glow")
+        fix_normals(gob)
+        write_mesh(f"{OUT}/{name}-glow.bin", gme, uv=False)
+    print(f"{name}: {verts} corners, {tris} triangles", flush=True)

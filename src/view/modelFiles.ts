@@ -1,0 +1,95 @@
+// MODEL FILES: loads what the scripts in art/ made.
+
+import { Color3, Mesh, StandardMaterial, Texture, VertexData, type Scene, type ShadowGenerator } from "../core/babylon";
+import { Copies } from "./models";
+
+declare global {
+  interface Window {
+    /** The one-file build carries its models inside itself. */
+    PACKED_MODELS?: Record<string, string>;
+  }
+}
+
+export class ModelFiles {
+  readonly pools: Copies[] = [];
+  private readonly jobs: (() => Promise<void>)[] = [];
+
+  constructor(readonly scene: Scene, readonly shadows: ShadowGenerator, private readonly base: string) {}
+
+  material(name: string): StandardMaterial {
+    const material = new StandardMaterial(name, this.scene);
+    material.specularColor = Color3.Black();
+    return material;
+  }
+
+  /** A model that is empty until `load`. Its file has the same name. */
+  model(name: string, material: StandardMaterial, hasShadow: boolean): Copies {
+    const mesh = new Mesh(name, this.scene);
+    mesh.material = material;
+    this.jobs.push(async () => {
+      readMesh(await this.file(`${name}.bin`)).applyToMesh(mesh);
+    });
+    return this.pool(new Copies(mesh, hasShadow ? this.shadows : undefined));
+  }
+
+  /** A model with its own baked pictures. */
+  painted(name: string): Copies {
+    const material = this.material(name);
+    const load = (file: string) => new Promise<Texture>((done, fail) => {
+      const texture: Texture = new Texture(this.picture(file), this.scene, false, true, undefined,
+        () => done(texture), () => fail(new Error(`Couldn't load ${file}`)));
+    });
+    this.jobs.push(async () => {
+      const [color, bumps] = await Promise.all([load(`${name}.webp`), load(`${name}-n.webp`)]);
+      material.diffuseTexture = color;
+      material.bumpTexture = bumps;
+      bumps.level = 0.9;
+    });
+    return this.model(name, material, false);
+  }
+
+  pool(copies: Copies): Copies {
+    this.pools.push(copies);
+    return copies;
+  }
+
+  async file(name: string): Promise<ArrayBuffer> {
+    const packed = window.PACKED_MODELS?.[name];
+    if (packed) return Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)).buffer;
+    const answer = await fetch(this.base + name);
+    if (!answer.ok) throw new Error(`Couldn't load ${name}`);
+    return answer.arrayBuffer();
+  }
+
+  private picture(name: string): string {
+    const packed = window.PACKED_MODELS?.[name];
+    return packed ? `data:image/webp;base64,${packed}` : this.base + name;
+  }
+
+  async load(): Promise<void> {
+    await Promise.all(this.jobs.map((job) => job()));
+  }
+}
+
+/** The small file format of art/packing.py. */
+function readMesh(buffer: ArrayBuffer): VertexData {
+  const [corners, indices, extra] = new Uint32Array(buffer, 0, 3) as unknown as [number, number, number];
+  const step = new Float32Array(buffer, 12, 1)[0]!;
+  let at = 16;
+  const take = <T>(kind: { new (b: ArrayBuffer, at: number, n: number): T; BYTES_PER_ELEMENT: number }, count: number): T => {
+    const part = new kind(buffer, at, count);
+    at += count * kind.BYTES_PER_ELEMENT;
+    return part;
+  };
+  const data = new VertexData();
+  data.positions = Float32Array.from(take(Int16Array, corners * 3), (n) => n * step);
+  if (extra === 2) data.uvs = Float32Array.from(take(Uint16Array, corners * 2), (n) => n / 65535);
+  data.indices = take(Uint16Array, indices);
+  data.normals = Float32Array.from(take(Int8Array, corners * 3), (n) => n / 127);
+  if (extra === 3) {
+    const colors = new Float32Array(corners * 4).fill(1);
+    take(Uint8Array, corners * 3).forEach((n, i) => { colors[Math.floor(i / 3) * 4 + (i % 3)] = n / 255; });
+    data.colors = colors;
+  }
+  return data;
+}

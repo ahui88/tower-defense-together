@@ -25,7 +25,7 @@ async def main():
         await page.goto(URL)
         await page.wait_for_function("window.game")
         await page.evaluate("game.stage.loaded"); await page.wait_for_timeout(1500)
-        check("the detailed models load", await page.evaluate("game.stage.keep.isReady"))
+        check("the detailed models load", await page.evaluate("game.stage.hasModels"))
         shot = lambda name: page.screenshot(path=f"{OUT}/{name}.png")
         ev = page.evaluate
         at = lambda x, y: ev(f"game.screenOf({x + 1}, {y + 1})")  # middle of a tower whose corner is x, y

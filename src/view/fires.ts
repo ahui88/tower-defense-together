@@ -3,7 +3,7 @@
 
 import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, type Scene } from "../core/babylon";
 import { TILT } from "./cameraMath";
-import type { Glow } from "./keep";
+import type { Glow } from "./towerArt";
 import { Copies } from "./models";
 
 /** Babylon's number for "add this light to what's behind it". */
@@ -64,7 +64,7 @@ export class Fires {
 
   /** @param power how much the surroundings light up: little by day, a lot at night */
   draw(glows: readonly Glow[], power: number, time: number, yaw: number): void {
-    for (const { x, y, z, isMagic, isFlame, seed } of glows) {
+    for (const { x, y, z, isMagic, isFlame, seed, size: scale = 1 } of glows) {
       const flicker = 0.86 + Math.sin(time * 9 + seed * 3.1) * 0.08 + Math.sin(time * 23 + seed) * 0.06;
       const near = (copies: Copies, size: number, up = 0) => {
         const copy = copies.next();
@@ -75,9 +75,9 @@ export class Fires {
       };
       if (isFlame) near(isMagic ? this.blueFlame : this.flame, 0.38 * flicker, 0.1);
       if (isMagic) {
-        near(this.magic, (0.3 + power * (isFlame ? 0.9 : 0.55)) * flicker);
+        near(this.magic, (0.3 + power * (isFlame ? 0.9 : 0.55)) * flicker * scale);
       } else {
-        near(this.halo, (0.4 + power * 1.7) * flicker);
+        near(this.halo, (0.4 + power * 1.7) * flicker * scale);
       }
     }
   }

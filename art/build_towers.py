@@ -1,0 +1,400 @@
+"""Builds the towers: the stone keep (Bolt), the gun bastion (Cannon) and the frozen ruin (Frost).
+
+    pip install bpy          # Blender as a Python package
+    python3 art/build_towers.py [out folder] [texture size] [which, like cannon1,frost3]
+
+Every stone is its own block, cut and laid by numbers, then dirt, moss, cracks and soft
+shadow are baked into one picture per level. The game only loads the result. One Blender
+unit is one cell of the field. All of it is our own design; nothing is taken from a film or game.
+What moves (people, guns, the floating ice) comes from build_people.py.
+"""
+import json, math, os, random, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from stonework import OUT, Heap, boulders, build, drum, wall
+
+ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else None
+
+def keep(level):
+    rng = random.Random(40 + level)
+    h = Heap()
+    top = [1.2, 1.55, 1.95][level - 1]
+    # Footing: rough boulders the rest stands on.
+    for side in range(4):
+        turn = side * math.pi / 2
+        u = -0.93
+        while u < 0.9:
+            w = rng.uniform(0.24, 0.42)
+            c = u + w / 2
+            x, y = math.cos(turn) * c + math.sin(turn) * 0.82, math.sin(turn) * c - math.cos(turn) * 0.82
+            tall = rng.uniform(0.2, 0.32)
+            h.slab((x, y, tall / 2 - 0.04), (w, 0.3, tall), "stone", rng.uniform(0.1, 0.45), 0.2, turn + rng.uniform(-0.1, 0.1), rng.uniform(-0.12, 0.05))
+            u += w * 0.95
+    slit = lambda lo, hi, s=None: (0.07, lo, hi, s)
+    door = (0.17, 0.0, 0.62, 0)
+    holes = [door, slit(top - 0.72, top - 0.32, 1), slit(top - 0.72, top - 0.32, 2), slit(top - 0.72, top - 0.32, 3)]
+    if level > 1:
+        holes.append(slit(top - 0.62, top - 0.24, 0))
+    wall(h, rng, 0.8, 0.72, 0.1, top, 0.165, holes, wear=0.14 if level == 1 else 0.06)
+    # Door and slits: dark, set back, framed.
+    h.slab((0, -0.7, 0.33), (0.36, 0.06, 0.62), "wood", 0.25, 0.05)
+    for z in (0.18, 0.48):
+        h.slab((0, -0.735, z), (0.36, 0.02, 0.05), "iron", 0.4, 0.1)
+    h.slab((0, -0.79, 0.69), (0.52, 0.2, 0.13), "stone", 0.7, 0.12)
+    # Corbels carry a wider fighting deck.
+    deck = 0.88
+    for side in range(4):
+        turn = side * math.pi / 2
+        for i in range(6):
+            c = -0.7 + i * 0.28
+            at = lambda out: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out)
+            x, y = at(0.77)
+            h.slab((x, y, top - 0.03), (0.12, 0.18, 0.13), "stone", rng.uniform(0.3, 0.7), 0.16, turn)
+    wall_top = top + 0.07
+    for side in range(4):
+        turn = side * math.pi / 2
+        u = -deck
+        while u < deck - 0.02:
+            w = min(rng.uniform(0.3, 0.5), deck - u)
+            if deck - u - w < 0.15:
+                w = deck - u
+            c = u + w / 2
+            x, y = math.cos(turn) * c + math.sin(turn) * (deck - 0.07), math.sin(turn) * c - math.cos(turn) * (deck - 0.07)
+            h.slab((x, y, wall_top + 0.06), (w - 0.01, 0.17, 0.17), "stone", rng.uniform(0.3, 0.75), 0.1, turn)
+            u += w
+        # Merlons. On the oldest keep some have fallen.
+        for i in range(4):
+            c = -deck + 0.11 + i * (2 * deck - 0.22) / 3
+            if i == 3:
+                continue  # the next side lays this corner
+            broken = level == 1 and (side, i) in ((0, 2), (1, 1), (3, 2))
+            tall = 0.09 if broken else rng.uniform(0.2, 0.24)
+            x, y = math.cos(turn) * c + math.sin(turn) * (deck - 0.08), math.sin(turn) * c - math.cos(turn) * (deck - 0.08)
+            h.slab((x, y, wall_top + 0.145 + tall / 2), (0.24, 0.19, tall), "stone", rng.uniform(0.35, 0.8), 0.12, turn + rng.uniform(-0.03, 0.03), 0.12 if broken else 0)
+            if not broken:
+                h.slab((x, y, wall_top + 0.16 + tall), (0.27, 0.22, 0.045), "stone", rng.uniform(0.2, 0.5), 0.2, turn)
+    # Planks, raised in the middle so the archers stand clear of the wall.
+    for i in range(8):
+        c = -0.7 + i * 0.2
+        h.slab((c, 0, wall_top + 0.06), (0.19, 1.6, 0.05), "wood", rng.uniform(0.3, 0.7), 0.06, 0, rng.uniform(-0.004, 0.004))
+    for i in range(5):
+        c = -0.36 + i * 0.18
+        h.slab((c, 0, wall_top + 0.15), (0.17, 0.98, 0.13), "wood", rng.uniform(0.35, 0.8), 0.06)
+
+    flames, glow = [], Heap()
+    def brazier(x, y, z):
+        for a in range(3):
+            t = a * math.tau / 3
+            h.tube((x + math.cos(t) * 0.08, y + math.sin(t) * 0.08, z), (x - math.cos(t) * 0.015, y - math.sin(t) * 0.015, z + 0.22), 0.012, 0.012, "iron", 0.4, 5)
+        h.tube((x, y, z + 0.2), (x, y, z + 0.3), 0.05, 0.1, "iron", 0.5, 8)
+        flames.append([x, z + 0.31, y])
+    def torch(side, out, z, c):
+        turn = side * math.pi / 2
+        at = lambda o: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o)
+        a, b = at(out), at(out + 0.12)
+        h.tube((*a, z), (*b, z + 0.17), 0.018, 0.028, "wood", 0.3, 6)
+        h.tube((*b, z + 0.15), (*b, z + 0.21), 0.04, 0.045, "iron", 0.4, 6)
+        flames.append([b[0], z + 0.22, b[1]])
+    def banner(side, z, tall, wide):
+        turn = side * math.pi / 2
+        at = lambda c, o: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o)
+        rows = 6
+        verts, faces = [], []
+        for r in range(rows + 1):
+            t = r / rows
+            for k, c in enumerate((-wide / 2, -wide / 6, wide / 6, wide / 2)):
+                drop = tall * t + (0.09 if r == rows and k in (1, 2) else 0)
+                x, y = at(c, 0.99 - 0.13 * min(1, t * 2.2) + 0.014 * math.sin(k * 2 + r))
+                verts.append((x, y, z - drop))
+        for r in range(rows):
+            for k in range(3):
+                a = r * 4 + k
+                faces.append([a, a + 4, a + 5, a + 1])
+        h.add(verts, faces, "cloth", 0.5)
+        x0, y0 = at(-wide / 2 - 0.05, 0.99); x1, y1 = at(wide / 2 + 0.05, 0.99)
+        h.tube((x0, y0, z), (x1, y1, z), 0.018, 0.018, "wood", 0.3, 6)
+    if level == 1:
+        torch(0, 0.78, 0.62, 0.36)
+        # Old timber props where the wall has sunk.
+        for c in (-0.5, 0.5):
+            h.tube((-0.98, c, 0.0), (-0.76, c * 0.95, 0.82), 0.045, 0.04, "wood", 0.3, 6)
+    if level >= 2:
+        brazier(0.66, -0.66, wall_top + 0.08)
+        brazier(-0.66, 0.66, wall_top + 0.08)
+        torch(0, 0.77, 0.66, 0.36)
+        torch(3, 0.77, 0.9, 0.36)
+        for side in ((0, 3) if level == 2 else (0, 1, 2, 3)):
+            banner(side, wall_top + 0.02, 0.62 if level == 2 else 0.8, 0.3)
+        # Iron bands hold the old walls together.
+        for z in ((0.98,) if level == 2 else (0.92, 1.36)):
+            half = 0.8 - 0.08 * (z - 0.1) / (top - 0.1) + 0.02
+            for side in range(4):
+                turn = side * math.pi / 2
+                h.slab((math.sin(turn) * half, -math.cos(turn) * half, z), (half * 2 + 0.03, 0.03, 0.055), "iron", 0.4, 0.2, turn)
+                for c in (-0.6, -0.2, 0.2, 0.6):
+                    h.slab((math.cos(turn) * c + math.sin(turn) * (half + 0.02), math.sin(turn) * c - math.cos(turn) * (half + 0.02), z), (0.035, 0.03, 0.035), "iron", 0.8, 0.3, turn)
+    if level == 3:
+        # A stair turret with a slate cap, on the corner away from the camera.
+        cx, cy, r = 0.62, 0.62, 0.27
+        z = wall_top
+        while z < wall_top + 0.78:
+            for i in range(9):
+                t = (i + (0.5 if int(z * 100) % 2 else 0)) * math.tau / 9 + rng.uniform(-0.03, 0.03)
+                h.slab((cx + math.cos(t) * r, cy + math.sin(t) * r, z + 0.065), (0.12, 0.19, 0.125), "stone", rng.gauss(0.5, 0.18), 0.12, t)
+            z += 0.13
+        h.tube((cx, cy, wall_top), (cx, cy, wall_top + 0.8), r - 0.02, r - 0.02, "mortar", 0.3, 10)
+        for ring in range(5):
+            z0, z1 = wall_top + 0.78 + ring * 0.15, wall_top + 0.98 + ring * 0.15
+            r0, r1 = 0.42 * (1 - ring / 5.4), 0.42 * (1 - (ring + 1.25) / 5.4)
+            h.tube((cx, cy, z0), (cx, cy, z1), r0, max(0.02, r1), "slate", 0.35 + 0.1 * (ring % 2), 12)
+        h.tube((cx, cy, wall_top + 1.6), (cx, cy, wall_top + 1.86), 0.015, 0.006, "iron", 0.6, 5)
+        # Carved runes: straight strokes of our own, cut into the walls above the lower band.
+        strokes = [[(0, 0, 0, 1), (0, 0.9, 0.45, 0.6), (0, 0.45, 0.45, 0.15)], [(0, 0, 0, 1), (0.5, 0, 0.5, 1), (0, 0.65, 0.5, 0.35)],
+                   [(0.25, 0, 0.25, 1), (0, 0.7, 0.25, 1), (0.5, 0.7, 0.25, 1), (0, 0.25, 0.5, 0.25)], [(0, 0, 0.5, 0.5), (0.5, 0.5, 0, 1), (0.5, 0, 0.5, 1)]]
+        for side in range(4):
+            turn = side * math.pi / 2
+            for n, c0 in enumerate((-0.58, 0.32)):
+                for x0, z0, x1, z1 in strokes[(side + n * 2) % 4]:
+                    out = 0.775
+                    at = lambda c, z: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out, z)
+                    glow.tube(at(c0 + x0 * 0.4, 1.02 + z0 * 0.27), at(c0 + x1 * 0.4, 1.02 + z1 * 0.27), 0.016, 0.016, "glow", 0.5, 4)
+    return h, glow, {"deck": wall_top + 0.215, "flames": flames}
+
+def cannon(level):
+    """A low round bastion, so it never looks like the keep: the gun is what you see."""
+    rng = random.Random(70 + level)
+    h, glow, flames = Heap(), Heap(), []
+    top, r = [0.62, 0.82, 1.02][level - 1], 0.84
+    boulders(h, rng, 0.86)
+    doorway = lambda t, z: abs(t - math.pi * 1.5) < 0.2 and z < 0.46
+    drum(h, rng, r, r - 0.05, 0.08, top, 0.15, 0.12 if level == 1 else 0.05, 0.3, gap=doorway)
+    h.slab((0, -0.70, 0.24), (0.34, 0.06, 0.46), "wood", 0.25, 0.05)
+    h.slab((0, -0.735, 0.3), (0.34, 0.02, 0.05), "iron", 0.4, 0.1)
+    h.slab((0, -0.79, 0.52), (0.5, 0.2, 0.12), "stone", 0.7, 0.12)
+    # A flared rim, and a low parapet the gun can shoot over in every direction.
+    n = 18
+    for i in range(n):
+        t = i * math.tau / n + 0.05
+        at = lambda d: (math.cos(t) * d, math.sin(t) * d)
+        h.slab((*at(0.82), top + 0.04), (0.3, 0.2, 0.12), "stone", rng.uniform(0.3, 0.75), 0.1, t + math.pi / 2)
+        if level == 1 and i in (3, 4, 11):
+            continue  # fallen long ago
+        if i % 2 == 0:
+            h.slab((*at(0.83), top + 0.17), (0.25, 0.17, 0.15), "stone", rng.uniform(0.35, 0.8), 0.13, t + math.pi / 2, rng.uniform(-0.04, 0.04))
+    # Planks, cut to a circle, and the iron-bound turntable the gun stands on.
+    for i in range(8):
+        c = -0.66 + i * 0.19
+        h.slab((c, 0, top + 0.06), (0.18, 2 * math.sqrt(0.76 ** 2 - c * c), 0.05), "wood", rng.uniform(0.3, 0.7), 0.06)
+    h.tube((0, 0, top + 0.08), (0, 0, top + 0.13), 0.5, 0.5, "iron", 0.4, 18)
+    for i in range(5):
+        c = -0.36 + i * 0.18
+        h.slab((c, 0, top + 0.135), (0.17, 2 * math.sqrt(0.46 ** 2 - c * c), 0.03), "wood", rng.uniform(0.35, 0.8), 0.06)
+
+    def barrel(x, y, z=0.0, size=1.0):
+        rings = ((0, 0.085), (0.09, 0.105), (0.19, 0.105), (0.28, 0.085))
+        for (a, ra), (b, rb) in zip(rings, rings[1:]):
+            h.tube((x, y, z + a * size), (x, y, z + b * size), ra * size, rb * size, "wood", rng.uniform(0.3, 0.6), 9)
+        for a in (0.05, 0.215):
+            h.tube((x, y, z + a * size), (x, y, z + (a + 0.025) * size), 0.108 * size, 0.108 * size, "iron", 0.5, 9)
+    def shot_pile(x, y):
+        for a in range(3):
+            t = a * math.tau / 3 + 0.4
+            ball(x + math.cos(t) * 0.085, y + math.sin(t) * 0.085, 0.07, 0.075)
+        ball(x, y, 0.19, 0.075)
+    def ball(x, y, z, size):
+        steps = [(-0.9, 0.44), (-0.5, 0.87), (0, 1.0), (0.5, 0.87), (0.9, 0.44)]
+        for (a, ra), (b, rb) in zip(steps, steps[1:]):
+            h.tube((x, y, z + a * size), (x, y, z + b * size), ra * size, rb * size, "iron", 0.5, 8)
+    def brazier(x, y, z):
+        h.tube((x, y, z), (x, y, z + 0.06), 0.05, 0.1, "iron", 0.5, 8)
+        flames.append([x, z + 0.07, y])
+    corner = lambda i, d: (math.cos(math.pi / 4 + i * math.pi / 2) * d, math.sin(math.pi / 4 + i * math.pi / 2) * d)
+    # A round tower leaves the corners of its plot free. Powder and shot go there.
+    if level == 1:
+        x, y = corner(3, 1.17); barrel(x, y); barrel(x - 0.2, y - 0.05, 0, 0.85)
+        x, y = corner(2, 1.17); shot_pile(x, y)
+        for t in (0.5, 2.5):
+            h.tube((math.cos(t) * 1.0, math.sin(t) * 1.0, 0), (math.cos(t) * 0.8, math.sin(t) * 0.8, top - 0.05), 0.045, 0.04, "wood", 0.3, 6)
+        h.tube((0.3, -0.8, 0.42), (0.3, -0.93, 0.56), 0.018, 0.028, "wood", 0.3, 6)
+        h.tube((0.3, -0.92, 0.54), (0.3, -0.92, 0.6), 0.04, 0.045, "iron", 0.4, 6)
+        flames.append([0.3, 0.61, -0.92])
+    else:
+        # Heavy corner towers take the kick of the bigger gun.
+        for i in range(4):
+            x, y = corner(i, 1.08)
+            tall = top + (0.02 if level == 2 else 0.2)
+            z, turn = 0.0, math.pi / 4 + i * math.pi / 2
+            while z < tall - 0.03:
+                ch = min(rng.uniform(0.17, 0.24), tall - z)
+                if tall - z - ch < 0.08: ch = tall - z
+                s = 0.40 - 0.14 * z / tall
+                h.slab((x, y, z + ch / 2), (s, s, ch - 0.012), "stone", rng.uniform(0.25, 0.75), 0.1, turn + rng.uniform(-0.04, 0.04))
+                z += ch
+            h.slab((x, y, tall + 0.03), (0.34, 0.34, 0.06), "stone", 0.7, 0.2, turn)
+            if level == 2 and i % 2:
+                brazier(x, y, tall + 0.05)
+            elif level == 3:
+                brazier(x, y, tall + 0.05)
+                for k in range(3):  # iron thorns around the fire
+                    a = turn + (k - 1) * 1.0
+                    h.tube((x + math.cos(a) * 0.13, y + math.sin(a) * 0.13, tall + 0.03), (x + math.cos(a) * 0.17, y + math.sin(a) * 0.17, tall + 0.3), 0.026, 0.004, "iron", 0.5, 5)
+        for z in ((0.62,) if level == 2 else (0.56, 0.86)):
+            rr = r - 0.05 * z / top + 0.03
+            h.tube((0, 0, z - 0.03), (0, 0, z + 0.03), rr, rr, "iron", 0.4, 22, cap=False)
+        x, y = corner(3, 1.17)
+    if level == 3:
+        # A furnace burns inside: you see it through gratings between the corner towers.
+        for i in (0, 1, 2):
+            t = i * math.pi / 2
+            at = lambda c, d, z: (math.cos(t) * d - math.sin(t) * c, math.sin(t) * d + math.cos(t) * c, z)
+            for c in (-0.12, -0.04, 0.04, 0.12):
+                glow.tube(at(c, 0.835, 0.27), at(c, 0.835, 0.47), 0.017, 0.017, "glow", 0.5, 4)
+            for z in (0.23, 0.51):
+                h.tube(at(-0.19, 0.85, z), at(0.19, 0.85, z), 0.03, 0.03, "iron", 0.5, 6)
+    return h, glow, {"deck": round(top + 0.15, 3), "flames": flames}
+
+def frost(level):
+    """A slim ruin the cold has taken. Ice grows out of its cracks and it holds a shard in iron claws."""
+    rng = random.Random(90 + level)
+    h, glow = Heap(), Heap()
+    top = [1.0, 1.3, 1.65][level - 1]
+    # A mound of broken rock, where the first floor once was.
+    boulders(h, rng, 0.80, 0.10, 0.24)
+    boulders(h, rng, 0.60, 0.24, 0.42)
+    h.tube((0, 0, 0), (0, 0, 0.2), 0.72, 0.5, "mortar", 0.4, 14)
+    # The tower itself, gone in places.
+    r0, r1 = 0.48, 0.34
+    crack = lambda t, z: abs(math.sin((t - z * 0.9 - 0.6) * 1.5)) < 0.13 and z > 0.42
+    drum(h, rng, r0, r1, 0.1, top, 0.15, 0.16, 0.26, gap=crack)
+    h.tube((0, 0, top - 0.06), (0, 0, top + 0.05), r1 - 0.04, r1 - 0.1, "ice", 0.35, 12)
+    def spike(at, to, size, tint):
+        """A shard of ice: six sides, uneven, sharp."""
+        mid = [a + (b - a) * 0.62 for a, b in zip(at, to)]
+        h.tube(at, mid, size, size * 0.82, "ice", tint, 6, cap=False)
+        h.tube(mid, to, size * 0.82, 0.004, "ice", min(1, tint + 0.2), 6, cap=False)
+    for k in range(3):  # out of the cracks
+        for z in [0.45 + 0.2 * j for j in range(int((top - 0.4) / 0.2))]:
+            t = z * 0.9 + 0.6 + k * math.tau / 3
+            t += rng.uniform(-0.1, 0.1)
+            r = r0 + (r1 - r0) * (z - 0.3) / (top - 0.3) - 0.08
+            long = rng.uniform(0.2, 0.36)
+            spike((math.cos(t) * r, math.sin(t) * r, z), (math.cos(t) * (r + long), math.sin(t) * (r + long), z + long * rng.uniform(0.3, 0.9)), rng.uniform(0.06, 0.095), rng.uniform(0.2, 0.7))
+    for k in range(6 + level * 2):  # up from the steps
+        t = k * 2.4 + 0.5
+        d = rng.uniform(0.56, 0.86)
+        tall = rng.uniform(0.26, 0.42 + level * 0.07)
+        spike((math.cos(t) * d, math.sin(t) * d, 0.08), (math.cos(t) * (d + 0.08), math.sin(t) * (d + 0.08), 0.12 + tall), rng.uniform(0.06, 0.11), rng.uniform(0.2, 0.8))
+    # The rim, with iron claws that hold what floats above it.
+    for i in range(9):
+        t = i * math.tau / 9
+        h.slab((math.cos(t) * (r1 + 0.0), math.sin(t) * (r1 + 0.0), top + 0.04), (0.27, 0.2, 0.1), "stone", rng.uniform(0.3, 0.8), 0.14, t + math.pi / 2)
+    claws = 3 + (level > 1)
+    for i in range(claws):
+        t = i * math.tau / claws + 0.5
+        points = [(r1 + 0.02, top - 0.12), (r1 + 0.13, top + 0.08), (r1 + 0.12, top + 0.27), (r1 - 0.01, top + 0.44 + 0.04 * level)]
+        for (ra, za), (rb, zb), size, end in zip(points, points[1:], (0.036, 0.032, 0.025), (0.032, 0.025, 0.005)):
+            h.tube((math.cos(t) * ra, math.sin(t) * ra, za), (math.cos(t) * rb, math.sin(t) * rb, zb), size, end, "iron", 0.5, 6)
+    # Icicles under the rim.
+    for i in range(12):
+        t = i * math.tau / 12 + rng.uniform(-0.1, 0.1)
+        long = rng.uniform(0.08, 0.2)
+        h.tube((math.cos(t) * (r1 + 0.08), math.sin(t) * (r1 + 0.08), top), (math.cos(t) * (r1 + 0.09), math.sin(t) * (r1 + 0.09), top - long), 0.022, 0.003, "ice", rng.uniform(0.5, 1), 5, cap=False)
+    # Standing stones, with marks cut into the outside.
+    if level > 1:
+        for i in range(4):
+            t = math.pi / 4 + i * math.pi / 2
+            x, y = math.cos(t) * 1.06, math.sin(t) * 1.06
+            tall = (0.75 if level == 2 else 1.1) * rng.uniform(0.88, 1.1)
+            lean = 0.1 + rng.uniform(-0.05, 0.05)
+            for a, b, s in ((0, 0.4, 0.27), (0.4, 0.75, 0.24), (0.75, 1.0, 0.19)):
+                m = (a + b) / 2
+                h.slab((x - math.cos(t) * lean * m * tall, y - math.sin(t) * lean * m * tall, m * tall), (s, 0.17, (b - a) * tall + 0.02), "stone", rng.uniform(0.25, 0.6), 0.16, t + math.pi / 2, lean)
+            marks = [[(0, 0, 0, 1), (0, 1, 0.5, 0.6), (0.5, 0.6, 0, 0.3)], [(0.25, 0, 0.25, 1), (0, 0.3, 0.5, 0.7)], [(0, 0, 0.25, 0.5), (0.5, 0, 0.25, 0.5), (0.25, 0.5, 0.25, 1)], [(0, 0.2, 0.5, 0.2), (0, 0.8, 0.5, 0.8), (0.25, 0.2, 0.25, 0.8)]][i]
+            for u0, v0, u1, v1 in marks:
+                def at(u, v):
+                    z = tall * (0.36 + v * 0.32)
+                    out = 0.09 - lean * z
+                    c = (u - 0.25) * 0.26
+                    return (x + math.cos(t) * out - math.sin(t) * c, y + math.sin(t) * out + math.cos(t) * c, z)
+                glow.tube(at(u0, v0), at(u1, v1), 0.014, 0.014, "glow", 0.5, 4)
+    if level == 3:
+        # A crown of long shards behind the claws.
+        for i in range(6):
+            t = i * math.tau / 6 + 0.2
+            spike((math.cos(t) * 0.3, math.sin(t) * 0.3, top - 0.2), (math.cos(t) * 0.62, math.sin(t) * 0.62, top + rng.uniform(0.2, 0.42)), 0.065, rng.uniform(0.3, 0.8))
+    return h, glow, {"deck": round(top + 0.08, 3), "flames": []}
+
+def gate():
+    """Where they come from: a broken gatehouse, two cells wide inside."""
+    rng = random.Random(120)
+    h, flames = Heap(), []
+    for s in (-1, 1):
+        x, z = s * 1.38, 0.0
+        tall = 2.35 if s < 0 else 1.95
+        while z < tall - 0.03:
+            ch = min(rng.uniform(0.2, 0.3), tall - z)
+            size = 0.70 - 0.12 * z / tall
+            for k in (-1, 1):   # two stones per course, crosswise in turn
+                if int(z * 4) % 2:
+                    at, dim = (x + k * size / 4, 0), (size / 2 - 0.012, size, ch - 0.012)
+                else:
+                    at, dim = (x, k * size / 4), (size, size / 2 - 0.012, ch - 0.012)
+                h.slab((at[0] + rng.uniform(-0.015, 0.015), at[1], z + ch / 2), dim, "stone", rng.uniform(0.05, 0.6), 0.1, rng.uniform(-0.04, 0.04))
+            z += ch
+        for i in range(5):
+            t = i * math.tau / 5 + s
+            h.slab((x + math.cos(t) * 0.45, math.sin(t) * 0.42, 0.1), (rng.uniform(0.25, 0.4), 0.3, rng.uniform(0.2, 0.34)), "stone", rng.uniform(0.1, 0.4), 0.2, t, rng.uniform(-0.2, 0.2))
+        h.tube((x - s * 0.33, -0.34, 1.12), (x - s * 0.33, -0.50, 1.32), 0.025, 0.035, "wood", 0.3, 6)
+        h.tube((x - s * 0.33, -0.48, 1.30), (x - s * 0.33, -0.48, 1.38), 0.055, 0.06, "iron", 0.4, 6)
+        flames.append([x - s * 0.33, 1.4, -0.48])
+    # The arch is long gone. A beam with chains and spikes replaces it.
+    h.tube((-1.7, 0, 2.0), (1.75, 0.02, 1.88), 0.095, 0.085, "wood", 0.3, 8)
+    for i in range(7):
+        x = -0.95 + i * 0.32
+        long = rng.uniform(0.18, 0.42)
+        h.tube((x, 0, 1.93), (x + rng.uniform(-0.03, 0.03), 0, 1.93 - long), 0.014, 0.014, "iron", 0.5, 4)
+        h.tube((x, 0, 1.95 - long), (x, 0, 1.75 - long), 0.05, 0.005, "iron", 0.7, 5)
+    for s in (-1, 1):
+        for k in range(3):
+            h.tube((s * (1.2 + k * 0.17), 0, (2.35 if s < 0 else 1.95) - 0.02), (s * (1.12 + k * 0.24), 0.02, (2.35 if s < 0 else 1.95) + 0.34), 0.035, 0.004, "iron", 0.5, 5)
+    return h, Heap(), {"deck": 0, "flames": flames}
+
+def shrine():
+    """What you defend: a ring of old stone that holds the crystal, with your banners and fires around it."""
+    rng = random.Random(130)
+    h, flames = Heap(), []
+    boulders(h, rng, 0.93, 0.12, 0.2)
+    drum(h, rng, 0.86, 0.84, 0, 0.2, 0.2, 0.05, 0.36)
+    drum(h, rng, 0.62, 0.58, 0.2, 0.42, 0.22, 0.05, 0.32)
+    for r, z, n in ((0.76, 0.2, 16), (0.50, 0.43, 11), (0.24, 0.43, 6)):
+        for i in range(n):
+            t = i * math.tau / n
+            h.slab((math.cos(t) * r, math.sin(t) * r, z), (math.tau * r / n - 0.012, 0.25, 0.05), "stone", rng.uniform(0.4, 0.85), 0.14, t + math.pi / 2)
+    for i in range(4):
+        t = math.pi / 4 + i * math.pi / 2
+        x, y = math.cos(t) * 0.78, math.sin(t) * 0.78
+        for a in range(4):
+            h.slab((x - math.cos(t) * 0.025 * a, y - math.sin(t) * 0.025 * a, 0.28 + a * 0.17), (0.2 - a * 0.012, 0.2 - a * 0.012, 0.16), "stone", rng.uniform(0.35, 0.8), 0.1, t + rng.uniform(-0.05, 0.05))
+        x, y = x - math.cos(t) * 0.075, y - math.sin(t) * 0.075
+        h.tube((x, y, 0.86), (x, y, 0.95), 0.05, 0.11, "iron", 0.5, 8)
+        flames.append([x, 0.96, y])
+    return h, Heap(), {"deck": 0.45, "flames": flames}
+
+def main():
+    path = f"{OUT}/towers.json"
+    info = json.load(open(path)) if os.path.exists(path) else {}
+    for kind, make in (("keep", keep), ("cannon", cannon), ("frost", frost)):
+        for level in (1, 2, 3):
+            name = f"{kind}{level}"
+            if ONLY and name not in ONLY:
+                continue
+            h, glow, data = make(level)
+            build(name, h, glow, cold=kind == "frost")
+            info.setdefault(kind, {})[str(level)] = data
+    for name, make in (("gate", gate), ("shrine", shrine)):
+        if not ONLY or name in ONLY:
+            h, glow, info[name] = make()
+            build(name, h, glow)
+    with open(path, "w") as f:
+        json.dump(info, f, separators=(",", ":"))
+
+main()

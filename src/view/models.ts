@@ -1,5 +1,5 @@
-// MODELS: every shape in the game, made from plain blocks. Milestone 0 is about the maze,
-// so nothing here is final art. Kinds differ by shape first and color second.
+// MODELS: small things made from plain blocks, and simple stand-ins for the towers and enemies
+// until their detailed models have loaded. Kinds differ by shape first and color second.
 
 import { Color3, Color4, Mesh, MeshBuilder, StandardMaterial, VertexBuffer, type InstancedMesh, type Scene, type ShadowGenerator } from "../core/babylon";
 import type { EnemyKind, TowerKind } from "../config/gameData";
@@ -51,6 +51,9 @@ export class Models {
   readonly trail: Copies;
   readonly rain: Copies;
   readonly crumbs: Copies;
+  readonly dirt: Copies;
+  /** What a gun shoots. */
+  readonly ball: Copies;
   readonly dot: Copies;
   readonly newDot: Copies;
   readonly ring: Copies;
@@ -93,11 +96,13 @@ export class Models {
     (this.trail.mesh.material as StandardMaterial).alpha = 0.28;
     this.rain = this.solid("rain", this.box(0.018, 0.7, 0.018), "#c3d2dc");
     (this.rain.mesh.material as StandardMaterial).alpha = 0.4;
-    this.crumbs = this.solid("crumb", this.box(0.2, 0.2, 0.2), "#7a3b46");
+    this.crumbs = this.painted3d("crumb", [[this.box(0.05, 0.05, 0.17), "#c2b591"]]);
+    this.dirt = this.painted3d("dirt", [[this.box(0.12, 0.1, 0.11), "#4d3d2b"]]);
+    this.ball = this.painted3d("ball", [[this.sphere(0.26), "#2b2a2b"]]);
     this.dot = this.solid("dot", this.disc(0.13), "#fff6d6");
     this.newDot = this.solid("newDot", this.disc(0.2), "#ff9d2e");
-    this.ring = this.solid("ring", this.torus(0.12), "#ff8a3c");
-    this.frostRing = this.solid("frostRing", this.torus(0.1), "#bdf0ff");
+    this.ring = this.solid("ring", this.torus(0.05), "#ff8a3c");
+    this.frostRing = this.solid("frostRing", this.torus(0.05), "#bdf0ff");
     this.chill = this.solid("chill", this.torus(0.22), "#49c6ff");
     this.barBack = this.solid("barBack", this.plane(), "#2a1a1a");
     this.barFill = this.solid("barFill", this.plane(), "#62e05a");
