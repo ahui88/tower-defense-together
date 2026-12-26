@@ -11,6 +11,7 @@ import { Match } from "./sim/match";
 import { cellX, cellY, traceRoute } from "./sim/paths";
 import { towerCenter, type Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
+import { MOOD_IDS, isMoodId, type MoodId } from "./view/moods";
 import { Stage, type Ghost, type Pending } from "./view/stage";
 import { GIFT, Hud, REFUSALS, REFUSED } from "./ui/hud";
 import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
@@ -60,7 +61,7 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, sell, toggleSpeed, togglePause, chooseMap, playAlone, meet, startTogether, give, playAgain, leave,
+  pick, call, upgrade, sell, toggleSpeed, togglePause, chooseMap, chooseLight, playAlone, meet, startTogether, give, playAgain, leave,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
@@ -100,6 +101,7 @@ function begin(next: Match, seat: number): void {
   pending = [];
   drop();
   stage.setField(match.sim.field);
+  stage.setMood(lightFor());
   stage.clear();
   zoom = 1;
   hud.show(null);
@@ -107,6 +109,26 @@ function begin(next: Match, seat: number): void {
   // The bars change size with what's in them, so measure after filling them.
   updateHud();
   resize();
+}
+
+/** What the player picked in the menu. "any" means a surprise each match. */
+let light: MoodId | "any" = "any";
+
+function chooseLight(next: MoodId | "any"): void {
+  light = next;
+  memory.write("light", light);
+  hud.markLight(light);
+  stage.setMood(light === "any" ? "day" : light);
+}
+
+/** A surprise light. Online it follows from the room and the match, so friends see the same one. */
+function lightFor(): MoodId {
+  if (light !== "any") return light;
+  if (!session) return MOOD_IDS[Math.floor(Math.random() * MOOD_IDS.length)]!;
+  const text = `${room}${session.matchId}`;
+  let sum = 7;
+  for (let i = 0; i < text.length; i++) sum = (sum * 31 + text.charCodeAt(i)) >>> 0;
+  return MOOD_IDS[(sum >>> 5) % MOOD_IDS.length]!;
 }
 
 function playAlone(): void {
@@ -627,6 +649,8 @@ const wanted = memory.read("map");
 updateHud();
 resize();
 chooseMap(isMapId(wanted) ? wanted : "switchback");
+const wantedLight = memory.read("light");
+chooseLight(isMoodId(wantedLight) ? wantedLight : "any");
 const roomInLink = (): string | null => {
   const code = /^#room=(.+)$/.exec(location.hash)?.[1] ?? "";
   return relay && isCode(code) ? code : null;

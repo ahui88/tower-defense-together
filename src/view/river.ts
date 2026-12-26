@@ -46,7 +46,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   // ── Banks: three bands of rock from the grass down into the water ──────────
   const banks = new Sheet();
   const bands = [[0, 0], [-0.22, 0.1], [-0.6, 0.02], [-1.25, 0.22]] as const;
-  const stones = ["#c9ad80", "#b3966d", "#94795a", "#7b6550"];
+  const stones = ["#a8987d", "#948268", "#7a6a56", "#62564a"];
   // One cell beyond the edge too: where the river enters, it needs a bank behind it.
   for (let y = -1; y <= length; y++) {
     for (let x = -1; x <= width; x++) {
@@ -77,7 +77,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
       const isShared = field.lane[y * width + x] === SHARED && field.gates.length > 1;
       const isRock = field.ground[y * width + x] === ROCK;
       // The squares stay just visible: you need them to place towers.
-      pen.fillStyle = isRock ? "#8a8590" : isShared ? ((x + y) % 2 ? "#92c95c" : "#97ce61") : (x + y) % 2 ? "#79b94c" : "#7ebf51";
+      pen.fillStyle = isRock ? "#8a8590" : isShared ? ((x + y) % 2 ? "#87a955" : "#8bae59") : (x + y) % 2 ? "#6f9646" : "#739b49";
       pen.fillRect(x * px, y * px, px, px);
     }
   }
@@ -86,7 +86,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
     const x = chance(i, 1) * width * px;
     const y = chance(i, 2) * length * px;
     const kind = chance(i, 3);
-    pen.fillStyle = kind < 0.5 ? "rgba(60,120,40,.28)" : kind < 0.985 ? "rgba(190,230,120,.32)" : kind < 0.993 ? "#fff3c4" : "#ffd1dc";
+    pen.fillStyle = kind < 0.5 ? "rgba(60,120,40,.28)" : kind < 0.985 ? "rgba(170,196,110,.3)" : kind < 0.993 ? "#fff3c4" : "#ffd1dc";
     const size = kind < 0.985 ? 2 : 4;
     pen.fillRect(x, y, size, kind < 0.985 ? 6 : 4);
   }
@@ -111,7 +111,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   cliff.receiveShadows = true;
 
   // ── The land around, as a frame with a hole for the field ──────────────────
-  const land = paint("land", "#6aa844");
+  const land = paint("land", "#678c41");
   const far = 110;
   for (const [w, d, x, z] of [
     [far * 2 + width, far, 0, (length + far) / 2], [far * 2 + width, far, 0, -(length + far) / 2],
@@ -126,10 +126,10 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   // ── Water ──────────────────────────────────────────────────────────────────
   const bed = keep(MeshBuilder.CreateGround("bed", { width, height: length }, scene));
   bed.position.y = WATER - 0.4;
-  bed.material = paint("bed", "#2f7f86");
+  bed.material = paint("bed", "#28626a");
   const ripples = keep(new DynamicTexture("ripples", { width: 256, height: 256 }, scene, true));
   const brush = ripples.getContext() as CanvasRenderingContext2D;
-  brush.fillStyle = "#3fa9b5";
+  brush.fillStyle = "#3b8f9c";
   brush.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 46; i++) {
     const [x, y, r] = [chance(i, 7) * 256, chance(i, 8) * 256, 9 + chance(i, 9) * 17];
@@ -172,13 +172,13 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   };
   const trunk = MeshBuilder.CreateCylinder("p", { diameterTop: 0.24, diameterBottom: 0.34, height: 0.9, tessellation: 6 }, scene);
   trunk.position.y = 0.45;
-  const pines = stock.add("pine", [trunk, crown(2.1, 1.5, 1.4), crown(1.6, 1.35, 2.3), crown(1.05, 1.2, 3.15)], ["#7a5636", "#3f8a4b", "#4b9b54", "#5bae5e"]);
+  const pines = stock.add("pine", [trunk, crown(2.1, 1.5, 1.4), crown(1.6, 1.35, 2.3), crown(1.05, 1.2, 3.15)], ["#5f4530", "#2f5f38", "#386b3e", "#457a48"]);
   const ball = (d: number, x: number, y: number, z: number) => {
     const m = MeshBuilder.CreateSphere("p", { diameter: d, segments: 3 }, scene);
     m.position.set(x, y, z);
     return m;
   };
-  const bushes = stock.add("bush", [ball(1, 0, 0.35, 0), ball(0.75, 0.5, 0.28, 0.1), ball(0.6, -0.42, 0.25, 0.2)], ["#8fc64e", "#7fb845", "#9bd15a"]);
+  const bushes = stock.add("bush", [ball(1, 0, 0.35, 0), ball(0.75, 0.5, 0.28, 0.1), ball(0.6, -0.42, 0.25, 0.2)], ["#6f9440", "#648a3a", "#7a9e48"]);
 
   for (let y = 0; y < length; y++) for (let x = 0; x < width; x++) {
     const [cx, cz] = [x + 0.5 - width / 2, length / 2 - y - 0.5];

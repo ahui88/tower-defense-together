@@ -3,6 +3,7 @@
 import "./style.css";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
 import { ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, type TowerKind } from "../config/gameData";
+import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import type { RefusalReason, Seat } from "../net/protocol";
 import { MAX_LEVEL, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
 
@@ -15,6 +16,7 @@ export interface HudActions {
   toggleSpeed(): void;
   togglePause(): void;
   chooseMap(map: MapId): void;
+  chooseLight(light: MoodId | "any"): void;
   playAlone(): void;
   /** Opens a new room, or joins the one in the link. */
   meet(name: string): void;
@@ -103,6 +105,9 @@ export class Hud {
         <div class="maps">${MAP_IDS.map((map) => `
           <button class="map" data-map="${map}"><img alt="" src="${drawMap(map)}" /><b>${MAPS[map].name}</b><small>${MAPS[map].about}</small></button>`).join("")}
         </div>
+        <fieldset class="light"><legend>Light</legend>
+          ${(["any", ...MOOD_IDS] as const).map((id) => `<button data-light="${id}">${id === "any" ? "Surprise me" : MOODS[id].name}</button>`).join("")}
+        </fieldset>
         <div class="row">
           <button class="play alone">Play alone</button>
           ${canMeet ? `<button class="play second friends">Play with a friend</button>` : ""}
@@ -150,6 +155,7 @@ export class Hud {
     on(".speed", actions.toggleSpeed);
     on(".pause", actions.togglePause);
     on(".alone", actions.playAlone);
+    for (const id of ["any", ...MOOD_IDS] as const) on(`[data-light=${id}]`, () => actions.chooseLight(id));
     on(".friends", () => this.askName(null));
     on(".together", actions.startTogether);
     on(".give", actions.give);
@@ -326,6 +332,10 @@ export class Hud {
       card.classList.toggle("on", card.dataset.map === map);
       card.setAttribute("aria-pressed", `${card.dataset.map === map}`);
     });
+  }
+
+  markLight(light: MoodId | "any"): void {
+    this.root.querySelectorAll<HTMLElement>("[data-light]").forEach((button) => button.setAttribute("aria-pressed", `${button.dataset.light === light}`));
   }
 
   /** @param room the room in the link, or null to open a new one */

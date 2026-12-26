@@ -61,6 +61,8 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .map img { width: 100%; aspect-ratio: 14 / 10; object-fit: contain; border-radius: 5px; background: #5b9950; }
 .map.on { border-color: #2f6fe0; background: #e9f1ff; }
 .map small { line-height: 1.25; }
+.light { border: 0; padding: 0; margin: 12px 0 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .light legend { float: left; font-weight: 600; margin-right: 6px; }
+.light button { padding: 5px 11px; border-radius: 8px; border: 2px solid var(--line); background: #fffdf6; } .light button[aria-pressed=true] { border-color: #2f6fe0; background: #e9f1ff; }
 .invite { display: flex; gap: 8px; margin-bottom: 10px; } .invite input { margin: 0; } .invite .play.copy { font-size: 14px !important; padding: 6px 12px; white-space: nowrap; }
 .seats { margin: 0 0 12px; padding-left: 22px; } .seats li:nth-child(1)::marker { color: #2f6fe0; font-weight: 800; } .seats li:nth-child(2)::marker { color: #c96500; font-weight: 800; }
 .partner { padding: 5px 8px 5px 12px; display: flex; gap: 10px; align-items: center; min-height: 42px; font-weight: 600; }
@@ -97,5 +99,6 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .cover { padding: 6px; } .cover .panel { padding: 10px 16px; } .cover h1 { font-size: 19px; margin-bottom: 2px; } .cover p { margin-bottom: 5px; }
   .cover .row { margin-top: 8px; } .cover .play { padding: 6px 18px; font-size: 15px !important; }
   .map { padding: 4px 6px; } .map img { aspect-ratio: auto; height: 58px; } .map small { display: none; }
+  .light { margin-top: 6px; } .light button { padding: 2px 9px; }
   .seats { display: flex; gap: 34px; margin-bottom: 6px; } .invite { margin-bottom: 6px; } .cover input { padding: 5px 9px; }
 }

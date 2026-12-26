@@ -186,6 +186,10 @@ export class Session {
     }
   }
 
+  get matchId(): number {
+    return this.info?.id ?? 0;
+  }
+
   /** Ticks we have but haven't played yet. */
   get behind(): number {
     return this.turns.length * TICKS_PER_TURN + this.ticksLeft;

@@ -8,9 +8,12 @@ import {
 import { CELL, ENEMIES, TOWERS, type TowerKind } from "../config/gameData";
 import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
-import { towerCenter, type Enemy, type Sim, type SimEvent } from "../sim/sim";
+import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
+import { Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
+import { KeepArt } from "./keep";
 import { Models } from "./models";
+import { MOODS, type Mood, type MoodId } from "./moods";
 import { WATER, buildRiver } from "./river";
 
 export interface Ghost {
@@ -52,6 +55,12 @@ export class Stage {
   private coreHeight = 1.9;
   private water: DynamicTexture | null = null;
   private readonly shadows: ShadowGenerator;
+  private readonly keep: KeepArt;
+  /** Done when the detailed models are in. */
+  readonly loaded: Promise<void>;
+  private readonly fires: Fires;
+  private readonly sky: HemisphericLight;
+  private mood: Mood = MOODS.day;
   private field!: Field;
   /** Everything that belongs to the current map, to throw away when it changes. */
   private scenery: { dispose(): void }[] = [];
@@ -79,7 +88,7 @@ export class Stage {
     this.camera.minZ = 1;
     this.camera.maxZ = 300;
 
-    const sky = new HemisphericLight("sky", new Vector3(0, 1, 0), scene);
+    const sky = (this.sky = new HemisphericLight("sky", new Vector3(0, 1, 0), scene));
     sky.intensity = 0.62;
     sky.groundColor = Color3.FromHexString("#8a9a7a");
     const sun = (this.sun = new DirectionalLight("sun", new Vector3(-0.5, -1, -0.35), scene));
@@ -93,6 +102,12 @@ export class Stage {
 
     this.shadows = shadows;
     this.models = new Models(scene, shadows);
+    this.keep = new KeepArt(scene, shadows);
+    this.models.pools.push(...this.keep.pools);
+    this.fires = new Fires(scene);
+    this.models.pools.push(...this.fires.pools);
+    // The game works without the pictures, so a failed download only means plainer towers.
+    this.loaded = this.keep.load("./models/").catch((error) => console.warn(error));
     this.setField(field);
 
     this.tile = MeshBuilder.CreateGround("tile", { width: 2.5, height: 2.5 }, scene);
@@ -112,6 +127,32 @@ export class Stage {
     material.alpha = alpha;
     material.backFaceCulling = false;
     return material;
+  }
+
+  /** Sets the light: day, evening, storm or night. */
+  setMood(id: MoodId): void {
+    const mood = (this.mood = MOODS[id]);
+    this.scene.clearColor = Color4.FromHexString(`${mood.back}ff`);
+    this.sky.diffuse = Color3.FromHexString(mood.sky);
+    this.sky.intensity = mood.skyPower;
+    this.sky.groundColor = Color3.FromHexString(mood.ground);
+    this.sun.diffuse = Color3.FromHexString(mood.sun);
+    this.sun.intensity = mood.sunPower;
+    const [x, y, z] = mood.sunFrom;
+    this.sun.direction = new Vector3(-x, -y, -z);
+    this.shadows.setDarkness(mood.shadows);
+    this.keep.setMood(mood.people);
+    this.aimSun();
+  }
+
+  /** The shadows cover exactly this field. */
+  private aimSun(): void {
+    const reach = Math.hypot(this.field.width, this.field.length) / 2 + 3;
+    const { sun } = this;
+    sun.position = sun.direction.normalizeToNew().scale(-reach * 1.6);
+    [sun.orthoLeft, sun.orthoRight, sun.orthoTop, sun.orthoBottom] = [-reach, reach, reach, -reach];
+    sun.shadowMinZ = reach * 0.4;
+    sun.shadowMaxZ = reach * 2.8;
   }
 
   /** Builds the ground of a map. */
@@ -134,13 +175,7 @@ export class Stage {
       return m;
     };
 
-    // The shadows cover exactly this field.
-    const reach = Math.hypot(width, length) / 2 + 3;
-    const { sun } = this;
-    sun.position = sun.direction.normalizeToNew().scale(-reach * 1.6);
-    [sun.orthoLeft, sun.orthoRight, sun.orthoTop, sun.orthoBottom] = [-reach, reach, reach, -reach];
-    sun.shadowMinZ = reach * 0.4;
-    sun.shadowMaxZ = reach * 2.8;
+    this.aimSun();
 
     const stone = paint("stone", "#7d7690");
     this.water = null;
@@ -190,7 +225,7 @@ export class Stage {
     const { width, length } = field;
     const land = keep(MeshBuilder.CreateGround("land", { width: 300, height: 300 }, scene));
     land.position.y = -0.35;
-    land.material = paint("land", "#5b9950");
+    land.material = paint("land", "#56813f");
     const rim = keep(MeshBuilder.CreateBox("rim", { width: width + 1, height: 0.6, depth: length + 1 }, scene));
     rim.position.y = -0.32;
     rim.material = paint("rim", "#8d7a5c");
@@ -198,7 +233,7 @@ export class Stage {
     const px = 32;
     const texture = keep(new DynamicTexture("grid", { width: width * px, height: length * px }, scene, true));
     const pen = texture.getContext() as CanvasRenderingContext2D;
-    const colors = { grass: ["#93cf6f", "#8ac766"], shared: ["#a6d57a", "#9dce72"], road: ["#d6bd8f", "#cfb587"], rock: ["#8f8a94", "#88838d"] };
+    const colors = { grass: ["#7fa957", "#79a252"], shared: ["#90b563", "#8aae5e"], road: ["#d6bd8f", "#cfb587"], rock: ["#8f8a94", "#88838d"] };
     const isRoad = (x: number, y: number) =>
       x < 0 || y < 0 || x >= width || y >= length || field.ground[y * width + x] === ROAD;
     for (let y = 0; y < length; y++) {
@@ -251,6 +286,7 @@ export class Stage {
   clear(): void {
     this.effects = [];
     this.facing.clear();
+    this.keep.clear();
     this.routeSource = null;
   }
 
@@ -281,6 +317,7 @@ export class Stage {
     this.camera.position.set(ex, ey, ez);
     this.camera.setTarget(new Vector3(view.x, 0, view.z));
     for (const pool of this.models.pools) pool.reset();
+    this.keep.beginFrame();
 
     this.drawRoute(sim, ghost);
     this.drawTowers(sim, ghost, selected);
@@ -289,6 +326,8 @@ export class Stage {
     this.drawShots(sim, alpha);
     this.drawEffects(seconds);
     this.drawCore(seconds);
+    this.fires.draw(this.keep.glows, this.mood.fire, this.time, view.yaw);
+    if (this.mood.isRaining) this.drawRain(view);
 
     for (const pool of this.models.pools) pool.finish();
     this.scene.render();
@@ -308,7 +347,7 @@ export class Stage {
         dot.position.set(cellX(field, cell) + 0.5 - field.width / 2, this.low + 0.04, field.length / 2 - cellY(field, cell) - 0.5);
         // A ripple that runs from the gate to the core.
         const phase = (((i - this.time * 9) % 9) + 9) % 9;
-        dot.scaling.setAll(1 + Math.max(0, phase - 6) * 0.45);
+        dot.scaling.setAll((1 + Math.max(0, phase - 6) * 0.45) * (field.isFixed ? 0.55 : 1));
       });
     });
   }
@@ -318,11 +357,17 @@ export class Stage {
       const model = this.models.towers[tower.kind][tower.level - 1]!;
       const x = worldX(this.field, towerCenter(tower.x));
       const z = worldZ(this.field, towerCenter(tower.y));
-      model.base.next().position.set(x, 0, z);
+      const isKeep = tower.kind === "bolt" && this.keep.isReady;
+      if (!isKeep) model.base.next().position.set(x, 0, z);
       if (sim.players > 1) this.models.flags[tower.owner]!.next().position.set(x - 0.78, 0.3, z - 0.78);
       const target = sim.enemy(tower.aim);
       const wanted = target ? Math.atan2(worldX(this.field, target.x) - x, worldZ(this.field, target.y) - z) : null;
-      this.placeHead(model.head.next(), tower.kind, tower.level, tower.id, x, z, wanted);
+      if (isKeep) {
+        const facing = wanted === null ? this.facing.get(tower.id) ?? 0 : this.turn(tower.id, wanted, 0.2);
+        this.keep.draw(tower.id, tower.level, x, 0, z, facing, wanted !== null, tower.wait, this.time);
+      } else {
+        this.placeHead(model.head.next(), tower.kind, tower.level, tower.id, x, z, wanted);
+      }
     }
 
     const shown = ghost ?? sim.towers.find((t) => t.id === selected) ?? null;
@@ -337,6 +382,10 @@ export class Stage {
     this.tile.position.set(x, 0.06, z);
     this.tilePaint.emissiveColor = ghost && !ghost.isAllowed ? RED : GREEN;
     if (ghost) {
+      if (ghost.kind === "bolt" && this.keep.isReady) {
+        this.keep.draw(0, 1, x, 0, z, 0, false, 0, this.time);
+        return;
+      }
       const model = this.models.towers[ghost.kind][0]!;
       model.base.next().position.set(x, 0, z);
       this.placeHead(model.head.next(), ghost.kind, 1, 0, x, z, null);
@@ -347,6 +396,10 @@ export class Stage {
     for (const tower of pending) {
       const x = worldX(this.field, towerCenter(tower.x));
       const z = worldZ(this.field, towerCenter(tower.y));
+      if (tower.kind === "bolt" && this.keep.isReady) {
+        this.keep.draw(-1, 1, x, -0.9, z, 0, false, 0, this.time);
+        continue;
+      }
       this.models.towers[tower.kind][0]!.base.next().position.set(x, -0.25, z); // still rising
     }
   }
@@ -418,11 +471,53 @@ export class Stage {
   private drawShots(sim: Sim, alpha: number): void {
     for (const shot of sim.shots) {
       const t = Math.min(1, (shot.ticks - shot.ticksLeft + alpha) / shot.ticks);
+      if (shot.kind === "bolt" && this.keep.isReady) {
+        this.drawArrow(shot, t);
+        continue;
+      }
       const x = shot.fromX + (shot.toX - shot.fromX) * t;
       const y = shot.fromY + (shot.toY - shot.fromY) * t;
       const start = HEAD_HEIGHT(shot.level) + 0.7;
       const arc = shot.kind === "cannon" ? Math.sin(t * Math.PI) * 1.6 : 0;
       this.models.shots[shot.kind].next().position.set(worldX(this.field, x), start + (this.low + 0.5 - start) * t + arc, worldZ(this.field, y));
+    }
+  }
+
+  private drawArrow(shot: Shot, t: number): void {
+    const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
+    const [ox, oy, oz] = this.keep.originOf(towerX, towerZ);
+    const from = new Vector3(towerX + ox, oy, towerZ + oz);
+    const path = new Vector3(worldX(this.field, shot.toX), this.low + 0.5, worldZ(this.field, shot.toY)).subtractInPlace(from);
+    const reach = Math.max(0.01, path.length());
+    // Arrows rise a little before they fall.
+    const lift = reach * 0.09;
+    const isMagic = shot.level === 3;
+    const arrow = (isMagic ? this.models.magicArrow : this.models.arrow).next();
+    arrow.position.copyFrom(from).addInPlace(path.scale(t));
+    arrow.position.y += Math.sin(t * Math.PI) * lift;
+    const slope = path.y + Math.cos(t * Math.PI) * Math.PI * lift;
+    arrow.rotation.set(-Math.atan2(slope, Math.hypot(path.x, path.z)), Math.atan2(path.x, path.z), 0);
+    arrow.scaling.setAll(1.15);
+
+    const trail = this.models.trail.next();
+    const long = Math.min(t * reach, isMagic ? 1.9 : 1.1);
+    trail.rotation.copyFrom(arrow.rotation);
+    trail.scaling.set(isMagic ? 0.075 : 0.035, isMagic ? 0.075 : 0.035, long);
+    trail.position.copyFrom(arrow.position).subtractInPlace(path.scale((long / 2 + 0.2) / reach));
+    if (isMagic) this.keep.glows.push({ x: arrow.position.x, y: arrow.position.y, z: arrow.position.z, isMagic: true, isFlame: false, seed: shot.id });
+  }
+
+  private drawRain(view: CameraView): void {
+    for (let i = 0; i < 260; i++) {
+      const drop = this.models.rain.next();
+      const wide = view.distance * 0.75;
+      const x = (((i * 0.618034) % 1) - 0.5) * wide * 2;
+      const z = (((i * 0.754878) % 1) - 0.5) * wide * 1.4;
+      const high = view.distance * 0.3; // well below the camera, however close it is
+      const y = high - ((this.time * (17 + (i % 5)) + i * 3.7) % (high + 1));
+      drop.position.set(view.x + x - y * 0.12, y, view.z + z);
+      drop.rotation.z = -0.12;
+      drop.scaling.setAll(view.distance / 48);
     }
   }
 
