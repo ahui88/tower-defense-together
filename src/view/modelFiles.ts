@@ -13,6 +13,8 @@ declare global {
 export class ModelFiles {
   readonly pools: Copies[] = [];
   private readonly jobs: (() => Promise<void>)[] = [];
+  /** To do once everything is in. */
+  private readonly after: (() => void)[] = [];
 
   constructor(readonly scene: Scene, readonly shadows: ShadowGenerator, private readonly base: string) {}
 
@@ -35,10 +37,12 @@ export class ModelFiles {
   /** A model with its own baked pictures. */
   painted(name: string): Copies {
     const material = this.material(name);
-    const load = (file: string) => new Promise<Texture>((done, fail) => {
-      const texture: Texture = new Texture(this.picture(file), this.scene, false, true, undefined,
-        () => done(texture), () => fail(new Error(`Couldn't load ${file}`)));
-    });
+    const load = (file: string) => again(() => new Promise<Texture>((done, fail) => {
+      const texture: Texture = new Texture(this.picture(file), this.scene, false, true, undefined, () => done(texture), () => {
+        texture.dispose();
+        fail(new Error(`Couldn't load ${file}`));
+      });
+    }));
     this.jobs.push(async () => {
       const [color, bumps] = await Promise.all([load(`${name}.webp`), load(`${name}-n.webp`)]);
       material.diffuseTexture = color;
@@ -46,6 +50,14 @@ export class ModelFiles {
       bumps.level = 0.9;
     });
     return this.model(name, material, false);
+  }
+
+  /** The same shape in one flat color, drawn only where something else hides it. */
+  ghostOf(model: Copies, material: StandardMaterial): Copies {
+    const mesh = new Mesh(`${model.mesh.name}-hidden`, this.scene);
+    mesh.material = material;
+    this.after.push(() => model.mesh.geometry!.applyToMesh(mesh));
+    return this.pool(new Copies(mesh));
   }
 
   pool(copies: Copies): Copies {
@@ -56,9 +68,11 @@ export class ModelFiles {
   async file(name: string): Promise<ArrayBuffer> {
     const packed = window.PACKED_MODELS?.[name];
     if (packed) return Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)).buffer;
-    const answer = await fetch(this.base + name);
-    if (!answer.ok) throw new Error(`Couldn't load ${name}`);
-    return answer.arrayBuffer();
+    return again(async () => {
+      const answer = await fetch(this.base + name);
+      if (!answer.ok) throw new Error(`Couldn't load ${name}`);
+      return answer.arrayBuffer();
+    });
   }
 
   private picture(name: string): string {
@@ -68,7 +82,20 @@ export class ModelFiles {
 
   async load(): Promise<void> {
     await Promise.all(this.jobs.map((job) => job()));
+    for (const job of this.after) job();
   }
+}
+
+/** One lost file on a weak connection shouldn't cost the whole look, so try a few times. */
+async function again<T>(job: () => Promise<T>): Promise<T> {
+  for (const pause of [500, 1500, 4000]) {
+    try {
+      return await job();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, pause));
+    }
+  }
+  return job();
 }
 
 /** The small file format of art/packing.py. */

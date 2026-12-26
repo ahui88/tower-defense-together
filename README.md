@@ -4,7 +4,7 @@ A co-op tower defense in the browser, in the spirit of the Warcraft III custom m
 
 **Play:** https://ahui88.github.io/tower-defense-together/
 
-**Now:** Milestone 1. Three maps, ten waves, plain shapes, and two players online once the [relay is set up](docs/relay-setup.md). See the [Game Design Document](docs/game-design-document.md) for the plan.
+**Now:** Milestone 1. Three maps, ten waves, and two players online once the [relay is set up](docs/relay-setup.md). See the [Game Design Document](docs/game-design-document.md) for the plan.
 
 ## Controls
 
@@ -40,7 +40,7 @@ Needs [Node.js](https://nodejs.org) 22 or newer.
 | `src/sim/` | The rules, without a picture. Must give the same result on every computer |
 | `src/bots/` | Scripted players |
 | `src/net/`, `relay/` | Playing together: turns, reconnecting, and the server that connects friends |
-| `art/` | Python scripts that model the towers and people in Blender (`pip install bpy`) and write them to `public/models/` |
+| `art/` | Python scripts that model the towers, people and enemies in Blender (`pip install bpy`) and write them to `public/models/` |
 | `src/view/` | Camera, models and drawing |
 | `src/ui/` | Buttons, numbers and placing towers |
 

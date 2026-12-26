@@ -68,6 +68,8 @@ export interface Blast {
 interface Watch {
   wait: number;
   shots: number;
+  /** The last frame this tower was drawn. */
+  seen: number;
   /** When it last fired. */
   at: number;
 }
@@ -103,6 +105,7 @@ export class TowerArt {
   private readonly watches = new Map<number, Watch>();
   /** Where the last shot of a tower left from, by the tower's middle. */
   private readonly origins = new Map<string, [number, number, number]>();
+  private frame = 0;
   private readonly ice: StandardMaterial;
 
   constructor(private readonly files: ModelFiles, cloth: StandardMaterial) {
@@ -159,6 +162,9 @@ export class TowerArt {
   beginFrame(): void {
     this.glows.length = 0;
     this.blasts.length = 0;
+    this.frame += 1;
+    // Forget towers that were sold.
+    if (this.frame % 300 === 0) for (const [id, watch] of this.watches) if (watch.seen < this.frame - 5) this.watches.delete(id);
   }
 
   draw(tower: TowerLook, time: number): void {
@@ -172,7 +178,8 @@ export class TowerArt {
     });
 
     let watch = this.watches.get(id);
-    if (!watch) this.watches.set(id, (watch = { wait, shots: 0, at: -9 }));
+    if (!watch) this.watches.set(id, (watch = { wait, shots: 0, at: -9, seen: 0 }));
+    watch.seen = this.frame;
     const hasFired = wait > watch.wait; // the rules just started the countdown again
     if (hasFired) {
       watch.shots += 1;
@@ -248,7 +255,8 @@ export class TowerArt {
     shard.position.set(x, high, z);
     shard.rotation.y = time * 0.5 + id;
     shard.scaling.setAll(1 + pulse * 0.16);
-    this.origins.set(`${x},${z}`, [0, high + 0.2, 0]);
+    // A preview (id 0 or less) must not move the shots of the tower it hovers over.
+    if (id > 0) this.origins.set(`${x},${z}`, [0, high + 0.2, 0]);
     this.glows.push({ x, y: high, z, isMagic: true, isFlame: false, seed: id * 7, size: 1 + level * 0.25 + pulse * 1.2 });
     const splinters = [0, 3, 6][level - 1]!;
     for (let i = 0; i < splinters; i++) {

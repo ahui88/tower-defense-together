@@ -1,13 +1,22 @@
 // ENEMIES: a warband in bone masks. Each kind has eight pictures of its walk (art/build_enemies.py),
 // chosen by how far it has walked, so feet don't slide and a slowed enemy also steps slower.
 
-import type { StandardMaterial } from "../core/babylon";
+import { Color3, type StandardMaterial } from "../core/babylon";
 import type { EnemyKind } from "../config/gameData";
 import type { ModelFiles } from "./modelFiles";
 import type { Copies } from "./models";
 import type { Glow } from "./towerArt";
 
 const STEPS = 8;
+
+/**
+ * What is drawn when. Enemies come after the land and the towers, so that where a tower hides one,
+ * its outline shows through in a flat color. You should never lose sight of what you're fighting.
+ */
+export const LAYER = { hidden: 1, enemies: 2, glow: 3 };
+/** WebGL's name for "only where something closer has been drawn already". */
+const GREATER = 0x0204;
+const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0" };
 
 interface Build {
   size: number;
@@ -47,6 +56,7 @@ const LIES = 1.1;
 
 export class EnemyArt {
   private readonly steps: Record<EnemyKind, Copies[]>;
+  private readonly hidden: Record<EnemyKind, Copies[]>;
   private readonly tracks = new Map<number, Track>();
   private fallen: Fallen[] = [];
   private frame = 0;
@@ -54,6 +64,20 @@ export class EnemyArt {
   constructor(files: ModelFiles, hide: StandardMaterial) {
     const walk = (kind: EnemyKind) => Array.from({ length: STEPS }, (_, i) => files.model(`${kind}-${i}`, hide, true));
     this.steps = { walker: walk("walker"), runner: walk("runner"), brute: walk("brute") };
+    const outline = (kind: EnemyKind) => {
+      const flat = files.material(`${kind}Hidden`);
+      flat.disableLighting = true;
+      flat.emissiveColor = Color3.FromHexString(HIDDEN[kind]);
+      flat.depthFunction = GREATER;
+      flat.disableDepthWrite = true;
+      return this.steps[kind].map((copies) => {
+        copies.mesh.renderingGroupId = LAYER.enemies;
+        const ghost = files.ghostOf(copies, flat);
+        ghost.mesh.renderingGroupId = LAYER.hidden;
+        return ghost;
+      });
+    };
+    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute") };
   }
 
   clear(): void {
@@ -74,6 +98,10 @@ export class EnemyArt {
     body.position.set(x, y, z);
     body.rotation.set(0, facing, 0);
     body.scaling.setAll(build.size);
+    const outline = this.hidden[kind][step]!.next();
+    outline.position.set(x, y + 0.14, z); // out of the water, which hides nothing
+    outline.rotation.set(0, facing, 0);
+    outline.scaling.setAll(build.size);
     if (fire > 0.8) {
       const [up, forward] = build.eyes;
       glows.push({ x: x + Math.sin(facing) * forward, y: y + up, z: z + Math.cos(facing) * forward, isMagic: false, isFlame: false, seed: id, size: kind === "brute" ? 0.32 : 0.22 });

@@ -26,6 +26,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Format | Fixed mazes plus an open field to build your own maze; players pick a map. Replaces "co-op mazing on open ground" | **Decided** 2026-12-25 |
 | Look: maps | Fixed roads are rivers cut into the land; the open field stays a meadow | **Decided** 2026-12-26 |
 | Look: towers and enemies | More realistic fantasy, replacing "bright, stylized, low-poly". Gritty realism: weathered stone, iron, torchlight. The Bolt tower sets the style: an old stone keep with visible archers at level 1 | **Decided** 2026-12-26 (Anthony); levels 2 and 3 (veterans in mail, then a mage and runes) are a proposal waiting for his approval |
+| Look: the rest | Cannon: a low round bastion with a gun and its crew. Frost: a slim, snowed-in ruin holding a shard of ice. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Proposal** 2026-12-26, built overnight as a preview while Anthony slept; waiting for his approval |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | Built as a preview 2026-12-26, waiting for approval |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |

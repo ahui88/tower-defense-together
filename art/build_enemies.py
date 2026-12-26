@@ -38,7 +38,7 @@ def mask(b, at, size, tilt=0.0, tusks=False, long=1.0):
 
 def raider(p):
     b = Body()
-    skin, hide, rag, leather = (0.40, 0.385, 0.33), (0.22, 0.15, 0.09), (0.36, 0.085, 0.045), (0.10, 0.07, 0.05)
+    skin, hide, rag, leather = (0.40, 0.385, 0.33), (0.30, 0.085, 0.05), (0.38, 0.075, 0.04), (0.10, 0.07, 0.05)
     sway = math.sin(p * math.tau)
     bob = 0.035 * math.cos(p * 2 * math.tau)
     hip = 0.82 + bob
@@ -95,7 +95,7 @@ def raider(p):
 
 def hound(p):
     b = Body()
-    fur, dark, belly = (0.23, 0.185, 0.15), (0.075, 0.058, 0.05), (0.26, 0.20, 0.16)
+    fur, dark, belly = (0.46, 0.42, 0.34), (0.10, 0.075, 0.06), (0.30, 0.22, 0.17)
     flex = math.sin(p * math.tau)              # the back folds and stretches in a gallop
     lift = 0.07 * math.sin(p * math.tau + 0.6)
     chest, rump = V((0, 0.30 + 0.05 * flex, 0.86 + lift)), V((0, -0.36 - 0.05 * flex, 0.80 - lift * 0.6))

@@ -1,6 +1,7 @@
 // MAIN: puts the pieces together. Input becomes commands, the match runs in ticks,
 // and the stage draws whatever the match looks like now.
 
+import { towerUnder } from "./view/pick";
 import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
@@ -371,16 +372,7 @@ function aimAt(px: number, py: number): void {
 }
 
 function selectAt(px: number, py: number): void {
-  // Towers stand up from the ground, so try at roof height first.
-  for (const height of [0.8, 0]) {
-    const at = fieldAt(px, py, height);
-    const tower = match.sim.towerAt(at.x / CELL, at.y / CELL);
-    if (tower) {
-      selected = tower.id;
-      return;
-    }
-  }
-  selected = 0;
+  selected = towerUnder(match.sim, view, px, py)?.id ?? 0;
 }
 
 function continueWall(): void {

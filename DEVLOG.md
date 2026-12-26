@@ -4,6 +4,30 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: Stone, iron and bone (Milestone 2, preview only)
+
+**Decided (Anthony)**
+- Gritty realism, an old stone keep with visible archers for the first tower, with magic later. The archers and mages of the Lord of the Rings films set the mood; every design is our own.
+- Keep building overnight.
+
+**Built** (branch `keep-tower`, not on the live site; mode: Just build it, carried over)
+- Three towers with three levels each, whose crews aim, draw, fire and recoil.
+- Three enemies with a walk of eight pictures, chosen by distance walked, so their feet don't slide.
+- Smoke, explosions, ice, falling bodies, four kinds of light, a gatehouse and a shrine.
+- Rules and balance are the same.
+
+**Claude's own calls, to confirm or change:** everything in the "Look: the rest" row of the design document, levels 2 and 3 of the keep, and calmer grass colors.
+
+**Learned (concepts)**
+- *Outline first:* square, round and slim. You know a tower before you see any detail.
+- *Bake it once:* dirt, moss and soft shadow are worked out in Blender and saved as a picture. The game only shows it, so detail costs almost nothing.
+
+**Not tested:** how smoothly it runs on a real computer or phone.
+
+**Next:** Anthony plays the preview and says what to keep.
+
+---
+
 ## 2026-12-26: The river (start of Milestone 2)
 
 **Decided (Anthony)**

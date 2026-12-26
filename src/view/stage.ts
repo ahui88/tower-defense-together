@@ -11,7 +11,7 @@ import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
-import { BUILDS, EnemyArt } from "./enemyArt";
+import { BUILDS, EnemyArt, LAYER } from "./enemyArt";
 import { Landmarks } from "./landmarks";
 import { ModelFiles } from "./modelFiles";
 import { Models } from "./models";
@@ -135,6 +135,8 @@ export class Stage {
     this.models.pools.push(this.smoke.pool);
     this.fires = new Fires(scene);
     this.models.pools.push(...this.fires.pools);
+    for (const layer of [LAYER.hidden, LAYER.enemies, LAYER.glow]) scene.setRenderingAutoClearDepthStencil(layer, false);
+    for (const pool of [...this.fires.pools, this.smoke.pool]) pool.mesh.renderingGroupId = LAYER.glow;
     // The game works without the pictures, so a failed download only means plainer towers.
     this.loaded = Promise.all([files.load(), this.towers.load(), this.landmarks.load()])
       .then(() => {
@@ -193,7 +195,10 @@ export class Stage {
 
   /** Builds the ground of a map. */
   setField(field: Field): void {
-    if (this.field === field) return;
+    if (this.field === field) {
+      this.clear();
+      return;
+    }
     this.field = field;
     this.scenery.forEach((thing) => thing.dispose());
     this.scenery = [];
@@ -330,6 +335,7 @@ export class Stage {
   /** Forget the last match. */
   clear(): void {
     this.effects = [];
+    this.coreHurt = 0;
     this.facing.clear();
     this.towers.clear();
     this.enemies.clear();
@@ -383,6 +389,10 @@ export class Stage {
     this.drawTowers(sim, ghost, selected);
     this.drawPending(pending);
     this.drawEnemies(sim, alpha, seconds, view.yaw);
+    // Forget which way the dead were looking.
+    if (this.facing.size > 2 * (sim.enemies.length + sim.towers.length) + 100) {
+      for (const id of this.facing.keys()) if (id < 0 && !sim.enemy(-id)) this.facing.delete(id);
+    }
     this.drawShots(sim, alpha);
     this.drawEffects(seconds);
     this.drawCore(seconds);
