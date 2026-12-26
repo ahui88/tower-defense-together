@@ -139,7 +139,7 @@ export type SimEvent =
 
 export type Refusal =
   | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
-  | "missing" | "notYours" | "maxLevel" | "choose" | "spawning" | "lastWave" | "voted";
+  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "spawning" | "lastWave" | "voted";
 
 export const TOWER_SIZE = 2;
 
@@ -252,6 +252,8 @@ export class Sim {
     if (tower.owner !== player) return "notYours";
     if (tower.level >= maxLevel(tower.kind)) return "maxLevel";
     if (hasChoice(tower) && !pathOf(tower.kind, path ?? null)) return "choose";
+    // A second click on a choice, sent before the first one arrived, must not buy the next level.
+    if (path && !hasChoice(tower)) return "chosen";
     return this.gold[player]! < upgradeCost(tower, path) ? "gold" : null;
   }
 
@@ -785,10 +787,10 @@ function damageOf(shot: Shot): number {
   return shot.isGreat ? stats.greatDamage : stats.damage;
 }
 
-/** Sets an enemy on fire. A hotter fire replaces a cooler one; the same one only burns longer. */
+/** Sets an enemy on fire. A hotter fire replaces a cooler one, time included; the same one only burns longer. */
 function ignite(enemy: Enemy, burn: number, ticks: number, spread: number): void {
   if (burn < enemy.burn) return;
-  if (burn > enemy.burn) enemy.spread = 0;
+  if (burn > enemy.burn) enemy.burnTicks = enemy.spread = 0;
   enemy.burn = burn;
   enemy.burnTicks = Math.max(enemy.burnTicks, ticks);
   enemy.spread = Math.max(enemy.spread, spread);

@@ -264,6 +264,28 @@ describe("choices and spells", { timeout: 30_000 }, () => {
     }
   });
 
+  it("a second click on a choice buys nothing", () => {
+    for (const second of ["storm", "fire"]) {
+      const sim = scene("fire", [[2000, 0]], 1000, 1);
+      const { id } = sim.towers[0]!;
+      const gold = sim.gold[0]!;
+      sim.step([up(id, "storm"), up(id, second)]);
+      expect(sim.towers[0]).toMatchObject({ level: 2, path: "storm" });
+      expect(gold - sim.gold[0]!).toBe(statsOf("mage", 2, "storm").cost);
+      sim.step([up(id)]);
+      expect(sim.towers[0]!.level).toBe(3);
+    }
+  });
+
+  it("a hotter fire doesn't inherit the time of a cooler one", () => {
+    const stats = statsOf("mage", 2, "fire");
+    const sim = scene("fire", [[2000, 0]], 1000, 2);
+    const [e] = sim.enemies as [Enemy];
+    Object.assign(e, { burn: 1, burnTicks: 500 });
+    salvo(sim);
+    expect([e.burn, e.burnTicks]).toEqual([stats.burn, stats.burnTicks]);
+  });
+
   it("ice slows more with every hit, freezes on the third, and not again at once", () => {
     const stats = statsOf("mage", 3, "ice");
     const sim = scene("ice", [[2000, 0]], 1000, 3);

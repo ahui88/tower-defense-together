@@ -98,7 +98,7 @@ async def main():
           [15, 9, 18, 6].forEach((y) => { for (let i = 0; i < 9; i++)
             game.match.send({ type: 'build', player: 0, kind: kinds[i % 4], x: y % 2 ? 18 - i * 2 : i * 2, y }); }); game.speed = 8; })()""")
         await page.wait_for_function("game.sim.wave >= 2 && game.sim.towers.length > 20", timeout=120000)
-        await ev("game.sim.towers.forEach((t, i) => { if (i % 3 === 0) t.level = 1 + i % 2 + 1; })")
+        await ev("game.sim.towers.forEach((t, i) => { if (i % 3 === 0) { t.level = 1 + i % 2 + 1; if (t.kind === 'mage') t.path = ['fire', 'ice', 'storm'][i % 5 % 3]; } })")
         for _ in range(60):
             if await ev("game.sim.wave >= 9 || game.sim.isOver"): break
             await page.keyboard.press("Space"); await page.wait_for_timeout(700)

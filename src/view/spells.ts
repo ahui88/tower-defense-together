@@ -62,6 +62,8 @@ export class Spells {
   private flying: Shardfly[] = [];
   private scorches: Scorch[] = [];
   /** Bursts of flame: where, how big, how old. */
+  /** How high the ground is here: the river lies lower than its banks. Set per map. */
+  groundAt: (x: number, z: number) => number = () => 0;
   private blazes: { x: number; y: number; z: number; size: number; age: number; isLow: boolean }[] = [];
   /** Ice that shoots out of the ground where a spear lands. */
   private spikes: { x: number; y: number; z: number; reach: number; age: number }[] = [];
@@ -310,7 +312,8 @@ export class Spells {
     for (let i = 0; i < 7; i++) {
       const angle = i * 0.9;
       const far = i === 0 ? 0 : reach * 0.45;
-      this.blazes.push({ x: x + Math.cos(angle) * far, y: y + 0.1, z: z + Math.sin(angle) * far, size: i ? 1.3 : 2.4, age: i * -0.02, isLow: true });
+      const [bx, bz] = [x + Math.cos(angle) * far, z + Math.sin(angle) * far];
+      this.blazes.push({ x: bx, y: i ? this.groundAt(bx, bz) + 0.1 : y + 0.1, z: bz, size: i ? 1.3 : 2.4, age: i * -0.02, isLow: true });
     }
   }
 
@@ -352,10 +355,15 @@ export class Spells {
     const { chest, girth, bar } = BUILDS[kind];
     const seed = id * 3.7;
     if (enemy.burnTicks > 0) {
-      const count = kind === "brute" ? 4 : 2;
+      // One tall flame at its shoulders and smaller ones on the side you see, or the body hides them.
+      const big = kind === "brute" ? 1.75 : 1.25;
+      this.flame(x - Math.sin(this.yaw) * (girth + 0.1), y + chest * 0.95, z - Math.cos(this.yaw) * (girth + 0.1), big + 0.2 * Math.sin(this.time * 7 + seed), seed);
+      const count = kind === "brute" ? 2 : 1;
       for (let i = 0; i < count; i++) {
-        const angle = i * 2.4 + id;
-        this.flame(x + Math.cos(angle) * girth * 0.8, y + chest * (0.35 + 0.25 * i), z + Math.sin(angle) * girth * 0.8, 0.75 + 0.2 * Math.sin(this.time * 7 + seed + i), seed + i);
+        const side = (count === 1 ? 0.5 : i * 2 - 1) * girth;
+        const near = girth + 0.22;
+        this.flame(x + Math.cos(this.yaw) * side - Math.sin(this.yaw) * near, y + chest * 0.45, z - Math.sin(this.yaw) * side - Math.cos(this.yaw) * near,
+          big * 0.6 + 0.12 * Math.sin(this.time * 8 + seed + i * 2), seed + i + 1);
       }
       if (this.isPuffing && chance(id, Math.floor(this.time * 25)) < 0.12) {
         this.smoke.add({ x, y: y + chest, z, dx: 0.2, dy: 0.8, dz: 0, size: 0.16, grow: 0.4, life: 0.8, color: SOOT, alpha: 0.45 });
@@ -380,10 +388,10 @@ export class Spells {
       }
     } else if (enemy.slowTicks > 0) {
       // Rime on its legs, more of it the slower it is.
-      const count = enemy.slow > 30 ? 4 : 2;
+      const count = enemy.slow > 30 ? 6 : 4;
       for (let i = 0; i < count; i++) {
         const angle = (i * Math.PI * 2) / count + id;
-        this.shardAt(x + Math.cos(angle) * (girth + 0.06), y + 0.16, z + Math.sin(angle) * (girth + 0.06), Math.sin(angle) * 0.35, angle, -Math.cos(angle) * 0.35, 1.05);
+        this.shardAt(x + Math.cos(angle) * (girth + 0.16), y + 0.2, z + Math.sin(angle) * (girth + 0.16), Math.sin(angle) * 0.4, angle, -Math.cos(angle) * 0.4, 1.6);
       }
       if (this.isPuffing && chance(id, Math.floor(this.time * 25)) < 0.1) {
         this.smoke.add({ x, y: y + 0.3, z, dx: 0, dy: 0.1, dz: 0, size: 0.25, grow: 0.3, life: 0.6, color: MIST, alpha: 0.35 });
@@ -402,7 +410,8 @@ export class Spells {
     for (let i = 0; i < 11; i++) {
       const angle = i * 2.4 + fire.id;
       const far = Math.sqrt((i + 0.4) / 11) * reach * 0.9;
-      this.flame(x + Math.cos(angle) * far, y, z + Math.sin(angle) * far, (1 + 0.55 * chance(i, fire.id) + 0.2 * Math.sin(this.time * 6 + i * 2)) * fade, fire.id + i * 1.3, true);
+      const [fx, fz] = [x + Math.cos(angle) * far, z + Math.sin(angle) * far];
+      this.flame(fx, this.groundAt(fx, fz) + 0.05, fz, (1 + 0.55 * chance(i, fire.id) + 0.2 * Math.sin(this.time * 6 + i * 2)) * fade, fire.id + i * 1.3, true);
     }
     if (this.isPuffing && chance(Math.floor(this.time * 25), fire.id) < 0.3) {
       const angle = this.time * 7;

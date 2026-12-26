@@ -18,7 +18,8 @@
 The fixes were checked by the builder with new tests and by replaying the two-window browser test, not by a second independent pass. For two windows on one computer: `npm run relay`, then `python3 scripts/duo-test.py "http://localhost:4173/?relay=local" /tmp/shots`.
 
 ### Known, not fixed
-- **Cannon and Frost together win every fixed-map test**, without losing a life when placed well.
+- Fire, lightning, three Mages, or Cannons with ice win both rivers. Cannons alone and Bolts with ice don't; the Cannon is now the weakest choice.
+- About 14 level 4 lightning Mages can keep a wave nearly still. No solo match earns enough gold for that, but endless waves will: give the stun a pause then.
 - On the open field, a player can fill the shared ground for 1,780 gold and leave the friend no room there.
 - Towers built in an absent friend's lane stay the builder's; the friend can't sell them.
 - Placing towers in co-op on a phone is fiddly: a cell is about 10 pixels.
@@ -45,7 +46,9 @@ With a wall that has a door at each end, swapping which one is open makes a wave
 - **Proposal:** during a wave, selling takes 1 second. Anthony decides after playing.
 
 ## Watch in the playtest
-- Cannon and Frost together may be the only strong answer (43 of 324 maze layouts won; Bolts alone 2 of 108).
+- Does choosing an element feel like a real decision, or is one obviously right?
+- Can you tell from the normal camera who is burning (orange bar) and who is slowed or frozen (blue bar)?
+- On a real phone held sideways, tapping a tower near the bottom must only open its panel.
 
 ## Not tested
 Pinch zoom, switching tabs, Firefox and Safari, frame rate on real hardware.

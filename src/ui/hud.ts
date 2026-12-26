@@ -61,6 +61,7 @@ export const REFUSALS: Record<Refusal, string> = {
   notYours: "That's not your tower",
   maxLevel: "Fully upgraded",
   choose: "Choose one of the upgrades",
+  chosen: "Already chosen",
   spawning: "This wave is still arriving",
   lastWave: "This is the last wave",
   voted: "Waiting for your friend",
@@ -75,6 +76,7 @@ export class Hud {
   /** The tower and level in the panel, and when that level appeared. */
   private shownLevel = "";
   private levelSince = 0;
+  private justChose = false;
 
   constructor(root: HTMLElement, actions: HudActions, canMeet: boolean) {
     this.root = root;
@@ -187,11 +189,17 @@ export class Hud {
       }
       setTimeout(() => (this.find(".copy").textContent = "Copy link"), 1800);
     });
+    // On a phone the panel can open under your finger, and the click that follows the tap would
+    // land on a button. Only a press that began on the panel counts, or the keyboard (detail 0).
+    let beganHere = false;
+    window.addEventListener("pointerdown", (event) => (beganHere = this.find(".tower").contains(event.target as Node)), true);
     this.find(".tower").addEventListener("click", (event) => {
+      if (!beganHere && event.detail > 0) return;
       const { do: action, path } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
-      // The buttons just moved: a second quick tap on Upgrade must not sell, or choose for good.
+      // The buttons just moved: a second quick tap on Upgrade must not sell or
+      // choose for good, and one on Lightning must not buy level 3, which appears in its place.
       const isNew = performance.now() - this.levelSince < 700;
-      if (isNew && (action === "sell" || path)) return;
+      if (isNew && (action === "sell" || path || this.justChose)) return;
       if (action === "upgrade") actions.upgrade(path as PathId | undefined);
       if (action === "sell") actions.sell();
       if (action === "close") actions.deselect();
@@ -281,7 +289,10 @@ export class Hud {
     this.shownTower = key;
     const level = `${tower.id} ${tower.level}`;
     // Only when it grew while you were looking at it, not when you select another tower.
-    if (this.shownLevel === `${tower.id} ${tower.level - 1}`) this.levelSince = performance.now();
+    if (this.shownLevel === `${tower.id} ${tower.level - 1}`) {
+      this.levelSince = performance.now();
+      this.justChose = tower.path !== null && tower.level === TOWERS[tower.kind].levels.length + 1;
+    }
     this.shownLevel = level;
 
     const data = TOWERS[tower.kind];
@@ -289,7 +300,7 @@ export class Hud {
     const now = statsOf(tower.kind, tower.level, tower.path);
     const next = isMax || choice ? null : statsOf(tower.kind, tower.level + 1, tower.path);
     const step = (value: number, then: number | undefined, unit = "") =>
-      `${value}${unit}${then === undefined ? "" : ` <span class="up">→ ${then}${unit}</span>`}`;
+      `${value}${unit}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}${unit}</span>`}`;
     const damage = now.arrows > 1 ? `${now.arrows} × ${now.damage}` : step(now.damage, next?.damage);
     const option = (path: TowerPath, key: string) => {
       const first = path.levels[0]!;
@@ -303,7 +314,7 @@ export class Hud {
       <h2><span>${tower.kind === "mage" && tower.path ? `${pathOf(tower.kind, tower.path)!.name} mage` : pathOf(tower.kind, tower.path)?.name ?? data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <dl>
         <dt>Damage</dt><dd>${damage}</dd>
-        ${now.burn ? `<dt>Burns for</dt><dd>${step(perBurn(now), next ? perBurn(next) : undefined)}</dd>` : ""}
+        ${now.burn ? `<dt>Burn damage</dt><dd>${step(perBurn(now), next ? perBurn(next) : undefined)}</dd>` : ""}
         ${now.slow ? `<dt>Slows up to</dt><dd>${step(now.slowMax, next?.slowMax, "%")}</dd>` : ""}
         ${now.freezeTicks ? `<dt>Freezes for</dt><dd>${now.freezeTicks / TICKS_PER_SECOND} s</dd>` : ""}
         ${now.shatter ? `<dt>Burst</dt><dd>${now.shatter}</dd>` : ""}

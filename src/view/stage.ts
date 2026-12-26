@@ -9,7 +9,7 @@ import { CELL, ENEMIES, statsOf, type TowerKind } from "../config/gameData";
 import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
-import { Fires } from "./fires";
+import { ALWAYS, Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
 import { Arrows, chance } from "./arrows";
 import { BUILDS, EnemyArt, LAYER } from "./enemyArt";
@@ -148,6 +148,11 @@ export class Stage {
     this.fires = new Fires(scene);
     this.models.pools.push(...this.fires.pools);
     for (const layer of [LAYER.hidden, LAYER.enemies, LAYER.glow]) scene.setRenderingAutoClearDepthStencil(layer, false);
+    // Health bars go over every body, or the outlines of hidden enemies would show through them.
+    for (const bar of [this.models.barBack, this.models.barFill, this.models.barHot, this.models.barCold]) {
+      bar.mesh.renderingGroupId = LAYER.glow;
+      bar.mesh.material!.depthFunction = ALWAYS;
+    }
     for (const pool of [...this.fires.pools, this.smoke.pool]) pool.mesh.renderingGroupId = LAYER.glow;
     // The game works without the pictures, so a failed download only means plainer towers.
     this.loaded = Promise.all([files.load(), this.towers.load(), this.landmarks.load()])
@@ -241,6 +246,11 @@ export class Stage {
       this.buildFlatField(field, keep, paint);
     }
     this.placeRocks(field, stone, keep);
+    const { low } = this;
+    this.spells.groundAt = (x, z) => {
+      const [cx, cy] = [Math.floor(x + width / 2), Math.floor(length / 2 - z)];
+      return cx >= 0 && cy >= 0 && cx < width && cy < length && field.ground[cy * width + cx] === ROAD ? low : 0;
+    };
 
     this.gates = [];
     this.standIns = [];
@@ -372,7 +382,10 @@ export class Stage {
       } else if (event.type === "kill") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         const wasIce = this.enemies.fell(event.kind, x, z, this.low ? this.low - 0.08 : 0);
-        if (wasIce) this.spells.burst(x, this.low, z);
+        if (wasIce) {
+          // Killed by an ice mage's level 4, its own burst is already in the list.
+          if (!events.some((e) => e.type === "burst" && e.x === event.x && e.y === event.y)) this.spells.burst(x, this.low, z);
+        }
         else this.effects.push({ kind: "crumbs", x, z, y: this.low, age: 0 });
       } else if (event.type === "leak") {
         this.coreHurt = 1;
@@ -638,9 +651,15 @@ export class Stage {
         const part = enemy.health / enemy.maxHealth;
         this.placeBar(this.models.barBack.next(), x, this.low + height, z, width + 0.08, 0.2, towardCamera);
         const shift = (-width * (1 - part)) / 2;
-        // A touch closer to the camera, so it always sits on top of its background.
-        this.placeBar(this.models.barFill.next(), x + along[0] * shift - Math.sin(yaw) * 0.04, this.low + height + 0.05,
-          z + along[1] * shift - Math.cos(yaw) * 0.04, width * part, 0.12, towardCamera);
+        const isHot = enemy.burnTicks > 0;
+        const isCold = enemy.slowTicks > 0 || enemy.frozen > 0;
+        const colors = isHot && isCold ? [this.models.barHot, this.models.barCold] : [isHot ? this.models.barHot : isCold ? this.models.barCold : this.models.barFill];
+        colors.forEach((fill, i) => {
+          // A touch closer to the camera, so it always sits on top of its background.
+          const up = colors.length > 1 ? 0.03 - i * 0.06 : 0;
+          this.placeBar(fill.next(), x + along[0] * shift - Math.sin(yaw) * (0.04 - up), this.low + height + 0.05 + up,
+            z + along[1] * shift - Math.cos(yaw) * (0.04 - up), width * part, 0.12 / colors.length, towardCamera);
+        });
       }
     }
   }

@@ -56,6 +56,9 @@ export class Models {
   readonly chill: Copies;
   readonly barBack: Copies;
   readonly barFill: Copies;
+  /** The bar of someone burning, and of someone slowed or frozen: easy to spot from far away. */
+  readonly barHot: Copies;
+  readonly barCold: Copies;
   /** One color per player, to see whose tower is whose. */
   readonly flags: Copies[];
   readonly pools: Copies[] = [];
@@ -93,6 +96,8 @@ export class Models {
     this.chill = this.solid("chill", this.torus(0.22), "#49c6ff");
     this.barBack = this.solid("barBack", this.plane(), "#2a1a1a");
     this.barFill = this.solid("barFill", this.plane(), "#62e05a");
+    this.barHot = this.solid("barHot", this.plane(), "#ff8a1f");
+    this.barCold = this.solid("barCold", this.plane(), "#6fd0ff");
   }
 
   // ── Towers ────────────────────────────────────────────────────────────────

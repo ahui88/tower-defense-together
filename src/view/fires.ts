@@ -8,6 +8,8 @@ import { Copies } from "./models";
 
 /** Babylon's number for "add this light to what's behind it". */
 const ADD = 1;
+/** And for "draw it even behind something". */
+export const ALWAYS = 519;
 /** Half the height of a picture that leans back toward the camera. */
 const LEANS = Math.cos(TILT) / 2;
 
@@ -77,6 +79,8 @@ export class Fires {
     this.blueFlames = [0, 1, 2].map((i) => burning("blueFlame", i, ["#031626", "#0a2c3e", "#2c4a52"]));
     this.halo = glow("halo", (pen) => soft(pen, 64, 64, 64, [[0, "#c8752a"], [0.25, "#6b3510"], [0.6, "#200e04"], [1, "#000"]]));
     this.magic = glow("magic", (pen) => soft(pen, 64, 64, 64, [[0, "#dce8ff"], [0.08, "#5c92e6"], [0.3, "#112a58"], [0.65, "#050d20"], [1, "#000"]]));
+    // Light spills over what is near it. Hidden behind the ground, a big one would end in a hard edge.
+    for (const light of [this.halo, this.magic]) light.mesh.material!.depthFunction = ALWAYS;
     this.pools = [...this.flames, ...this.blueFlames, this.halo, this.magic];
   }
 

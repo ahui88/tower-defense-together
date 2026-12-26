@@ -286,6 +286,7 @@ function call(): void {
 function upgrade(path?: PathId): void {
   if (!selected || isPaused) return;
   const refusal = match.sim.whyNotUpgrade(me, selected, path);
+  if (refusal === "chosen") return;
   if (refusal) hud.toast(REFUSALS[refusal]);
   else send({ type: "upgrade", player: me, id: selected, ...(path && { path }) });
 }

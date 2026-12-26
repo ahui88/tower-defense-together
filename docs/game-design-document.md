@@ -130,6 +130,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 
   - Level 4 spells cast themselves, so they work the same on a phone and online.
   - After thawing, an enemy can't be frozen again for 5 seconds. Without that, one ice mage held whole waves still.
+  - An enemy's health bar turns orange while it burns and blue while it is slowed or frozen, so you can tell from the normal camera.
   - Idea for later: elements that react, such as lightning that jumps farther between chilled enemies.
   - This uses up the elements planned as a draft every 5 waves (4.4), which needs a new idea before Milestone 3.
 - **The Bolt has a level 4, and you choose what it becomes** (decided 2026-12-26 by Anthony). It costs 90 and can't be changed later, only sold.
