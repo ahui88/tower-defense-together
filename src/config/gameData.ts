@@ -27,6 +27,9 @@ export const RULES = {
   refundDuringWave: 50,
   /** Enemy health grows by this many percent per wave. */
   healthGrowth: 35,
+  /** Percent of your unspent gold you earn after each wave, and the most it can be. */
+  interest: 5,
+  interestMost: 20,
   clearBonus: (wave: number) => 10 + 3 * wave,
 };
 
@@ -220,7 +223,7 @@ export const BURN_BEAT = seconds(0.5);
 export const FIRM_TICKS = seconds(5);
 export const SHATTER_REACH = cells(1.5);
 
-export type EnemyKind = "walker" | "runner" | "brute";
+export type EnemyKind = "walker" | "runner" | "brute" | "boss";
 
 export interface EnemyData {
   name: string;
@@ -230,12 +233,22 @@ export interface EnemyData {
   gold: number;
   /** Lives lost when it reaches the core. */
   lives: number;
+  /** How hard it hits the Warden, once a second, in wave 1 terms. */
+  blow: number;
 }
 
+/** The Warlord can't be frozen or stunned, and slows only this many percent at most. */
+export const BOSS_SLOW_MOST = 20;
+/** Every so often it roars, and everyone this close to it runs for a while, this many percent faster. */
+export const ROAR = { every: seconds(6), reach: cells(3), ticks: seconds(3), faster: 40 };
+/** Percent harder per wave that enemies hit. */
+export const BLOW_GROWTH = 20;
+
 export const ENEMIES: Record<EnemyKind, EnemyData> = {
-  walker: { name: "Walker", health: 30, speed: cellsPerSecond(1.5), gold: 4, lives: 1 },
-  runner: { name: "Runner", health: 18, speed: cellsPerSecond(2.6), gold: 4, lives: 1 },
-  brute: { name: "Brute", health: 120, speed: cellsPerSecond(1), gold: 12, lives: 3 },
+  walker: { name: "Walker", health: 30, speed: cellsPerSecond(1.5), gold: 4, lives: 1, blow: 8 },
+  runner: { name: "Runner", health: 18, speed: cellsPerSecond(2.6), gold: 4, lives: 1, blow: 5 },
+  brute: { name: "Brute", health: 120, speed: cellsPerSecond(1), gold: 12, lives: 3, blow: 18 },
+  boss: { name: "Warlord", health: 250, speed: cellsPerSecond(0.8), gold: 60, lives: 10, blow: 40 },
 };
 
 export interface WaveGroup {
@@ -248,6 +261,7 @@ export interface WaveGroup {
 const walkers = (count: number): WaveGroup => ({ kind: "walker", count, gap: seconds(0.8) });
 const runners = (count: number): WaveGroup => ({ kind: "runner", count, gap: seconds(0.5) });
 const brutes = (count: number): WaveGroup => ({ kind: "brute", count, gap: seconds(2) });
+const boss: WaveGroup = { kind: "boss", count: 1, gap: seconds(3) };
 
 /** Groups arrive one after another. */
 export const WAVES: WaveGroup[][] = [
@@ -255,10 +269,50 @@ export const WAVES: WaveGroup[][] = [
   [walkers(14)],
   [runners(14)],
   [walkers(12), runners(8)],
-  [brutes(4), walkers(8)],
+  [brutes(2), boss, walkers(8)],
   [walkers(22)],
   [runners(26)],
   [brutes(8), runners(8)],
   [walkers(18), brutes(5), runners(10)],
-  [runners(12), walkers(20), brutes(10)],
+  [runners(12), walkers(20), boss, brutes(8)],
 ];
+
+export const hasBoss = (wave: number) => WAVES[wave - 1]?.some((g) => g.kind === "boss") ?? false;
+
+// ── The Warden ───────────────────────────────────────────────────────────────
+
+export interface WardenLevel {
+  cost: number;
+  damage: number;
+  health: number;
+  /** Enemies he can stop at once. The others walk past him. */
+  holds: number;
+  /** Every so many blows he sweeps through everyone close. 0 = never. */
+  sweepEvery: number;
+  /** When he falls, damage to everyone close, who are also stunned. */
+  lastStand: number;
+  about: string;
+}
+
+/** The last one between the enemies and the crystal. He is there from the start, and training him is up to you. */
+export const WARDEN = {
+  name: "Warden",
+  cooldown: seconds(0.8),
+  /** The part of it in which he stands still, following through. */
+  swing: seconds(0.3),
+  speed: cellsPerSecond(3.2),
+  /** How far from his post he goes to meet someone, how far his sword reaches, and how far a sweep does. */
+  guards: cells(3),
+  reach: cells(0.9),
+  sweep: cells(1.5),
+  /** Ticks until he stands again after falling. */
+  downTicks: seconds(15),
+  stunTicks: seconds(2),
+  levels: [
+    { cost: 0, damage: 16, health: 160, holds: 1, sweepEvery: 0, lastStand: 0, about: "" },
+    { cost: 60, damage: 36, health: 300, holds: 2, sweepEvery: 0, lastStand: 0, about: "Stops two enemies at once" },
+    { cost: 100, damage: 70, health: 520, holds: 2, sweepEvery: 4, lastStand: 0, about: "Every fourth blow sweeps through everyone close" },
+    { cost: 170, damage: 130, health: 900, holds: 3, sweepEvery: 4, lastStand: 0, about: "Stops three enemies at once" },
+    { cost: 280, damage: 230, health: 1500, holds: 4, sweepEvery: 3, lastStand: 600, about: "If he falls, the light of the crystal strikes everyone close" },
+  ] satisfies WardenLevel[] as WardenLevel[],
+};

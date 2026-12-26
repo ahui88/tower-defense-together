@@ -5,6 +5,7 @@
   walker: a hunched raider with a round shield and a hooked blade
   runner: a starved hound with a ridge of spines
   brute:  a troll whose back has grown over with stone, dragging a club
+  boss:   the Warlord, a great dark troll with an antler crown, iron plates and torn banners
 
 Eight small meshes per kind, shown one after another, need no skeleton and can be drawn by
 the hundred. The game picks the picture by how far the creature has walked, so its feet
@@ -145,9 +146,11 @@ def hound(p):
     b.limb([rump + V((0, -0.1, 0.03)), rump + V((wag, -0.26, -0.02)), rump + V((wag * 2, -0.40, -0.18))], [0.05, 0.045, 0.01], dark, 5)
     return b
 
-def troll(p):
+def troll(p, lord=False):
     b = Body()
     hide, stone, moss, belt = (0.235, 0.225, 0.185), (0.30, 0.285, 0.255), (0.12, 0.16, 0.055), (0.13, 0.085, 0.05)
+    if lord:
+        hide, stone, moss = (0.17, 0.105, 0.085), (0.10, 0.095, 0.10), (0.15, 0.14, 0.145)
     sway = math.sin(p * math.tau)
     hip = 1.02 + 0.05 * math.cos(p * 2 * math.tau)
     lean = 0.06 * sway
@@ -178,6 +181,25 @@ def troll(p):
     b.limb([spine[3], head], [0.25, 0.17], hide, 8)
     b.ball(head, 0.215, hide, (0.95, 1, 1))
     mask(b, head + V((0, 0.06, 0.02)), 0.30, 0.22, tusks=True, long=0.8)
+    if lord:
+        # A crown of antlers and iron, and two torn banners on its back.
+        b.limb([head + V((-0.24, -0.02, 0.10)), head + V((0, 0.13, 0.17)), head + V((0.24, -0.02, 0.10))], [0.05, 0.06, 0.05], IRON, 6)
+        for s in (1, -1):
+            beam = [head + V((0.16 * s, -0.04, 0.14)), head + V((0.42 * s, -0.10, 0.36)), head + V((0.62 * s, -0.02, 0.66)), head + V((0.56 * s, 0.10, 0.98))]
+            b.limb(beam, [0.075, 0.062, 0.045, 0.008], BONE, 7)
+            for k, tip in ((1, (0.30, 0.16, 0.28)), (2, (0.26, 0.10, 0.22)), (1, (0.10, 0.22, 0.36))):
+                b.limb([beam[k], beam[k] + V((tip[0] * s, tip[1], tip[2]))], [0.045, 0.006], BONE, 5)
+            foot = spine[3] + V((0.26 * s, -0.36, -0.30))
+            top = foot + V((0.20 * s + 0.05 * sway, -0.22, 1.75))
+            b.limb([foot, top], [0.04, 0.03], (0.16, 0.10, 0.06), 6)
+            b.limb([top + V((-0.05 * s, 0, -0.10)), top + V((0.52 * s, -0.03, -0.12))], [0.022, 0.018], (0.16, 0.10, 0.06), 5)
+            b.loft([[top + V(((0.02 + 0.47 * u) * s, -0.05 * k * (1 + 0.5 * math.sin(p * math.tau + u * 4)), -0.13 - 0.27 * k * (1 + (0.35 * math.sin(u * 17 + s) if k == 3 else 0)))) + V((0, d, 0)) for u, d in [(i / 5, 0.012) for i in range(6)] + [(1 - i / 5, -0.012) for i in range(6)]] for k in range(4)], (0.36, 0.035, 0.02))
+            # Iron plates over the shoulders, with spikes.
+            for k in range(3):
+                b.ball(spine[3] + V(((0.50 + 0.07 * k) * s, 0.0, 0.16 - 0.12 * k)), 0.31 - 0.03 * k, IRON, (1, 1.05, 0.5), 9, 4)
+            for k in range(3):
+                root = spine[3] + V(((0.42 + 0.12 * k) * s, 0.02, 0.27 - 0.05 * k))
+                b.limb([root, root + V((0.10 * s * k, 0, 0.26))], [0.05, 0.004], BONE, 5)
     # Long arms: one swings free, one drags a tree with iron driven through it.
     swing = 0.26 * sway
     for s, hand in ((-1, V((-0.72, 0.36 + swing, hip - 0.22))), (1, V((0.76, 0.30 - swing * 0.5, hip - 0.10)))):
@@ -200,6 +222,9 @@ def troll(p):
         b.limb([root + way * 0.10, root + way * 0.29], [0.035, 0.004], IRON, 4)
     return b
 
-for kind, make in (("walker", raider), ("runner", hound), ("brute", troll)):
+ONLY = sys.argv[2].split(",") if len(sys.argv) > 2 else None
+for kind, make in (("walker", raider), ("runner", hound), ("brute", troll), ("boss", lambda p: troll(p, True))):
+    if ONLY and kind not in ONLY:
+        continue
     for step in range(STEPS):
         save(f"{kind}-{step}", make(step / STEPS))

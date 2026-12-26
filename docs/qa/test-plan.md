@@ -46,6 +46,8 @@ With a wall that has a door at each end, swapping which one is open makes a wave
 - **Proposal:** during a wave, selling takes 1 second. Anthony decides after playing.
 
 ## Watch in the playtest
+- Does training the Warden feel worth it, compared to one more tower?
+- Is the Warlord exciting or just a wall of health? Did the rain make you prepare?
 - Does choosing an element feel like a real decision, or is one obviously right?
 - Can you tell from the normal camera who is burning (orange bar) and who is slowed or frozen (blue bar)?
 - On a real phone held sideways, tapping a tower near the bottom must only open its panel.

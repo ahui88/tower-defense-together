@@ -4,6 +4,22 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: The Warden and the Warlord (preview only)
+
+**Asked (Anthony):** take inspiration from a Lazerus TD video, write down what we can use, build some of it and preview it.
+
+**Built**
+- The Warden, a knight at the crystal who fights leaks; the Warlord in waves 5 and 10; rain that announces it; interest on saved gold.
+- The list of ideas, with what we left out and why: `docs/ideas-from-lazerus-td.md`.
+
+**Learned (concepts)**
+- *A second chance is more exciting than a safety net:* a leak used to be over in a blink. Now it's a duel you can watch, win or lose.
+- *Warn with the world, not with text:* rain says "boss" without a single word.
+
+**Next:** Anthony plays it. Then walls that become towers, or flyers.
+
+---
+
 ## 2026-12-26: Fire, ice and lightning (preview only)
 
 **Decided (Anthony):** a Mage tower: one mage at level 1, fire, ice or lightning at level 2, deeper versions at 3 and 4. He took all of Claude's picks: the Mage replaces Frost, and level 4 spells cast themselves.

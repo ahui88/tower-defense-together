@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BURN_BEAT, CELL, FIRM_TICKS, RULES, TOWERS, costOf, statsOf, type PathId } from "../config/gameData";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, FIRM_TICKS, RULES, TOWERS, WARDEN, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor } from "../config/maps";
 import { OPEN_PLANS, ROAD_PLANS, beginner, plansFor, play, serpentine } from "../bots/bots";
 import { replay } from "./match";
@@ -515,6 +515,88 @@ describe("two players", () => {
     const give = (amount: number, to = 1): Command => ({ type: "give", player: 0, to, amount });
     sim.step([give(50), give(1000), give(-5), give(0), give(0.5), give(10, 0), give(10, 7)]);
     expect(sim.gold).toEqual([150, 250]);
+  });
+});
+
+describe("the Warden", { timeout: 30_000 }, () => {
+  const inside = (sim: Sim) => sim as unknown as { enchant(e: Enemy, stats: TowerStats, isGreat: boolean): void };
+  /** One enemy of a kind, right in front of the Warden, and no towers. */
+  function duel(kind: EnemyKind, health = 100_000, level = 1, count = 1): Sim {
+    const sim = rich({ map: "switchback", players: 1 });
+    for (let i = 1; i < level; i++) sim.step([{ type: "train", player: 0 }]);
+    sim.step([{ type: "callWave", player: 0 }]);
+    for (let i = 0; i < 300 && sim.enemies.length < count; i++) sim.step();
+    sim.enemies.length = count;
+    const cell = (sim.post.y / CELL - 0.5) * sim.field.width + (sim.post.x / CELL - 1);
+    for (const e of sim.enemies) Object.assign(e, { kind, health, maxHealth: health, from: Math.trunc(cell), to: Math.trunc(cell) + sim.field.width, walked: 0, stepLength: CELL });
+    return sim;
+  }
+
+  it("stands on the road in front of every core", () => {
+    for (const map of MAP_IDS) for (const players of [1, 2]) {
+      const { post, field, warden } = new Sim({ map, players });
+      expect([warden.x, warden.y]).toEqual([post.x, post.y]);
+      const cell = Math.floor(post.y / CELL) * field.width + Math.floor(post.x / CELL);
+      expect(field.ground[cell], `${map} ${players}`).toBe(ROAD);
+    }
+  });
+
+  it("stops one enemy and kills it, so it costs no lives", () => {
+    const sim = duel("walker", 100);
+    const lives = sim.lives;
+    for (let i = 0; i < 200; i++) sim.step();
+    expect([sim.kills, sim.lives]).toEqual([1, lives]);
+  });
+
+  it("only stops as many as his level allows", () => {
+    for (const [level, count] of [[1, 3], [2, 3], [4, 3]] as const) {
+      const sim = duel("walker", 100_000, level, count);
+      sim.step();
+      expect(sim.enemies.filter((e) => e.held > 0).length).toBe(Math.min(count, WARDEN.levels[level - 1]!.holds));
+    }
+  });
+
+  it("falls, stays down, and stands up again whole", () => {
+    const sim = duel("boss");
+    sim.lives = 1000;
+    let fell = 0;
+    for (let i = 0; i < 2000 && !fell; i++) {
+      sim.step();
+      if (sim.events.some((e) => e.type === "fall")) fell = sim.tick;
+    }
+    expect(fell).toBeGreaterThan(0);
+    for (let i = 0; i < WARDEN.downTicks - 1; i++) sim.step();
+    expect(sim.warden.down).toBe(1);
+    sim.step();
+    expect(sim.warden).toMatchObject({ down: 0, health: WARDEN.levels[0]!.health, x: sim.post.x, y: sim.post.y });
+  });
+
+  it("is trained by anyone, for the listed price, five levels at most", () => {
+    const sim = new Sim({ map: "switchback", players: 2 });
+    sim.gold = [1000, 1000];
+    for (let i = 0; i < 8; i++) sim.step([{ type: "train", player: i % 2 }]);
+    expect(sim.warden.level).toBe(5);
+    expect(sim.warden.health).toBe(WARDEN.levels[4]!.health);
+    expect(2000 - sim.gold[0]! - sim.gold[1]!).toBe(WARDEN.levels.reduce((sum, l) => sum + l.cost, 0));
+  });
+
+  it("a Warlord can't be frozen or stunned", () => {
+    const sim = duel("boss");
+    for (let i = 0; i < 10; i++) inside(sim).enchant(sim.enemies[0]!, statsOf("mage", 4, "ice"), false);
+    inside(sim).enchant(sim.enemies[0]!, statsOf("mage", 4, "storm"), true);
+    expect(sim.enemies[0]).toMatchObject({ frozen: 0, stunned: 0, slow: BOSS_SLOW_MOST });
+  });
+
+  it("pays interest on saved gold, up to a limit", () => {
+    for (const [saved, extra] of [[100, 5], [100_000, RULES.interestMost]] as const) {
+      const sim = duel("walker", 1);
+      const internal = inside(sim) as unknown as { active: { left: number }[] };
+      sim.enemies.length = 0;
+      internal.active[0]!.left = 0;
+      sim.gold[0] = saved;
+      sim.step();
+      expect(sim.gold[0]).toBe(saved + extra + RULES.clearBonus(1));
+    }
   });
 });
 

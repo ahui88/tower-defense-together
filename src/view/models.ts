@@ -59,6 +59,10 @@ export class Models {
   /** The bar of someone burning, and of someone slowed or frozen: easy to spot from far away. */
   readonly barHot: Copies;
   readonly barCold: Copies;
+  /** The Warden's. */
+  readonly barHero: Copies;
+  /** He himself, while the detailed models aren't in. */
+  readonly hero: Copies;
   /** One color per player, to see whose tower is whose. */
   readonly flags: Copies[];
   readonly pools: Copies[] = [];
@@ -75,7 +79,7 @@ export class Models {
       cannon: levels.map((level) => ({ base: this.base("cannon", level, "#a5836b"), head: this.cannonHead(level) })),
       mage: levels.map((level) => ({ base: this.base("mage", level, "#b4b0c6"), head: this.mageHead(level) })),
     };
-    this.enemies = { walker: this.walker(), runner: this.runner(), brute: this.brute() };
+    this.enemies = { walker: this.walker(), runner: this.runner(), brute: this.brute(), boss: this.brute() };
     this.shots = {
       bolt: this.solid("boltShot", this.sphere(0.24), "#ffd83d"),
       cannon: this.solid("cannonShot", this.sphere(0.42), "#33302e"),
@@ -98,6 +102,8 @@ export class Models {
     this.barFill = this.solid("barFill", this.plane(), "#62e05a");
     this.barHot = this.solid("barHot", this.plane(), "#ff8a1f");
     this.barCold = this.solid("barCold", this.plane(), "#6fd0ff");
+    this.barHero = this.solid("barHero", this.plane(), "#f2d36b");
+    this.hero = this.painted3d("hero", [[this.box(0.5, 1.2, 0.4), "#4a6fa8", 0, 0.6], [this.sphere(0.42), "#d9dde4", 0, 1.4], [this.box(0.08, 1.3, 0.08), "#e8eef5", 0.42, 0.9]]);
   }
 
   // ── Towers ────────────────────────────────────────────────────────────────

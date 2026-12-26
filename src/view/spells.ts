@@ -356,9 +356,10 @@ export class Spells {
     const seed = id * 3.7;
     if (enemy.burnTicks > 0) {
       // One tall flame at its shoulders and smaller ones on the side you see, or the body hides them.
-      const big = kind === "brute" ? 1.75 : 1.25;
+      const isBig = kind === "brute" || kind === "boss";
+      const big = isBig ? 1.75 : 1.25;
       this.flame(x - Math.sin(this.yaw) * (girth + 0.1), y + chest * 0.95, z - Math.cos(this.yaw) * (girth + 0.1), big + 0.2 * Math.sin(this.time * 7 + seed), seed);
-      const count = kind === "brute" ? 2 : 1;
+      const count = isBig ? 2 : 1;
       for (let i = 0; i < count; i++) {
         const side = (count === 1 ? 0.5 : i * 2 - 1) * girth;
         const near = girth + 0.22;

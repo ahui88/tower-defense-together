@@ -5,7 +5,7 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, statsOf, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, ROAR, TICKS_PER_SECOND, WARDEN, hasBoss, statsOf, type TowerKind } from "../config/gameData";
 import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
@@ -21,6 +21,7 @@ import { WATER, buildRiver } from "./river";
 import { Smoke } from "./smoke";
 import { Spells, reachOf } from "./spells";
 import { TowerArt, type Blast } from "./towerArt";
+import { WARDEN_BAR, WardenArt } from "./wardenArt";
 
 export interface Ghost {
   kind: TowerKind;
@@ -40,7 +41,7 @@ export interface Pending {
 }
 
 interface Effect {
-  kind: "splash" | "crumbs" | "flash" | "streak";
+  kind: "splash" | "crumbs" | "flash" | "streak" | "roar";
   x: number;
   y: number;
   z: number;
@@ -55,7 +56,7 @@ interface Effect {
 }
 
 /** In seconds. */
-const LIFE: Record<Effect["kind"], number> = { splash: 0.7, crumbs: 0.5, flash: 0.16, streak: 0.18 };
+const LIFE: Record<Effect["kind"], number> = { splash: 0.7, crumbs: 0.5, flash: 0.16, streak: 0.18, roar: 0.8 };
 const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].map((hex) => Color3.FromHexString(hex)) as [Color3, Color3, Color3, Color3];
 
 const HEAD_HEIGHT = (level: number) => 0.65 + Math.min(level, 3) * 0.25;
@@ -77,6 +78,9 @@ export class Stage {
   private readonly enemies: EnemyArt;
   private readonly arrows: Arrows;
   private readonly landmarks: Landmarks;
+  private readonly warden: WardenArt;
+  /** 0 = clear, 1 = the full downpour that announces a Warlord. */
+  private gloom = 0;
   private gates: [number, number, number][] = [];
   private shrine: { spot: [number, number, number]; size: number } = { spot: [0, 0, 0], size: 1 };
   /** Simple shapes that make way for the detailed ones. */
@@ -141,6 +145,7 @@ export class Stage {
     this.enemies = new EnemyArt(files, this.cloth);
     this.arrows = this.enemies.arrows = new Arrows(files, this.cloth, scene);
     this.landmarks = new Landmarks(files);
+    this.warden = new WardenArt(scene, files, this.cloth);
     this.smoke = new Smoke(scene);
     this.spells = new Spells(scene, files, this.cloth, this.smoke, this.towers);
     this.models.pools.push(...files.pools);
@@ -149,7 +154,7 @@ export class Stage {
     this.models.pools.push(...this.fires.pools);
     for (const layer of [LAYER.hidden, LAYER.enemies, LAYER.glow]) scene.setRenderingAutoClearDepthStencil(layer, false);
     // Health bars go over every body, or the outlines of hidden enemies would show through them.
-    for (const bar of [this.models.barBack, this.models.barFill, this.models.barHot, this.models.barCold]) {
+    for (const bar of [this.models.barBack, this.models.barFill, this.models.barHot, this.models.barCold, this.models.barHero]) {
       bar.mesh.renderingGroupId = LAYER.glow;
       bar.mesh.material!.depthFunction = ALWAYS;
     }
@@ -363,6 +368,7 @@ export class Stage {
     this.towers.clear();
     this.enemies.clear();
     this.smoke.clear();
+    this.warden.clear();
     this.arrows.clear();
     this.spells.clear();
     this.routeSource = null;
@@ -387,6 +393,25 @@ export class Stage {
           if (!events.some((e) => e.type === "burst" && e.x === event.x && e.y === event.y)) this.spells.burst(x, this.low, z);
         }
         else this.effects.push({ kind: "crumbs", x, z, y: this.low, age: 0 });
+      } else if (event.type === "blow") {
+        const { x, z } = this.warden.spot;
+        this.warden.struck(event.isSweep, Math.atan2(worldX(this.field, event.x) - x, worldZ(this.field, event.y) - z));
+        for (const id of event.struck) {
+          const spot = this.enemies.spotOf(id);
+          if (!spot) continue;
+          const yaw = Math.atan2(spot.x - x, spot.z - z);
+          this.enemies.struck(id, yaw, 0, id, false);
+          this.dust(spot.x, this.low + 0.8, spot.z, yaw);
+        }
+      } else if (event.type === "rise") {
+        this.warden.rose();
+      } else if (event.type === "fall" && event.isLastStand) {
+        const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
+        if (this.hasModels) this.spells.strike([new Vector3(...this.shrine.spot).addInPlaceFromFloats(0, 1.4, 0), new Vector3(x, this.low + 0.4, z)], 2.4, true);
+        this.explode(event.x, event.y, 1.5, false);
+      } else if (event.type === "roar") {
+        const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
+        this.effects.push({ kind: "roar", x, z, y: this.low, age: 0, reach: ROAR.reach / CELL });
       } else if (event.type === "leak") {
         this.coreHurt = 1;
       }
@@ -514,6 +539,7 @@ export class Stage {
     this.drawTowers(sim, ghost, selected);
     this.drawPending(pending);
     this.drawEnemies(sim, alpha, seconds, view.yaw);
+    this.drawWarden(sim, alpha, seconds, view.yaw);
     // Forget which way the dead were looking.
     if (this.facing.size > 2 * (sim.enemies.length + sim.towers.length) + 100) {
       for (const id of this.facing.keys()) if (id < 0 && !sim.enemy(-id)) this.facing.delete(id);
@@ -532,7 +558,8 @@ export class Stage {
     for (const blast of this.towers.blasts) this.blast(blast);
     this.smoke.draw(seconds, view.yaw);
     this.fires.draw(this.towers.glows, this.mood.fire, this.time, view.yaw);
-    if (this.mood.isRaining) this.drawRain(view);
+    this.gatherClouds(sim, seconds);
+    if (this.mood.isRaining || this.gloom > 0) this.drawRain(view, this.mood.isRaining ? 1 : this.gloom);
 
     for (const pool of this.models.pools) pool.finish();
     this.scene.render();
@@ -627,8 +654,17 @@ export class Stage {
     const towardCamera = Quaternion.RotationYawPitchRoll(yaw, 1.02, 0);
     const along = [Math.cos(yaw), -Math.sin(yaw)] as const;
     for (const enemy of sim.enemies) {
-      const { x, z } = this.enemySpot(enemy, alpha);
-      const heading = Math.atan2(this.stepX(enemy), this.stepZ(enemy));
+      let { x, z } = this.enemySpot(enemy, alpha);
+      let heading = Math.atan2(this.stepX(enemy), this.stepZ(enemy));
+      if (enemy.held > 0) {
+        // Face to face with the Warden it lunges, just when the rules let it hit.
+        const { x: hx, z: hz } = this.warden.spot;
+        heading = Math.atan2(hx - x, hz - z);
+        const beat = (((sim.tick + alpha + enemy.id + 4) % TICKS_PER_SECOND) / TICKS_PER_SECOND) * 3.4;
+        const lunge = beat < 1 ? Math.sin(beat * Math.PI) * 0.28 : 0;
+        x += Math.sin(heading) * lunge;
+        z += Math.cos(heading) * lunge;
+      }
       const facing = this.turn(-enemy.id, heading, Math.min(1, seconds * 10));
       const wade = this.low ? this.low - 0.08 : 0;
       if (this.hasModels) {
@@ -646,7 +682,7 @@ export class Stage {
         chill.scaling.setAll(enemy.kind === "brute" ? 0.62 : 0.42);
       }
       if (enemy.health < enemy.maxHealth) {
-        const width = enemy.kind === "brute" ? 1.1 : 0.8;
+        const width = enemy.kind === "boss" ? 2 : enemy.kind === "brute" ? 1.1 : 0.8;
         const height = BUILDS[enemy.kind].bar + 0.25; // clear of the arrows in its back
         const part = enemy.health / enemy.maxHealth;
         this.placeBar(this.models.barBack.next(), x, this.low + height, z, width + 0.08, 0.2, towardCamera);
@@ -746,8 +782,53 @@ export class Stage {
     }
   }
 
-  private drawRain(view: CameraView): void {
-    for (let i = 0; i < 260; i++) {
+  /** Rain comes in before a Warlord does, and lasts until it is gone. */
+  private gatherClouds(sim: Sim, seconds: number): void {
+    const isComing = !sim.isOver && ((sim.isBetweenWaves && hasBoss(sim.wave + 1)) || (sim.phase === "wave" && hasBoss(sim.wave)));
+    const next = Math.max(0, Math.min(1, this.gloom + (isComing ? seconds : -seconds) / 4));
+    if (next === this.gloom) return;
+    this.gloom = next;
+    const dim = 1 - (this.mood.isRaining ? 0.1 : 0.2) * next;
+    this.sky.intensity = this.mood.skyPower * dim;
+    this.sun.intensity = this.mood.sunPower * (1 - 0.3 * next);
+    const back = Color3.FromHexString(this.mood.back);
+    const sad = Color3.Lerp(back, new Color3(0.27, 0.31, 0.34).scale(Math.min(1, this.mood.skyPower * 1.5)), next * 0.7);
+    this.scene.clearColor = new Color4(sad.r, sad.g, sad.b, 1);
+  }
+
+  private drawWarden(sim: Sim, alpha: number, seconds: number, yaw: number): void {
+    const { warden } = sim;
+    const x = worldX(this.field, warden.lastX + (warden.x - warden.lastX) * alpha);
+    const z = worldZ(this.field, warden.lastY + (warden.y - warden.lastY) * alpha);
+    const y = this.low ? this.low - 0.04 : 0;
+    const enemy = sim.enemy(warden.aim);
+    const wanted = enemy ? Math.atan2(worldX(this.field, enemy.x) - x, worldZ(this.field, enemy.y) - z) : null;
+    const [coreX, , coreZ] = this.shrine.spot;
+    const home = Math.atan2(worldX(this.field, sim.post.x) - coreX, worldZ(this.field, sim.post.y) - coreZ);
+    if (this.hasModels) this.warden.draw(sim, x, y, z, wanted, home, seconds, this.towers.glows);
+    else {
+      const body = this.models.hero.next();
+      body.position.set(x, y, z);
+      body.rotation.y = wanted ?? home;
+      body.scaling.y = warden.down > 0 ? 0.45 : 1;
+    }
+    const most = sim.wardenStats.health;
+    const part = warden.down > 0 ? 1 - warden.down / WARDEN.downTicks : warden.health / most;
+    if (part >= 1) return;
+    const towardCamera = Quaternion.RotationYawPitchRoll(yaw, 1.02, 0);
+    const width = 1.25;
+    const shift = (-width * (1 - part)) / 2;
+    this.placeBar(this.models.barBack.next(), x, y + WARDEN_BAR, z, width + 0.1, 0.24, towardCamera);
+    this.placeBar(this.models.barHero.next(), x + Math.cos(yaw) * shift, y + WARDEN_BAR, z - Math.sin(yaw) * shift, width * part, warden.down > 0 ? 0.07 : 0.15, towardCamera);
+  }
+
+  /** Where he is drawn, for clicking on him. */
+  get wardenSpot(): { x: number; y: number; z: number } {
+    return this.warden.spot;
+  }
+
+  private drawRain(view: CameraView, power: number): void {
+    for (let i = 0; i < 260 * power; i++) {
       const drop = this.models.rain.next();
       const wide = view.distance * 0.75;
       const x = (((i * 0.618034) % 1) - 0.5) * wide * 2;
@@ -772,6 +853,12 @@ export class Stage {
       const fade = 1 - age;
       if (effect.kind === "flash") {
         glows.push({ x, y, z, isMagic: false, isFlame: true, seed: x, size: 1.6 * fade });
+        continue;
+      }
+      if (effect.kind === "roar") {
+        const ring = this.models.ring.next();
+        ring.position.set(x, y + 0.5, z);
+        ring.scaling.set(effect.reach! * Math.sqrt(age), 1.5 * fade, effect.reach! * Math.sqrt(age));
         continue;
       }
       if (effect.kind === "streak") {

@@ -8,11 +8,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, maxLevel, pathOf, statsOf,
+  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WARDEN, WAVES, costOf, maxLevel, pathOf, statsOf,
   type EnemyKind, type PathId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type MapId } from "../config/maps";
-import { UNREACHABLE, cellAt, cellX, cellY, measureDistances, nextCell } from "./paths";
+import { UNREACHABLE, cellAt, cellX, cellY, measureDistances, nextCell, traceRoute } from "./paths";
 
 /** Everything that has to be agreed on before the first tick. */
 export interface MatchSetup {
@@ -28,6 +28,8 @@ export type Command =
   | { type: "upgrade"; player: number; id: number; path?: PathId }
   | { type: "sell"; player: number; id: number }
   | { type: "callWave"; player: number }
+  /** Makes the Warden stronger. He guards everyone, so anyone may pay. */
+  | { type: "train"; player: number }
   | { type: "give"; player: number; to: number; amount: number }
   /** Sent by the relay when someone's connection drops or returns, never by a player. */
   | { type: "away"; player: number; away: boolean };
@@ -82,6 +84,10 @@ export interface Enemy {
   firm: number;
   shatter: number;
   stunned: number;
+  /** Ticks it stays where it is because the Warden holds it. */
+  held: number;
+  /** Ticks it still runs faster because a Warlord roared. */
+  rush: number;
   /** Damage already flying toward it, so towers don't waste shots. */
   incoming: number;
 }
@@ -113,6 +119,24 @@ export interface Fire {
   ticksLeft: number;
 }
 
+/** He guards the crystal and fights whoever gets past the towers. */
+export interface Warden {
+  x: number;
+  y: number;
+  lastX: number;
+  lastY: number;
+  level: number;
+  health: number;
+  /** Ticks until he stands again, 0 while he stands. */
+  down: number;
+  /** Ticks until his next blow. */
+  wait: number;
+  /** Blows since the last sweep. */
+  blows: number;
+  /** Who he fights (0 = nobody). */
+  aim: number;
+}
+
 interface ActiveWave {
   wave: number;
   /** Still to come through the gate: [group, how many of it have come]. */
@@ -131,11 +155,17 @@ export type SimEvent =
   | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean; path: PathId | null; level: number; isGreat: boolean }
   /** A frozen enemy bursts. */
   | { type: "burst"; x: number; y: number }
+  /** The Warden strikes. */
+  | { type: "blow"; x: number; y: number; struck: number[]; isSweep: boolean }
+  /** The Warden falls. With `isLastStand`, everyone close pays for it. */
+  | { type: "fall"; x: number; y: number; isLastStand: boolean }
+  | { type: "rise" }
+  | { type: "roar"; id: number; x: number; y: number }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
   | { type: "gift"; from: number; to: number; amount: number }
   | { type: "waveStart"; wave: number; bonus: number }
-  | { type: "waveClear"; wave: number; bonus: number };
+  | { type: "waveClear"; wave: number; bonus: number; interest: number[] };
 
 export type Refusal =
   | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
@@ -161,6 +191,9 @@ export class Sim {
   enemies: Enemy[] = [];
   shots: Shot[] = [];
   fires: Fire[] = [];
+  warden: Warden;
+  /** Where he stands when nobody comes, in field units. */
+  readonly post: { x: number; y: number };
   /** Who has lost their connection. */
   readonly away: boolean[];
   /** Who wants the next wave now. It starts when everyone present does. */
@@ -188,6 +221,18 @@ export class Sim {
     this.taken = new Uint8Array(field.ground.length);
     this.blocked = field.ground.map((g) => (g === ROCK || (field.isFixed && g !== ROAD) ? 1 : 0));
     this.distance = measureDistances(field, this.blocked);
+    this.post = this.findPost();
+    const { x, y } = this.post;
+    this.warden = { x, y, lastX: x, lastY: y, level: 1, health: WARDEN.levels[0]!.health, down: 0, wait: 0, blows: 0, aim: 0 };
+  }
+
+  /** On the road, two cells in front of the core. On the open field one, where nobody can build. */
+  private findPost(): { x: number; y: number } {
+    const { field } = this;
+    const way = traceRoute(field, this.blocked, this.distance);
+    const cell = way.find((c) => this.distance[c]! <= (field.isFixed ? 20 : 10)) ?? field.core[0]!;
+    const x = field.core.reduce((sum, c) => sum + this.centerX(c), 0);
+    return { x: Math.trunc(x / field.core.length), y: this.centerY(cell) };
   }
 
   // ── Questions the screen may ask ───────────────────────────────────────────
@@ -257,6 +302,13 @@ export class Sim {
     return this.gold[player]! < upgradeCost(tower, path) ? "gold" : null;
   }
 
+  whyNotTrain(player: number): Refusal | null {
+    if (this.isOver) return "over";
+    const next = WARDEN.levels[this.warden.level];
+    if (!next) return "maxLevel";
+    return this.gold[player]! < next.cost ? "gold" : null;
+  }
+
   whyNotSell(player: number, id: number): Refusal | null {
     if (this.isOver) return "over";
     const tower = this.towers.find((t) => t.id === id);
@@ -308,6 +360,7 @@ export class Sim {
       this.landShots();
       this.sufferSpells();
       this.fireTowers();
+      this.guardCore();
       this.advanceWaves();
     }
     this.tick += 1;
@@ -351,6 +404,16 @@ export class Sim {
         this.ready[player] = true;
         this.startIfEveryoneIsReady();
         return;
+      case "train": {
+        if (this.whyNotTrain(player)) return;
+        const { warden } = this;
+        const next = WARDEN.levels[warden.level]!;
+        this.gold[player]! -= next.cost;
+        // He keeps his wounds, but the extra strength is there at once.
+        if (warden.down === 0) warden.health += next.health - WARDEN.levels[warden.level - 1]!.health;
+        warden.level += 1;
+        return;
+      }
       case "give": {
         const { to, amount } = command;
         if (!isWhole(to) || !isWhole(amount) || this.gold[to] === undefined || to === player) return;
@@ -434,7 +497,7 @@ export class Sim {
       id, kind, lane, wave, health, maxHealth: health,
       from: cell, to: cell, walked: 0, stepLength: 0,
       x, y, lastX: x, lastY: y, slow: 0, slowTicks: 0,
-      burn: 0, burnTicks: 0, spread: 0, chill: 0, frozen: 0, firm: 0, shatter: 0, stunned: 0, incoming: 0,
+      burn: 0, burnTicks: 0, spread: 0, chill: 0, frozen: 0, firm: 0, shatter: 0, stunned: 0, held: 0, rush: 0, incoming: 0,
     };
     this.enemies.push(enemy);
     this.enemyById.set(id, enemy);
@@ -451,7 +514,12 @@ export class Sim {
         enemy.slowTicks -= 1;
         if (enemy.slowTicks === 0) enemy.slow = enemy.chill = 0;
       }
-      if (enemy.frozen > 0 || enemy.stunned > 0) walk = 0;
+      if (enemy.rush > 0) {
+        walk = Math.trunc((walk * (100 + ROAR.faster)) / 100);
+        enemy.rush -= 1;
+      }
+      if (enemy.frozen > 0 || enemy.stunned > 0 || enemy.held > 0) walk = 0;
+      if (enemy.held > 0) enemy.held -= 1;
       enemy.walked += walk;
       while (enemy.walked >= enemy.stepLength) {
         if (this.field.core.includes(enemy.to)) {
@@ -552,11 +620,12 @@ export class Sim {
   /** What a hit leaves behind, besides damage. */
   private enchant(enemy: Enemy, stats: TowerStats, isGreat: boolean): void {
     if (stats.burn > 0) ignite(enemy, stats.burn, stats.burnTicks, stats.spread);
+    const isBoss = enemy.kind === "boss";
     if (stats.slow > 0) {
-      const slow = Math.min(stats.slowMax, enemy.slow + stats.slow);
+      const slow = Math.min(isBoss ? BOSS_SLOW_MOST : stats.slowMax, enemy.slow + stats.slow);
       enemy.slow = Math.max(enemy.slow, slow);
       enemy.slowTicks = Math.max(enemy.slowTicks, stats.slowTicks);
-      if (stats.freezeAfter > 0 && enemy.frozen === 0 && enemy.firm === 0) {
+      if (stats.freezeAfter > 0 && !isBoss && enemy.frozen === 0 && enemy.firm === 0) {
         enemy.chill += 1;
         if (enemy.chill >= stats.freezeAfter) {
           enemy.chill = 0;
@@ -565,7 +634,7 @@ export class Sim {
       }
       if (enemy.frozen > 0) enemy.shatter = Math.max(enemy.shatter, stats.shatter);
     }
-    if (isGreat && stats.stunTicks > 0) enemy.stunned = Math.max(enemy.stunned, stats.stunTicks);
+    if (isGreat && stats.stunTicks > 0 && !isBoss) enemy.stunned = Math.max(enemy.stunned, stats.stunTicks);
   }
 
   /** Burning, thawing and burning ground, once per tick. */
@@ -653,6 +722,91 @@ export class Sim {
     }
   }
 
+  /** The Warden goes to meet whoever gets this far, stops as many as he can, and strikes. */
+  private guardCore(): void {
+    this.roar();
+    const { warden, post } = this;
+    warden.lastX = warden.x;
+    warden.lastY = warden.y;
+    if (warden.down > 0) {
+      warden.down -= 1;
+      if (warden.down > 0) return;
+      Object.assign(warden, { ...post, lastX: post.x, lastY: post.y, health: this.wardenStats.health, wait: 0, blows: 0, aim: 0 });
+      this.events.push({ type: "rise" });
+      return;
+    }
+    const stats = this.wardenStats;
+    if (warden.wait > 0) warden.wait -= 1;
+    const coming = this.enemies.filter((e) => isWithin(e.x - post.x, e.y - post.y, WARDEN.guards))
+      .sort((a, b) => this.wayLeft(a) - this.wayLeft(b) || a.id - b.id);
+    const near = coming.filter((e) => isWithin(e.x - warden.x, e.y - warden.y, WARDEN.reach));
+    warden.aim = (near[0] ?? coming[0])?.id ?? 0;
+    if (near.length === 0) {
+      // He finishes his blow before he moves on.
+      if (warden.wait <= WARDEN.cooldown - WARDEN.swing) this.walkWarden(coming[0] ?? post);
+      if (coming.length === 0 && this.tick % BURN_BEAT === 0) {
+        warden.health = Math.min(stats.health, warden.health + Math.ceil(stats.health / 40));
+      }
+      return;
+    }
+    for (const enemy of near.slice(0, stats.holds)) {
+      enemy.held = 2; // until he decides again on the next tick
+      const isAwake = enemy.frozen === 0 && enemy.stunned === 0;
+      if (isAwake && (this.tick + enemy.id) % TICKS_PER_SECOND === 0) {
+        warden.health -= Math.trunc((ENEMIES[enemy.kind].blow * (100 + BLOW_GROWTH * (enemy.wave - 1))) / 100);
+      }
+    }
+    if (warden.health <= 0) return this.fallWarden(stats.lastStand);
+    if (warden.wait > 0) return;
+    const isSweep = stats.sweepEvery > 0 && warden.blows >= stats.sweepEvery - 1;
+    warden.blows = isSweep || stats.sweepEvery === 0 ? 0 : warden.blows + 1;
+    warden.wait = WARDEN.cooldown;
+    const struck = isSweep ? this.closeToWarden() : [near[0]!];
+    this.events.push({ type: "blow", x: near[0]!.x, y: near[0]!.y, struck: struck.map((e) => e.id), isSweep });
+    for (const enemy of struck) this.hurt(enemy, stats.damage);
+  }
+
+  get wardenStats() {
+    return WARDEN.levels[this.warden.level - 1]!;
+  }
+
+  private closeToWarden(): Enemy[] {
+    const { x, y } = this.warden;
+    return this.enemies.filter((e) => isWithin(e.x - x, e.y - y, WARDEN.sweep));
+  }
+
+  private walkWarden(to: { x: number; y: number }): void {
+    const { warden } = this;
+    const [dx, dy] = [to.x - warden.x, to.y - warden.y];
+    const far = Math.floor(Math.sqrt(dx * dx + dy * dy));
+    if (far === 0) return;
+    const step = Math.min(WARDEN.speed, far);
+    warden.x += Math.trunc((dx * step) / far);
+    warden.y += Math.trunc((dy * step) / far);
+  }
+
+  private fallWarden(lastStand: number): void {
+    const { warden } = this;
+    warden.health = 0;
+    warden.aim = 0;
+    warden.down = WARDEN.downTicks;
+    this.events.push({ type: "fall", x: warden.x, y: warden.y, isLastStand: lastStand > 0 });
+    if (lastStand === 0) return;
+    for (const enemy of this.closeToWarden()) {
+      if (enemy.kind !== "boss") enemy.stunned = Math.max(enemy.stunned, WARDEN.stunTicks);
+      this.hurt(enemy, lastStand);
+    }
+  }
+
+  /** A Warlord drives on everyone around it. */
+  private roar(): void {
+    for (const boss of this.enemies) {
+      if (boss.kind !== "boss" || (this.tick + boss.id) % ROAR.every !== 0) continue;
+      for (const e of this.enemies) if (e !== boss && isWithin(e.x - boss.x, e.y - boss.y, ROAR.reach)) e.rush = ROAR.ticks;
+      this.events.push({ type: "roar", id: boss.id, x: boss.x, y: boss.y });
+    }
+  }
+
   private shoot(tower: Tower, stats: TowerStats, target: Enemy, isGreat: boolean): void {
     const x = towerCenter(tower.x);
     const y = towerCenter(tower.y);
@@ -707,8 +861,10 @@ export class Sim {
     for (const active of this.active) {
       if (active.left > 0) continue;
       const bonus = RULES.clearBonus(active.wave);
+      const interest = this.gold.map((gold) => Math.min(RULES.interestMost, Math.trunc((gold * RULES.interest) / 100)));
+      interest.forEach((extra, i) => (this.gold[i]! += extra));
       this.payEveryone(bonus);
-      this.events.push({ type: "waveClear", wave: active.wave, bonus });
+      this.events.push({ type: "waveClear", wave: active.wave, bonus, interest });
     }
     this.active = this.active.filter((w) => w.left > 0);
 
@@ -749,13 +905,15 @@ export class Sim {
     for (const e of this.enemies) {
       addText(e.kind);
       [e.id, e.lane, e.wave, e.health, e.from, e.to, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming,
-        e.burn, e.burnTicks, e.spread, e.chill, e.frozen, e.firm, e.shatter, e.stunned].forEach(add);
+        e.burn, e.burnTicks, e.spread, e.chill, e.frozen, e.firm, e.shatter, e.stunned, e.held, e.rush].forEach(add);
     }
     for (const s of this.shots) {
       addText(s.kind);
       addText(s.path ?? "");
       [s.id, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
+    const w = this.warden;
+    [w.x, w.y, w.level, w.health, w.down, w.wait, w.blows, w.aim].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
     return hash >>> 0;

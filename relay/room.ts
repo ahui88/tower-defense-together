@@ -313,6 +313,7 @@ export function cleanCommand(value: unknown, player: number): Command | null {
     case "sell":
       return whole(id) ? { type, player, id } : null;
     case "callWave":
+    case "train":
       return { type, player };
     case "give":
       return whole(to) && whole(amount) ? { type, player, to, amount } : null;

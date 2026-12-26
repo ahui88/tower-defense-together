@@ -29,6 +29,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: space | Towers fill about 80% of their ground and each kind stands on its own: flagstones, trampled earth, mossy stones, then ash, snow or wet slate for the Mage. Side by side they must read as separate buildings | **Decided** 2026-12-26 (Anthony asked for more distinction) |
 | Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Proposal** 2026-12-26, in the preview; Anthony likes the shooting and animation |
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal) |
+| The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Proposal** 2026-12-26, in the preview |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | Built as a preview 2026-12-26, waiting for approval |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
@@ -80,7 +81,7 @@ _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit a
 ### 4.3 Greed
 
 - **Call early:** start the next wave before the timer ends for a gold bonus.
-- **Interest:** unspent gold earns a little after each wave, up to a cap. The cap stops hoarding from being the only smart plan.
+- **Interest:** unspent gold earns 5% after each wave, 20 at most. The cap stops hoarding from being the only smart plan.
 
 ### 4.4 Elements and hybrids (Milestone 3)
 
@@ -104,6 +105,25 @@ Flyers are always announced several waves ahead. A surprise nobody could prepare
 ### 4.6 Endless mode
 
 After wave 30, enemies keep growing and every fifth wave adds a permanent modifier, such as "enemies regenerate" or "frost lasts half as long". Players choose one of two, so the end of a run is partly their own fault.
+
+### 4.7 The Warden and the Warlord
+
+_Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. All numbers are in `src/config/gameData.ts`._
+
+- **The Warden** stands in front of the crystal from the start. He meets enemies within 3 cells of his post, stops as many as his level allows and fights them. The others walk past and cost lives as before.
+- Everyone shares him, and anyone may pay to train him. If he falls, he is back after 15 seconds. He heals while nobody is near.
+
+  | Level | Cost | Damage | Health | Stops at once | New |
+  |---|---|---|---|---|---|
+  | 1 | free | 16 | 160 | 1 | |
+  | 2 | 60 | 36 | 300 | 2 | |
+  | 3 | 100 | 70 | 520 | 2 | Every fourth blow hits everyone close |
+  | 4 | 170 | 130 | 900 | 3 | |
+  | 5 | 280 | 230 | 1500 | 4 | Sweeps every third blow. When he falls, the crystal strikes everyone close |
+
+- **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
+- **Interest:** 5% of unspent gold after each wave, 20 at most.
+- With scripted players, training him first is one good plan among several, and no plan wins the open field without a maze.
 
 ## 5. Milestone 0 spec: is mazing fun?
 
@@ -144,13 +164,14 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 | Walker | 30 | 1.5 | 4 | 1 |
 | Runner | 18 | 2.6 | 4 | 1 |
 | Brute | 120 | 1.0 | 12 | 3 |
+| Warlord | 250 | 0.8 | 60 | 10 |
 
 - Health grows 35% per wave.
 - Clearing a wave pays 10 gold plus 3 per wave. Calling a wave early pays 1 gold per second skipped, up to 20.
 - The first wave waits until you call it.
 - Runners first appear in wave 3, Brutes in wave 5. Wave 10 mixes all three.
 
-**Controls:** 1, 2, 3 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
+**Controls:** 1, 2, 3 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden. Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
 
 **Done when**
 - You can play all 10 waves, and win or lose, on the live link.

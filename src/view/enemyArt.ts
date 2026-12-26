@@ -17,7 +17,7 @@ const STEPS = 8;
 export const LAYER = { hidden: 1, enemies: 2, glow: 3 };
 /** WebGL's name for "only where something closer has been drawn already". */
 const GREATER = 0x0204;
-const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0" };
+const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0", boss: "#e0402c" };
 
 interface Build {
   size: number;
@@ -42,6 +42,7 @@ export const BUILDS: Record<EnemyKind, Build> = {
   walker: { size: 0.66, round: 0.86, eyes: [1.05, 0.44], bar: 1.5, fall: 0.4, chest: 0.78, girth: 0.17, shove: 0.1, arrows: 3 },
   runner: { size: 0.8, round: 1.14, eyes: [0.92, 0.5], bar: 1.35, fall: 0.3, chest: 0.66, girth: 0.12, shove: 0.13, arrows: 2 },
   brute: { size: 0.64, round: 0.93, eyes: [1.36, 0.5], bar: 2.05, fall: 0.7, chest: 1.1, girth: 0.36, shove: 0.035, arrows: 5 },
+  boss: { size: 0.98, round: 1.42, eyes: [2.1, 0.78], bar: 3.5, fall: 1.1, chest: 1.65, girth: 0.52, shove: 0.012, arrows: 9 },
 };
 
 /** An arrow in a body, measured from its feet as if it faced forward. */
@@ -91,7 +92,7 @@ export class EnemyArt {
 
   constructor(files: ModelFiles, hide: StandardMaterial) {
     const walk = (kind: EnemyKind) => Array.from({ length: STEPS }, (_, i) => files.model(`${kind}-${i}`, hide, true));
-    this.steps = { walker: walk("walker"), runner: walk("runner"), brute: walk("brute") };
+    this.steps = { walker: walk("walker"), runner: walk("runner"), brute: walk("brute"), boss: walk("boss") };
     const outline = (kind: EnemyKind) => {
       const flat = files.material(`${kind}Hidden`);
       flat.disableLighting = true;
@@ -105,7 +106,7 @@ export class EnemyArt {
         return ghost;
       });
     };
-    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute") };
+    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute"), boss: outline("boss") };
   }
 
   clear(): void {
@@ -140,7 +141,7 @@ export class EnemyArt {
     outline.scaling.setAll(build.size);
     if (fire > 0.8) {
       const [up, forward] = build.eyes;
-      glows.push({ x: x + Math.sin(facing) * forward, y: y + up, z: z + Math.cos(facing) * forward, isMagic: false, isFlame: false, seed: id, size: kind === "brute" ? 0.32 : 0.22 });
+      glows.push({ x: x + Math.sin(facing) * forward, y: y + up, z: z + Math.cos(facing) * forward, isMagic: false, isFlame: false, seed: id, size: kind === "boss" ? 0.5 : kind === "brute" ? 0.32 : 0.22 });
     }
   }
 

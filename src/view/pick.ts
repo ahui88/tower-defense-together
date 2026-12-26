@@ -3,7 +3,7 @@
 
 import type { TowerKind } from "../config/gameData";
 import { TOWER_SIZE, type Sim, type Tower } from "../sim/sim";
-import { toGround, type CameraView } from "./cameraMath";
+import { toGround, toScreen, type CameraView } from "./cameraMath";
 
 /** How tall each level is drawn, in cells: the building, and with the people or the ice on top. */
 const HEIGHT: Record<TowerKind, [walls: number, top: number][]> = {
@@ -33,4 +33,12 @@ export function towerUnder(sim: Sim, view: CameraView, px: number, py: number): 
     if (Math.abs(x - tower.x - middle) <= half && Math.abs(y - tower.y - middle) <= half) return tower;
   }
   return undefined;
+}
+
+/** Whether the pointer is on the Warden, a little generously because he is small. */
+export function isOnWarden(at: { x: number; y: number; z: number }, view: CameraView, px: number, py: number): boolean {
+  const feet = toScreen(view, at.x, at.y, at.z);
+  const head = toScreen(view, at.x, at.y + 1.6, at.z);
+  const tall = Math.max(22, feet.y - head.y);
+  return Math.abs(px - feet.x) < tall * 0.5 && py < feet.y + tall * 0.25 && py > feet.y - tall * 1.15;
 }

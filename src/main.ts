@@ -1,8 +1,8 @@
 // MAIN: puts the pieces together. Input becomes commands, the match runs in ticks,
 // and the stage draws whatever the match looks like now.
 
-import { towerUnder } from "./view/pick";
-import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, statsOf, type PathId, type TowerKind } from "./config/gameData";
+import { isOnWarden, towerUnder } from "./view/pick";
+import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, statsOf, type PathId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -14,7 +14,7 @@ import { hasChoice, towerCenter, type Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
 import { MOOD_IDS, isMoodId, type MoodId } from "./view/moods";
 import { Stage, type Ghost, type Pending } from "./view/stage";
-import { GIFT, Hud, PATH_KEYS, REFUSALS, REFUSED } from "./ui/hud";
+import { GIFT, Hud, WARDEN_ID, PATH_KEYS, REFUSALS, REFUSED } from "./ui/hud";
 import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
 
 /** Set at build time. Friends need the same version, or their matches would differ. */
@@ -48,6 +48,7 @@ let isPaused = false;
 let endShown = false;
 
 let picked: TowerKind | null = null;
+/** A tower's number, 0 for nothing, or WARDEN_ID. */
 let selected = 0;
 /** Where the tower in your hand would go. */
 let spot: Spot | null = null;
@@ -62,7 +63,7 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, sell, toggleSpeed, togglePause, chooseMap, chooseLight, playAlone, meet, startTogether, give, playAgain, leave,
+  pick, call, upgrade, train, selectWarden, sell, toggleSpeed, togglePause, chooseMap, chooseLight, playAlone, meet, startTogether, give, playAgain, leave,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
@@ -285,10 +286,28 @@ function call(): void {
 
 function upgrade(path?: PathId): void {
   if (!selected || isPaused) return;
+  if (selected === WARDEN_ID) return train();
   const refusal = match.sim.whyNotUpgrade(me, selected, path);
   if (refusal === "chosen") return;
   if (refusal) hud.toast(REFUSALS[refusal]);
   else send({ type: "upgrade", player: me, id: selected, ...(path && { path }) });
+}
+
+let trainedAt = 0;
+function train(): void {
+  if (!isPlaying || isPaused) return;
+  const refusal = match.sim.whyNotTrain(me);
+  if (refusal) return hud.toast(REFUSALS[refusal]);
+  // Online the first click is still on its way, so a second one must wait for it.
+  if (session && performance.now() - trainedAt < 700) return;
+  trainedAt = performance.now();
+  send({ type: "train", player: me });
+}
+
+function selectWarden(): void {
+  if (!isPlaying || isPaused) return;
+  drop();
+  selected = selected === WARDEN_ID ? 0 : WARDEN_ID;
 }
 
 /** Q, E and R at the level where a tower offers more than one way to go. */
@@ -379,7 +398,7 @@ function aimAt(px: number, py: number): void {
 }
 
 function selectAt(px: number, py: number): void {
-  selected = towerUnder(match.sim, view, px, py)?.id ?? 0;
+  selected = isOnWarden(stage.wardenSpot, view, px, py) ? WARDEN_ID : towerUnder(match.sim, view, px, py)?.id ?? 0;
 }
 
 function continueWall(): void {
@@ -498,6 +517,7 @@ window.addEventListener("keydown", (event) => {
   switch (event.code) {
     case "Space": return call();
     case "KeyU": return upgrade();
+    case "KeyT": return train();
     case "KeyQ": case "KeyE": case "KeyR": return choosePath(PATH_KEYS.indexOf(event.code.slice(3)));
     case "KeyX": case "Delete": return sell();
     case "KeyF": return toggleSpeed();
@@ -552,9 +572,14 @@ function afterTick(): void {
       const at = toScreen(view, worldX(field, event.x), 1, worldZ(field, event.y));
       if (event.lane === me) hud.float(`+${event.gold}`, at.x, at.y);
     } else if (event.type === "waveStart") {
-      hud.toast(`Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
+      hud.toast(`${hasBoss(event.wave) ? "A Warlord is coming! " : ""}Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
     } else if (event.type === "waveClear") {
-      hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold`);
+      const interest = event.interest[me]!;
+      hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold${interest ? `, +${interest} interest` : ""}${hasBoss(event.wave + 1) ? ". The rain brings a Warlord" : ""}`, hasBoss(event.wave + 1) ? 4 : undefined);
+    } else if (event.type === "fall") {
+      hud.toast(event.isLastStand ? "The Warden falls, and the crystal answers" : "The Warden is down");
+    } else if (event.type === "rise") {
+      hud.toast("The Warden stands again");
     } else if (event.type === "gift" && session) {
       const { seats } = session;
       hud.toast(event.to === me ? `${seats[event.from]?.name ?? "Your friend"} gave you ${event.amount} gold` : `You gave ${event.amount} gold`);
@@ -617,7 +642,7 @@ function stepsInReach(kind: TowerKind, at: Spot): number {
 function updateHud(): void {
   const { sim } = match;
   const friend = session && sim.players > 1 ? 1 - me : -1;
-  hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), speed, friend < 0 ? null : {
+  hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), selected === WARDEN_ID, speed, friend < 0 ? null : {
     name: session!.seats[friend]?.name ?? "Friend", gold: sim.gold[friend]!, isHere: !sim.away[friend], isReady: sim.ready[friend]!,
   });
 }
@@ -631,7 +656,7 @@ function frame(now: number): void {
   if (session) alpha = session.advance(seconds, afterTick);
   else if (isPlaying && !isPaused) alpha = loop.advance(seconds * speed);
   const { sim } = match;
-  if (selected && !sim.towers.some((t) => t.id === selected)) selected = 0;
+  if (selected > 0 && !sim.towers.some((t) => t.id === selected)) selected = 0;
   if (pending.length) pending = pending.filter((p) => now < p.until && !sim.towerAt(p.x, p.y));
   if (isPlaying && !isPaused) moveCamera(seconds);
   updateGhost();

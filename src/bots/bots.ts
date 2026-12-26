@@ -222,6 +222,16 @@ export function thoughtful(mix: Item[], maze: boolean, choice: Choice = "both", 
 
 const MIX: Item[] = ["bolt", "bolt", "ice", "cannon", "bolt", "fire", "bolt", "storm"];
 
+/** The same plan, but it also trains the Warden: one level after every wave from the third on. */
+export const withWarden = (plan: Plan, upTo = 4): Plan => (sim, me) => {
+  const { level } = sim.warden;
+  if (me === 0 && level < upTo && sim.wave >= 2 + level && !sim.whyNotTrain(me)) return { type: "train", player: me };
+  return plan(sim, me);
+};
+/** Puts everything into the Warden first: he must not win the match alone. */
+export const wardenFirst = (plan: Plan): Plan => (sim, me) =>
+  sim.warden.level < 5 ? (sim.whyNotTrain(me) ? null : { type: "train", player: me }) : plan(sim, me);
+
 export const OPEN_PLANS: Record<string, () => Plan> = {
   "no maze, bolts": () => thoughtful(["bolt"], false),
   "no maze, cannons": () => thoughtful(["cannon"], false),
@@ -238,6 +248,9 @@ export const OPEN_PLANS: Record<string, () => Plan> = {
   "6 walls, cannon + ice": () => serpentine(6, ["cannon", "ice"]),
   "6 walls, three mages": () => serpentine(6, ["fire", "ice", "storm"]),
   "beginner: beside the path": () => beginner(["bolt", "bolt", "cannon", "ice"]),
+  "3 walls, cannon + ice, Warden": () => withWarden(serpentine(3, ["cannon", "ice"])),
+  "no maze, mixed, Warden": () => withWarden(thoughtful(MIX, false)),
+  "Warden first, no maze": () => wardenFirst(thoughtful(MIX, false)),
 };
 
 /** On a fixed road there's no maze to plan, only what to buy and where to put it. */
@@ -256,6 +269,10 @@ export const ROAD_PLANS: Record<string, () => Plan> = {
   "good spots, three mages": () => thoughtful(["fire", "storm", "ice"], false),
   "good spots, ice + bolts": () => thoughtful(["bolt", "bolt", "ice"], false),
   "good spots, cannons + ice": () => thoughtful(["cannon", "cannon", "ice"], false),
+  "beginner, mixed, Warden": () => withWarden(beginner(MIX)),
+  "good spots, mixed, Warden": () => withWarden(thoughtful(MIX, false)),
+  "good spots, ice, Warden": () => withWarden(thoughtful(["ice"], false)),
+  "Warden first, mixed": () => wardenFirst(thoughtful(MIX, false)),
 };
 
 export const plansFor = (map: MapId) => (map === "open" ? OPEN_PLANS : ROAD_PLANS);
