@@ -6,7 +6,7 @@ _Living document. Created 2026-12-25. Owner: Anthony Hui. Lives in the repo at `
 
 ## 1. Vision
 
-A bright, stylized fantasy tower defense in the spirit of the Warcraft III custom maps. You build on open ground, your towers are the maze, and the waves never end. Play alone, or send friends a link and hold the line together.
+A bright, stylized fantasy tower defense in the spirit of the Warcraft III custom maps. You defend a winding road or build the maze yourself with your towers, and the waves never end. Play alone, or send friends a link and hold the line together.
 
 **Purpose:** fun to play ourselves, easy to share, and a way to keep learning game development.
 
