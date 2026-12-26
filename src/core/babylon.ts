@@ -16,3 +16,4 @@ export { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator"
 export { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 export { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent"; // shadows
+export { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
