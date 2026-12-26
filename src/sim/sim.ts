@@ -155,7 +155,7 @@ export type SimEvent =
   /** `struck`: the enemies it hurt, for lightning in the order it jumped. With `isThrough`, it flew on past the target. */
   | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean; path: PathId | null; level: number; isGreat: boolean }
   /** A frozen enemy bursts. */
-  | { type: "burst"; x: number; y: number }
+  | { type: "burst"; x: number; y: number; isUp: boolean }
   /** The Warden strikes. */
   | { type: "blow"; x: number; y: number; struck: number[]; isSweep: boolean }
   /** The Warden falls. With `isLastStand`, everyone close pays for it. */
@@ -717,7 +717,7 @@ export class Sim {
     const { shatter, x, y } = enemy;
     if (shatter === 0) return;
     enemy.shatter = 0;
-    this.events.push({ type: "burst", x, y });
+    this.events.push({ type: "burst", x, y, isUp: ENEMIES[enemy.kind].flies === true });
     for (const other of this.enemies.filter((e) => e !== enemy && isWithin(e.x - x, e.y - y, SHATTER_REACH))) this.hurt(other, shatter);
   }
 

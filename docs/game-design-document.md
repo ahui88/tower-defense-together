@@ -134,7 +134,7 @@ _Claude's proposal of 2026-12-26, from the recordings Anthony sent._
 - **Flyers** go in a straight line from the gate to the core, over any maze. Bolts and Mages hit them, Cannons and burning ground don't. The Warden fights them when they come down to the crystal.
 - **Snow** starts before flyers, as rain does before a Warlord. The board says how many waves away each is.
 - The open field now has the same painted meadow and forest as the rivers.
-- With scripted players, big stone mazes win and small ones don't, and Cannons alone no longer win anywhere.
+- With scripted players, big stone mazes with a good mix win and small ones don't, and Cannons alone no longer win anywhere.
 
 ## 5. Milestone 0 spec: is mazing fun?
 

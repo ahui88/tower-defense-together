@@ -402,7 +402,8 @@ export class Hud {
     const key = ["wall", wall.id, refund, ...kinds.map((kind) => sim.whyNotBuild(me, kind, wall.x, wall.y))].join();
     if (key === this.shownTower) return;
     this.shownTower = key;
-    this.shownLevel = "";
+    // Counts as level 0, so the tower it becomes is "new" and a second quick click can't choose for good.
+    this.shownLevel = `${wall.id} 0`;
     const box = this.find(".tower");
     box.innerHTML = `
       <h2><span>Wall</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>

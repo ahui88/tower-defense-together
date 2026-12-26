@@ -121,6 +121,6 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 }
 
 @media (max-width: 350px) { .partner button { padding: 0 6px; } .partner { gap: 5px; } .tools button { min-width: 32px; padding: 0 6px; } .partner .who { max-width: 58px; } }
-@media (max-height: 480px) { .wave .soon { display: none; } }
+@media (max-height: 480px) { .wave { padding: 3px 9px; } .wave small, .wave .soon { font-size: 11px; line-height: 1.2; } .wave b { font-size: 15px; } }
 @media (max-width: 560px) { .card { padding: 6px 7px; } .card .row { font-size: 13px; } }
 @media (max-width: 350px) { .bottom { gap: 3px; left: 5px; right: 5px; } .bottom .card { padding: 6px 5px; min-width: 0; } .bottom .card .row { font-size: 12px; } .call { min-width: 74px; padding: 6px; font-size: 13px !important; } .call small { display: none; } }

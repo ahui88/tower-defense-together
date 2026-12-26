@@ -59,6 +59,8 @@ interface Effect {
 const LIFE: Record<Effect["kind"], number> = { splash: 0.7, crumbs: 0.5, flash: 0.16, streak: 0.18, roar: 0.8 };
 const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].map((hex) => Color3.FromHexString(hex)) as [Color3, Color3, Color3, Color3];
 
+/** How high flyers keep their feet above the grass. */
+const FLIGHT = 1.55;
 const HEAD_HEIGHT = (level: number) => 0.65 + Math.min(level, 3) * 0.25;
 const GREEN = Color3.FromHexString("#4be07a");
 const RED = Color3.FromHexString("#ff4a4a");
@@ -340,13 +342,13 @@ export class Stage {
       } else if (event.type === "hit") {
         this.explode(event.x, event.y, statsOf("cannon", 1, null).splash / CELL);
       } else if (event.type === "burst") {
-        if (this.hasModels) this.spells.burst(worldX(this.field, event.x), this.low, worldZ(this.field, event.y));
+        if (this.hasModels) this.spells.burst(worldX(this.field, event.x), event.isUp ? FLIGHT : this.low, worldZ(this.field, event.y));
       } else if (event.type === "kill") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         const wasIce = this.enemies.fell(event.kind, x, z, ENEMIES[event.kind].flies ? this.spells.groundAt(x, z) : this.low ? this.low - 0.08 : 0);
         if (wasIce) {
           // Killed by an ice mage's level 4, its own burst is already in the list.
-          if (!events.some((e) => e.type === "burst" && e.x === event.x && e.y === event.y)) this.spells.burst(x, this.low, z);
+          if (!events.some((e) => e.type === "burst" && e.x === event.x && e.y === event.y)) this.spells.burst(x, ENEMIES[event.kind].flies ? FLIGHT : this.low, z);
         }
         else this.effects.push({ kind: "crumbs", x, z, y: this.low, age: 0 });
       } else if (event.type === "blow") {
@@ -447,7 +449,9 @@ export class Stage {
       if (!track) return [0, id];
       return [(((track.x - x) * Math.sin(yaw) + (track.z - z) * Math.cos(yaw)) * CELL) / past, id];
     });
-    this.effects.push({ kind: "streak", age: 0, x, y: this.pierceHeight, z, to: new Vector3(toX, 0.04, toZ), meets });
+    const met = struck.map((id) => this.enemies.spotOf(id)).find((spot) => spot);
+    const height = met && ENEMIES[met.kind].flies ? met.y + this.enemies.chestOf(met.kind) : this.pierceHeight;
+    this.effects.push({ kind: "streak", age: 0, x, y: height, z, to: new Vector3(toX, 0.04, toZ), meets });
   }
 
   /** Low enough to hit, high enough to clear the river's banks. */
@@ -669,7 +673,7 @@ export class Stage {
     const [coreX, , coreZ] = this.shrine.spot;
     const near = Math.min(1, Math.max(0, (Math.hypot(coreX - x, coreZ - z) - 2.2) / 3.5));
     const bob = Math.sin(this.time * 2.1 + enemy.id) * 0.12;
-    return wade * (1 - near) + near * (1.55 + bob);
+    return wade * (1 - near) + near * (FLIGHT + bob);
   }
 
   private stepX(enemy: Enemy): number {

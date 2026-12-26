@@ -288,6 +288,7 @@ function call(): void {
 function upgrade(path?: PathId): void {
   if (!selected || isPaused) return;
   if (selected === WARDEN_ID) return train();
+  if (match.sim.towers.find((t) => t.id === selected)?.kind === "wall") return hud.toast(`Turn it into a ${PATH_KEYS.map((key, i) => `${TOWERS[TOWER_KINDS[i]!].name} (${key})`).join(", ")}`, 3);
   const refusal = match.sim.whyNotUpgrade(me, selected, path);
   if (refusal === "chosen") return;
   if (refusal) hud.toast(REFUSALS[refusal]);
@@ -298,6 +299,7 @@ function upgrade(path?: PathId): void {
 function raise(kind: TowerKind): void {
   const wall = match.sim.towers.find((t) => t.id === selected);
   if (!wall || wall.kind !== "wall" || isPaused) return;
+  if (wall.owner !== me) return hud.toast(REFUSALS.notYours);
   const refusal = match.sim.whyNotBuild(me, kind, wall.x, wall.y);
   if (refusal) hud.toast(REFUSALS[refusal]);
   else send({ type: "build", player: me, kind, x: wall.x, y: wall.y });
@@ -338,7 +340,7 @@ function place(at: Spot, isQuiet: boolean): void {
   const refusal = match.sim.whyNotBuild(me, picked, at.x, at.y);
   if (pending.some((p) => Math.abs(p.x - at.x) < 2 && Math.abs(p.y - at.y) < 2)) return;
   if (!refusal) send({ type: "build", player: me, kind: picked, x: at.x, y: at.y });
-  else if (!isQuiet) hud.toast(REFUSALS[refusal]);
+  else if (!isQuiet || refusal === "gold") hud.toast(REFUSALS[refusal]);
 }
 
 function toggleSpeed(): void {
@@ -415,12 +417,20 @@ function selectAt(px: number, py: number): void {
   selected = towerUnder(match.sim, view, px, py)?.id ?? (isOnWarden(stage.wardenSpot, view, px, py) ? WARDEN_ID : 0);
 }
 
+/** A row of real towers takes the places of your own walls in its way, even if it doesn't line up with them. */
+function ontoWalls(at: Spot): Spot[] {
+  const { sim } = match;
+  const under = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => sim.towerAt(at.x + dx!, at.y + dy!));
+  const walls = under.filter((t) => t && picked && sim.wallFor(me, picked, t.x, t.y)).map((t) => ({ x: t!.x, y: t!.y }));
+  return walls.length ? walls : [at];
+}
+
 function continueWall(): void {
   if (!wallStart || !spot) return;
   const direction = wallDirection ?? directionOf(wallStart, spot);
   const wall = wallBetween(wallStart, spot, direction);
   if (wall.length > 1) wallDirection = direction;
-  for (const at of wall) {
+  for (const at of wall.flatMap(ontoWalls)) {
     const key = `${at.x},${at.y}`;
     if (wallDone.has(key)) continue;
     wallDone.add(key);

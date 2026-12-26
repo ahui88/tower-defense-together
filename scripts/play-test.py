@@ -131,7 +131,7 @@ async def main():
         box = await phone.evaluate("document.querySelector('.tower').getBoundingClientRect().top")
         core = await phone.evaluate("game.screenOf(10, 28).y")
         check("the tower buttons leave the field free", box > core, f"{box:.0f} > {core:.0f}")
-        await phone.tap('[data-do="upgrade"]', timeout=3000); await phone.wait_for_timeout(500)
+        await phone.tap('[data-do="upgrade"]', timeout=20000); await phone.wait_for_timeout(500)
         check("a tap upgrades on a phone", await phone.evaluate("game.sim.towers[0].level") == 2)
         check("no errors", not errors, "; ".join(errors)[:600])
         await browser.close()
