@@ -72,6 +72,9 @@ export class Hud {
   private held: string | null = null;
   private floats: { el: HTMLElement; until: number }[] = [];
   private shownTower = "";
+  /** The tower and level in the panel, and when that level appeared. */
+  private shownLevel = "";
+  private levelSince = 0;
 
   constructor(root: HTMLElement, actions: HudActions, canMeet: boolean) {
     this.root = root;
@@ -185,6 +188,9 @@ export class Hud {
     });
     this.find(".tower").addEventListener("click", (event) => {
       const { do: action, path } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
+      // The buttons just moved: a second quick tap on Upgrade must not sell, or choose for good.
+      const isNew = performance.now() - this.levelSince < 700;
+      if (isNew && (action === "sell" || path)) return;
       if (action === "upgrade") actions.upgrade(path as PathId | undefined);
       if (action === "sell") actions.sell();
       if (action === "close") actions.deselect();
@@ -260,6 +266,7 @@ export class Hud {
     if (!tower) {
       box.hidden = true;
       this.shownTower = "";
+      this.shownLevel = "";
       return;
     }
     const cost = upgradeCost(tower);
@@ -271,6 +278,10 @@ export class Hud {
     const key = [tower.id, tower.level, refund, canPay].join();
     if (key === this.shownTower) return;
     this.shownTower = key;
+    const level = `${tower.id} ${tower.level}`;
+    // Only when it grew while you were looking at it, not when you select another tower.
+    if (this.shownLevel === `${tower.id} ${tower.level - 1}`) this.levelSince = performance.now();
+    this.shownLevel = level;
 
     const data = TOWERS[tower.kind];
     const choice = hasChoice(tower);

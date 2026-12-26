@@ -122,7 +122,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 - **The Bolt has a level 4, and you choose what it becomes** (decided 2026-12-26 by Anthony). It costs 90 and can't be changed later, only sold.
   - *Piercing arrows:* 45 damage to everyone in line, out to 6 cells.
   - *Volley:* 5 arrows of 12 damage, two at most for one enemy, out to 5 cells.
-  - The numbers are Claude's. `npm run balance -- lab` shows how much gold each tower needs to hold a wave: the two choices come out close, and each wins on some maps and waves. Both beat level 3 by a little.
+  - The numbers are Claude's. `npm run balance -- lab` shows how much gold each tower needs to hold a wave: the two choices come out close, and each wins on some maps and waves. From wave 8 on, both need roughly a quarter less gold than level 3s.
 - Towers aim at the enemy closest to the core. Other aiming choices come later.
 
 | Enemy | Health in wave 1 terms | Speed (cells per second) | Gold | Lives lost |

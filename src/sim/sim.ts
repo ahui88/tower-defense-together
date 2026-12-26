@@ -609,7 +609,7 @@ export class Sim {
     for (const s of this.shots) {
       addText(s.kind);
       addText(s.path ?? "");
-      [s.id, s.level, s.target, s.toX, s.toY, s.ticksLeft].forEach(add);
+      [s.id, s.level, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
     return hash >>> 0;

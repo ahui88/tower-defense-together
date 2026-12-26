@@ -19,6 +19,10 @@ describe("clicking a tower", () => {
         const p = point(near!, height);
         expect(towerUnder(sim, view, p.x, p.y)?.id).toBe(sim.towers[1]!.id);
       }
+      // The front wall of the far one shows above the near one.
+      const side = w > h ? [far![0]! - 0.8, far![1]!] : [far![0]!, far![1]! + 0.8];
+      const wall = point(side, 1.2);
+      expect(towerUnder(sim, view, wall.x, wall.y)?.id).toBe(sim.towers[0]!.id);
       const roof = point(far!, 1.95);
       expect(towerUnder(sim, view, roof.x, roof.y)?.id).toBe(sim.towers[0]!.id);
     }

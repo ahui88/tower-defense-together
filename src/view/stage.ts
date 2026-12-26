@@ -53,7 +53,7 @@ interface Effect {
 const LIFE: Record<Effect["kind"], number> = { splash: 0.7, frost: 0.9, crumbs: 0.5, flash: 0.16, streak: 0.22 };
 const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].map((hex) => Color3.FromHexString(hex)) as [Color3, Color3, Color3, Color3];
 
-const HEAD_HEIGHT = (level: number) => 0.65 + level * 0.25;
+const HEAD_HEIGHT = (level: number) => 0.65 + Math.min(level, 3) * 0.25;
 const GREEN = Color3.FromHexString("#4be07a");
 const RED = Color3.FromHexString("#ff4a4a");
 
@@ -670,16 +670,17 @@ export class Stage {
         const [dx, dz] = [effect.toX! - x, effect.toZ! - z];
         const far = Math.hypot(dx, dz);
         const [px, pz] = [x + dx * age, z + dz * age];
+        const high = y + Math.min(1, age * 10) * (0.55 - y); // up out of the river, over the land
         const arrow = this.models.magicArrow.next();
-        arrow.position.set(px, y, pz);
+        arrow.position.set(px, high, pz);
         arrow.rotation.set(0, Math.atan2(dx, dz), 0);
         arrow.scaling.set(0.8, 0.8, 1.5);
         const trail = this.models.trail.next();
         const long = Math.max(0.01, Math.min(2.6, far * age));
         trail.rotation.copyFrom(arrow.rotation);
         trail.scaling.set(0.05, 0.05, long);
-        trail.position.set(px - (dx / Math.max(0.01, far)) * long / 2, y, pz - (dz / Math.max(0.01, far)) * long / 2);
-        glows.push({ x: px, y, z: pz, isMagic: true, isFlame: false, seed: x, size: 1.6 * Math.min(1, fade * 3) });
+        trail.position.set(px - (dx / Math.max(0.01, far)) * long / 2, high, pz - (dz / Math.max(0.01, far)) * long / 2);
+        glows.push({ x: px, y: high, z: pz, isMagic: true, isFlame: false, seed: x, size: 1.6 * Math.min(1, fade * 3) });
         continue;
       }
       // Bone, earth or ice flying about.

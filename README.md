@@ -14,6 +14,7 @@ A co-op tower defense in the browser, in the spirit of the Warcraft III custom m
 | Place it, or drag for a whole wall | Left mouse |
 | Put it away | Right mouse or `Esc` |
 | Upgrade or sell the tower you clicked | `U` / `X` |
+| Choose at level 4 (Bolt): piercing or volley | `Q` / `E` |
 | Call the next wave | `Space` |
 | Double speed, pause | `F`, `P` |
 | Look around, zoom | `W` `A` `S` `D`, wheel |

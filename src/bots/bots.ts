@@ -149,7 +149,7 @@ export function serpentine(walls: number, special: TowerKind[] = [], choice: Cho
  * all towers together shoot? With `maze: false` the same player may not change the route,
  * which makes the two a fair test of what mazing is worth.
  */
-export function thoughtful(mix: TowerKind[], maze: boolean, choice: Choice = "both"): Plan {
+export function thoughtful(mix: TowerKind[], maze: boolean, choice: Choice = "both", maxTowers = Infinity): Plan {
   const pick = cycle(mix);
   const power = (kind: TowerKind, level: number) => {
     const data = TOWERS[kind];
@@ -181,7 +181,7 @@ export function thoughtful(mix: TowerKind[], maze: boolean, choice: Choice = "bo
     });
 
     const kind = pick(sim, me);
-    if (sim.gold[me]! < TOWERS[kind].cost) return best;
+    if (team.length >= maxTowers || sim.gold[me]! < TOWERS[kind].cost) return best;
     const span = maze ? 2 : 4;
     const near = new Set<number>();
     for (const cell of route) {
@@ -221,11 +221,6 @@ export const OPEN_PLANS: Record<string, () => Plan> = {
   "2 walls, bolts": () => serpentine(2),
   "3 walls, bolts": () => serpentine(3),
   "6 walls, bolts": () => serpentine(6),
-  "6 walls, bolts, pierce": () => serpentine(6, [], "pierce"),
-  "6 walls, bolts, volley": () => serpentine(6, [], "volley"),
-  "6 walls, bolts, no level 4": () => serpentine(6, [], "never"),
-  "3 walls, bolts, pierce": () => serpentine(3, [], "pierce"),
-  "3 walls, bolts, volley": () => serpentine(3, [], "volley"),
   "3 walls, cannon + frost": () => serpentine(3, ["cannon", "frost"]),
   "6 walls, cannon + frost": () => serpentine(6, ["cannon", "frost"]),
   "beginner: beside the path": () => beginner(["bolt", "bolt", "cannon", "frost"]),
@@ -236,9 +231,9 @@ export const ROAD_PLANS: Record<string, () => Plan> = {
   "beginner, bolts": () => beginner(["bolt"]),
   "beginner, mixed": () => beginner(MIX),
   "good spots, bolts": () => thoughtful(["bolt"], false),
-  "good spots, bolts, pierce": () => thoughtful(["bolt"], false, "pierce"),
-  "good spots, bolts, volley": () => thoughtful(["bolt"], false, "volley"),
-  "good spots, bolts, no level 4": () => thoughtful(["bolt"], false, "never"),
+  "10 strong bolts, pierce": () => thoughtful(["bolt"], false, "pierce", 10),
+  "10 strong bolts, volley": () => thoughtful(["bolt"], false, "volley", 10),
+  "10 strong bolts, no level 4": () => thoughtful(["bolt"], false, "never", 10),
   "good spots, cannons": () => thoughtful(["cannon"], false),
   "good spots, mixed": () => thoughtful(MIX, false),
   "good spots, frost + bolts": () => thoughtful(["bolt", "bolt", "frost"], false),
