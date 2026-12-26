@@ -225,12 +225,15 @@ const MIX: Item[] = ["bolt", "bolt", "ice", "cannon", "bolt", "fire", "bolt", "s
 /** The same plan, but it also trains the Warden: one level after every wave from the third on. */
 export const withWarden = (plan: Plan, upTo = 4): Plan => (sim, me) => {
   const { level } = sim.warden;
-  if (me === 0 && level < upTo && sim.wave >= 2 + level && !sim.whyNotTrain(me)) return { type: "train", player: me };
+  if (me === 0 && level < upTo && sim.wave >= 2 + level && !sim.whyNotTrain(me)) return { type: "train", player: me, level: level + 1 };
   return plan(sim, me);
 };
 /** Puts everything into the Warden first: he must not win the match alone. */
 export const wardenFirst = (plan: Plan): Plan => (sim, me) =>
-  sim.warden.level < 5 ? (sim.whyNotTrain(me) ? null : { type: "train", player: me }) : plan(sim, me);
+  sim.warden.level < 5 && sim.whyNotTrain(me) !== "tooEarly" ? (sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.warden.level + 1 }) : plan(sim, me);
+/** Nothing but the Warden, no towers at all. */
+export const onlyWarden: Plan = (sim, me) =>
+  sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.warden.level + 1 };
 
 export const OPEN_PLANS: Record<string, () => Plan> = {
   "no maze, bolts": () => thoughtful(["bolt"], false),

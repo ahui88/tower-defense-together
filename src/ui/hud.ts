@@ -68,6 +68,7 @@ export const REFUSALS: Record<Refusal, string> = {
   maxLevel: "Fully upgraded",
   choose: "Choose one of the upgrades",
   chosen: "Already chosen",
+  tooEarly: "Not yet",
   spawning: "This wave is still arriving",
   lastWave: "This is the last wave",
   voted: "Waiting for your friend",
@@ -136,7 +137,7 @@ export class Hud {
             <li>On the open field your towers are the walls. Make the path long, but you can never close it.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
             <li>The Warden guards your crystal and fights whoever gets past the towers. Click him to train him. Everyone he can't stop costs lives.</li>
-            <li>When it starts to rain, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
+            <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
           </ul>
           <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train the Warden · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
@@ -240,7 +241,7 @@ export class Hud {
     this.set(".speed", `${speed}×`);
 
     this.set(".wave b", sim.wave === 0 ? `${RULES.waves} waves` : `Wave ${sim.wave} of ${RULES.waves}`);
-    this.find(".wave").classList.toggle("boss", hasBoss(sim.phase === "wave" ? sim.wave : sim.wave + 1));
+    this.find(".wave").classList.toggle("boss", sim.isBossHere || (sim.isBetweenWaves && hasBoss(sim.wave + 1)));
     this.set(".wave small", sim.wave < RULES.waves ? `Next: ${describeWave(sim.wave + 1)}` : "The last one. Hold on!");
 
     const call = this.find(".call") as HTMLButtonElement;
@@ -303,11 +304,13 @@ export class Hud {
     const next = WARDEN.levels[level];
     const canPay = sim.whyNotTrain(me) === null;
     const shown = Math.ceil(health / 10) * 10; // not on every scratch
-    const key = ["warden", level, shown, canPay].join();
-    if (key === this.shownTower) return;
+    const now = sim.wardenStats;
+    const isEarly = sim.whyNotTrain(me) === "tooEarly";
+    const key = ["warden", level, canPay, isEarly].join();
+    // His health changes all the time. It gets its own place, so the button isn't replaced under a click.
+    if (key === this.shownTower) return this.set(".tower .health", shown < now.health ? `${shown} / ` : "");
     this.shownTower = key;
     this.shownLevel = "";
-    const now = sim.wardenStats;
     const step = (value: number, then: number | undefined) =>
       `${value}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}</span>`}`;
     const box = this.find(".tower");
@@ -315,11 +318,11 @@ export class Hud {
       <h2><span>Warden · level ${level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <p class="about">He fights whoever gets past your towers. If he falls, he stands up again after ${WARDEN.downTicks / TICKS_PER_SECOND} seconds.</p>
       <dl>
-        <dt>Health</dt><dd>${shown < now.health ? `${shown} / ` : ""}${step(now.health, next?.health)}</dd>
+        <dt>Health</dt><dd><span class="health">${shown < now.health ? `${shown} / ` : ""}</span>${step(now.health, next?.health)}</dd>
         <dt>Damage</dt><dd>${step(now.damage, next?.damage)}</dd>
         <dt>Stops at once</dt><dd>${step(now.holds, next?.holds)}</dd>
       </dl>
-      <button class="path" data-do="train" ${canPay ? "" : "disabled"}><span>${next ? `Train <kbd class="mouse-only">T</kbd><small>${next.about}</small>` : "Fully trained"}</span><span>${next ? `−${next.cost}` : ""}</span></button>`;
+      <button class="path" data-do="train" ${canPay ? "" : "disabled"}><span>${next ? `Train <kbd class="mouse-only">T</kbd><small>${next.about}</small>` : "Fully trained"}</span><span>${!next ? "" : isEarly ? `from wave ${next.from}` : `−${next.cost}`}</span></button>`;
     box.hidden = false;
   }
 
@@ -395,6 +398,7 @@ export class Hud {
     if (this.held) return;
     const el = this.find(".toast");
     el.textContent = text;
+    el.style.top = `${this.find(".top").getBoundingClientRect().bottom + 8}px`;
     el.style.opacity = "1";
     this.toastUntil = performance.now() + seconds * 1000;
   }

@@ -190,12 +190,9 @@ export class Stage {
   /** Sets the light: day, evening, storm or night. */
   setMood(id: MoodId): void {
     const mood = (this.mood = MOODS[id]);
-    this.scene.clearColor = Color4.FromHexString(`${mood.back}ff`);
     this.sky.diffuse = Color3.FromHexString(mood.sky);
-    this.sky.intensity = mood.skyPower;
     this.sky.groundColor = Color3.FromHexString(mood.ground);
     this.sun.diffuse = Color3.FromHexString(mood.sun);
-    this.sun.intensity = mood.sunPower;
     const [x, y, z] = mood.sunFrom;
     this.sun.direction = new Vector3(-x, -y, -z);
     this.shadows.setDarkness(mood.shadows);
@@ -203,6 +200,7 @@ export class Stage {
     this.towers.setMood(mood.fire);
     this.smoke.setMood(mood.smoke);
     this.arrows.setMood(mood.smoke);
+    this.dim();
     this.aimSun();
   }
 
@@ -369,6 +367,8 @@ export class Stage {
     this.enemies.clear();
     this.smoke.clear();
     this.warden.clear();
+    this.gloom = 0;
+    this.dim();
     this.arrows.clear();
     this.spells.clear();
     this.routeSource = null;
@@ -559,7 +559,7 @@ export class Stage {
     this.smoke.draw(seconds, view.yaw);
     this.fires.draw(this.towers.glows, this.mood.fire, this.time, view.yaw);
     this.gatherClouds(sim, seconds);
-    if (this.mood.isRaining || this.gloom > 0) this.drawRain(view, this.mood.isRaining ? 1 : this.gloom);
+    if (this.mood.isRaining || this.gloom > 0) this.drawRain(view, (this.mood.isRaining ? 1 : 0) + this.gloom);
 
     for (const pool of this.models.pools) pool.finish();
     this.scene.render();
@@ -784,10 +784,16 @@ export class Stage {
 
   /** Rain comes in before a Warlord does, and lasts until it is gone. */
   private gatherClouds(sim: Sim, seconds: number): void {
-    const isComing = !sim.isOver && ((sim.isBetweenWaves && hasBoss(sim.wave + 1)) || (sim.phase === "wave" && hasBoss(sim.wave)));
+    const isComing = !sim.isOver && ((sim.isBetweenWaves && hasBoss(sim.wave + 1)) || sim.isBossHere);
     const next = Math.max(0, Math.min(1, this.gloom + (isComing ? seconds : -seconds) / 4));
     if (next === this.gloom) return;
     this.gloom = next;
+    this.dim();
+  }
+
+  /** The light of the mood, darker the more it rains for a Warlord. */
+  private dim(): void {
+    const next = this.gloom;
     const dim = 1 - (this.mood.isRaining ? 0.1 : 0.2) * next;
     this.sky.intensity = this.mood.skyPower * dim;
     this.sun.intensity = this.mood.sunPower * (1 - 0.3 * next);
@@ -807,6 +813,7 @@ export class Stage {
     const home = Math.atan2(worldX(this.field, sim.post.x) - coreX, worldZ(this.field, sim.post.y) - coreZ);
     if (this.hasModels) this.warden.draw(sim, x, y, z, wanted, home, seconds, this.towers.glows);
     else {
+      Object.assign(this.warden.spot, { x, y, z });
       const body = this.models.hero.next();
       body.position.set(x, y, z);
       body.rotation.y = wanted ?? home;

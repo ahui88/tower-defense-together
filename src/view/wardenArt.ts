@@ -96,7 +96,7 @@ export class WardenArt {
     if (t < 1) {
       const mesh = this.isSweep ? this.ring : this.trail;
       const reach = this.isSweep ? (WARDEN.sweep / 1000) * (0.75 + 0.35 * t) : 1.12 + 0.12 * t;
-      mesh.position.set(x, y + 0.72, z);
+      mesh.position.set(x, Math.max(y + 0.72, 0.18), z); // above the banks of the river
       mesh.rotation.set(this.isSweep ? 0 : 0.22, this.facing + (this.isSweep ? -spin : 0.5 - t * 0.9), this.isSweep ? 0 : 0.18);
       mesh.scaling.set(reach, 1, reach);
       this.trailPaint.emissiveColor = Color3.FromHexString("#a8d8ff").scale((1 - t) * 1.7);

@@ -283,6 +283,8 @@ export const hasBoss = (wave: number) => WAVES[wave - 1]?.some((g) => g.kind ===
 
 export interface WardenLevel {
   cost: number;
+  /** The wave that has to have started, or he would outgrow the enemies and win alone. */
+  from: number;
   damage: number;
   health: number;
   /** Enemies he can stop at once. The others walk past him. */
@@ -309,10 +311,10 @@ export const WARDEN = {
   downTicks: seconds(15),
   stunTicks: seconds(2),
   levels: [
-    { cost: 0, damage: 16, health: 160, holds: 1, sweepEvery: 0, lastStand: 0, about: "" },
-    { cost: 60, damage: 36, health: 300, holds: 2, sweepEvery: 0, lastStand: 0, about: "Stops two enemies at once" },
-    { cost: 100, damage: 70, health: 520, holds: 2, sweepEvery: 4, lastStand: 0, about: "Every fourth blow sweeps through everyone close" },
-    { cost: 170, damage: 130, health: 900, holds: 3, sweepEvery: 4, lastStand: 0, about: "Stops three enemies at once" },
-    { cost: 280, damage: 230, health: 1500, holds: 4, sweepEvery: 3, lastStand: 600, about: "If he falls, the light of the crystal strikes everyone close" },
+    { cost: 0, from: 0, damage: 16, health: 160, holds: 1, sweepEvery: 0, lastStand: 0, about: "" },
+    { cost: 60, from: 0, damage: 36, health: 300, holds: 2, sweepEvery: 0, lastStand: 0, about: "Stops two enemies at once" },
+    { cost: 100, from: 3, damage: 70, health: 520, holds: 2, sweepEvery: 4, lastStand: 0, about: "Every fourth blow sweeps through everyone close" },
+    { cost: 170, from: 6, damage: 110, health: 750, holds: 3, sweepEvery: 4, lastStand: 0, about: "Stops three enemies at once" },
+    { cost: 280, from: 8, damage: 170, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, about: "If he falls, the light of the crystal strikes everyone close" },
   ] satisfies WardenLevel[] as WardenLevel[],
 };

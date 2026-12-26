@@ -113,16 +113,17 @@ _Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. Al
 - **The Warden** stands in front of the crystal from the start. He meets enemies within 3 cells of his post, stops as many as his level allows and fights them. The others walk past and cost lives as before.
 - Everyone shares him, and anyone may pay to train him. If he falls, he is back after 15 seconds. He heals while nobody is near.
 
-  | Level | Cost | Damage | Health | Stops at once | New |
-  |---|---|---|---|---|---|
-  | 1 | free | 16 | 160 | 1 | |
-  | 2 | 60 | 36 | 300 | 2 | |
-  | 3 | 100 | 70 | 520 | 2 | Every fourth blow hits everyone close |
-  | 4 | 170 | 130 | 900 | 3 | |
-  | 5 | 280 | 230 | 1500 | 4 | Sweeps every third blow. When he falls, the crystal strikes everyone close |
+  | Level | Cost | From wave | Damage | Health | Stops at once | New |
+  |---|---|---|---|---|---|---|
+  | 1 | free | | 16 | 160 | 1 | |
+  | 2 | 60 | | 36 | 300 | 2 | |
+  | 3 | 100 | 3 | 70 | 520 | 2 | Every fourth blow hits everyone close |
+  | 4 | 170 | 6 | 110 | 750 | 3 | |
+  | 5 | 280 | 8 | 170 | 1100 | 4 | Sweeps every third blow. When he falls, the crystal strikes everyone close |
 
 - **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
 - **Interest:** 5% of unspent gold after each wave, 20 at most.
+- His levels open with the waves. Without that, he won the Spiral map alone, without a single tower.
 - With scripted players, training him first is one good plan among several, and no plan wins the open field without a maze.
 
 ## 5. Milestone 0 spec: is mazing fun?

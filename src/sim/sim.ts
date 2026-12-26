@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WARDEN, WAVES, costOf, maxLevel, pathOf, statsOf,
+  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WARDEN, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
   type EnemyKind, type PathId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type MapId } from "../config/maps";
@@ -28,8 +28,9 @@ export type Command =
   | { type: "upgrade"; player: number; id: number; path?: PathId }
   | { type: "sell"; player: number; id: number }
   | { type: "callWave"; player: number }
-  /** Makes the Warden stronger. He guards everyone, so anyone may pay. */
-  | { type: "train"; player: number }
+  /** Makes the Warden stronger. He guards everyone, so anyone may pay.
+   *  `level` is the one paid for, so two friends clicking at once buy it once. */
+  | { type: "train"; player: number; level: number }
   | { type: "give"; player: number; to: number; amount: number }
   /** Sent by the relay when someone's connection drops or returns, never by a player. */
   | { type: "away"; player: number; away: boolean };
@@ -169,7 +170,7 @@ export type SimEvent =
 
 export type Refusal =
   | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
-  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "spawning" | "lastWave" | "voted";
+  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "tooEarly" | "spawning" | "lastWave" | "voted";
 
 export const TOWER_SIZE = 2;
 
@@ -306,6 +307,7 @@ export class Sim {
     if (this.isOver) return "over";
     const next = WARDEN.levels[this.warden.level];
     if (!next) return "maxLevel";
+    if (this.wave < next.from) return "tooEarly";
     return this.gold[player]! < next.cost ? "gold" : null;
   }
 
@@ -405,7 +407,7 @@ export class Sim {
         this.startIfEveryoneIsReady();
         return;
       case "train": {
-        if (this.whyNotTrain(player)) return;
+        if (command.level !== this.warden.level + 1 || this.whyNotTrain(player)) return;
         const { warden } = this;
         const next = WARDEN.levels[warden.level]!;
         this.gold[player]! -= next.cost;
@@ -764,6 +766,11 @@ export class Sim {
     const struck = isSweep ? this.closeToWarden() : [near[0]!];
     this.events.push({ type: "blow", x: near[0]!.x, y: near[0]!.y, struck: struck.map((e) => e.id), isSweep });
     for (const enemy of struck) this.hurt(enemy, stats.damage);
+  }
+
+  /** Whether a Warlord is here, or about to come through the gate. */
+  get isBossHere(): boolean {
+    return this.enemies.some((e) => e.kind === "boss") || (this.phase === "wave" && hasBoss(this.wave));
   }
 
   get wardenStats() {

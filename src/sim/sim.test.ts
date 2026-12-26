@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BOSS_SLOW_MOST, BURN_BEAT, CELL, FIRM_TICKS, RULES, TOWERS, WARDEN, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor } from "../config/maps";
-import { OPEN_PLANS, ROAD_PLANS, beginner, plansFor, play, serpentine } from "../bots/bots";
+import { OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, serpentine } from "../bots/bots";
 import { replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
 import { Sim, footprintOf, type Command, type Enemy, type MatchSetup } from "./sim";
@@ -523,7 +523,7 @@ describe("the Warden", { timeout: 30_000 }, () => {
   /** One enemy of a kind, right in front of the Warden, and no towers. */
   function duel(kind: EnemyKind, health = 100_000, level = 1, count = 1): Sim {
     const sim = rich({ map: "switchback", players: 1 });
-    for (let i = 1; i < level; i++) sim.step([{ type: "train", player: 0 }]);
+    for (let i = 1; i < level; i++) Object.assign(sim.warden, { level: i + 1, health: WARDEN.levels[i]!.health });
     sim.step([{ type: "callWave", player: 0 }]);
     for (let i = 0; i < 300 && sim.enemies.length < count; i++) sim.step();
     sim.enemies.length = count;
@@ -574,10 +574,18 @@ describe("the Warden", { timeout: 30_000 }, () => {
   it("is trained by anyone, for the listed price, five levels at most", () => {
     const sim = new Sim({ map: "switchback", players: 2 });
     sim.gold = [1000, 1000];
-    for (let i = 0; i < 8; i++) sim.step([{ type: "train", player: i % 2 }]);
+    sim.wave = 9;
+    // Both click at the same moment, and only one of them pays.
+    for (let level = 2; level < 8; level++) sim.step([{ type: "train", player: level % 2, level }, { type: "train", player: 1 - (level % 2), level }]);
     expect(sim.warden.level).toBe(5);
     expect(sim.warden.health).toBe(WARDEN.levels[4]!.health);
     expect(2000 - sim.gold[0]! - sim.gold[1]!).toBe(WARDEN.levels.reduce((sum, l) => sum + l.cost, 0));
+  });
+
+  it("can't win alone", () => {
+    for (const map of MAP_IDS) for (const players of [1, 2]) {
+      expect(play(Array.from({ length: players }, () => onlyWarden), { map }).won, `${map} ${players}`).toBe(false);
+    }
   });
 
   it("a Warlord can't be frozen or stunned", () => {

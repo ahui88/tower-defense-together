@@ -298,7 +298,7 @@ export class Room {
 /** Copies only the fields we know, and signs it with the sender's own seat. */
 export function cleanCommand(value: unknown, player: number): Command | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, kind, x, y, id, to, amount, path } = value as Record<string, unknown>;
+  const { type, kind, x, y, id, to, amount, path, level } = value as Record<string, unknown>;
   const whole = (n: unknown): n is number => Number.isSafeInteger(n);
   switch (type) {
     case "build": {
@@ -312,8 +312,9 @@ export function cleanCommand(value: unknown, player: number): Command | null {
     }
     case "sell":
       return whole(id) ? { type, player, id } : null;
-    case "callWave":
     case "train":
+      return whole(level) ? { type, player, level } : null;
+    case "callWave":
       return { type, player };
     case "give":
       return whole(to) && whole(amount) ? { type, player, to, amount } : null;

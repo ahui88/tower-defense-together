@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { isOnWarden, towerUnder } from "./view/pick";
-import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, statsOf, type PathId, type TowerKind } from "./config/gameData";
+import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, hasBoss, statsOf, type PathId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -297,11 +297,11 @@ let trainedAt = 0;
 function train(): void {
   if (!isPlaying || isPaused) return;
   const refusal = match.sim.whyNotTrain(me);
-  if (refusal) return hud.toast(REFUSALS[refusal]);
+  if (refusal) return hud.toast(refusal === "tooEarly" ? `From wave ${WARDEN.levels[match.sim.warden.level]!.from} on` : REFUSALS[refusal]);
   // Online the first click is still on its way, so a second one must wait for it.
   if (session && performance.now() - trainedAt < 700) return;
   trainedAt = performance.now();
-  send({ type: "train", player: me });
+  send({ type: "train", player: me, level: match.sim.warden.level + 1 });
 }
 
 function selectWarden(): void {
@@ -398,7 +398,7 @@ function aimAt(px: number, py: number): void {
 }
 
 function selectAt(px: number, py: number): void {
-  selected = isOnWarden(stage.wardenSpot, view, px, py) ? WARDEN_ID : towerUnder(match.sim, view, px, py)?.id ?? 0;
+  selected = towerUnder(match.sim, view, px, py)?.id ?? (isOnWarden(stage.wardenSpot, view, px, py) ? WARDEN_ID : 0);
 }
 
 function continueWall(): void {

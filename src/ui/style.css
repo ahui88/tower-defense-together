@@ -104,7 +104,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 @media (max-width: 1000px), (max-height: 560px) { .tower .about { display: none; } .tower [data-do=train] { grid-column: 1 / -1; } }
 @media (max-width: 560px) {
   #hud .warden { min-width: 0; padding: 4px 8px 5px; font-size: 13px; }
-  .top { flex-wrap: wrap; } .wave { order: 4; flex: 1 1 200px; } .tools { order: 5; } .partner { order: 3; min-height: 0; padding: 4px 6px 4px 9px; gap: 7px; } .partner .who { max-width: 76px; }
+  .top { flex-wrap: wrap; } .wave { order: 4; flex: 1 1 200px; } .tools { order: 5; } .partner:not([hidden]) ~ .tools { order: 3; margin-left: auto; } .partner:not([hidden]) ~ .wave { flex-basis: 100%; } .partner { order: 3; min-height: 0; padding: 4px 6px 4px 9px; gap: 7px; } .partner .who { max-width: 76px; }
   .call { max-width: 130px; }
   .toast { top: 118px; width: max-content; max-width: 92vw; }
   .cover .panel { padding: 16px; } .maps { gap: 6px; } .map { padding: 5px; } .map small { display: none; }
@@ -118,3 +118,5 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .light { margin-top: 6px; } .light button { padding: 2px 9px; }
   .seats { display: flex; gap: 34px; margin-bottom: 6px; } .invite { margin-bottom: 6px; } .cover input { padding: 5px 9px; }
 }
+
+@media (max-width: 350px) { .partner button { padding: 0 6px; } .partner { gap: 5px; } .tools button { min-width: 32px; padding: 0 6px; } .partner .who { max-width: 58px; } }
