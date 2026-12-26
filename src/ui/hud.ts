@@ -2,15 +2,16 @@
 
 import "./style.css";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, type TowerKind } from "../config/gameData";
+import { ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, maxLevel, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import type { RefusalReason, Seat } from "../net/protocol";
-import { MAX_LEVEL, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
+import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
 
 export interface HudActions {
   pick(kind: TowerKind): void;
   call(): void;
-  upgrade(): void;
+  /** @param path the choice at the last level, where there is one */
+  upgrade(path?: PathId): void;
   sell(): void;
   deselect(): void;
   toggleSpeed(): void;
@@ -35,6 +36,8 @@ export interface Partner {
 }
 
 export const GIFT = 25;
+/** For the first and the second choice at level 4. */
+export const PATH_KEYS = ["Q", "E"];
 
 export const REFUSED: Record<RefusalReason, string> = {
   full: "This room is full.",
@@ -57,6 +60,7 @@ export const REFUSALS: Record<Refusal, string> = {
   missing: "That's gone",
   notYours: "That's not your tower",
   maxLevel: "Fully upgraded",
+  choose: "Choose one of the two upgrades",
   spawning: "This wave is still arriving",
   lastWave: "This is the last wave",
   voted: "Waiting for your friend",
@@ -115,11 +119,12 @@ export class Hud {
         <details><summary>How to play</summary>
           <ul>
             <li>Cannon and Frost work well together: slowed enemies bunch up.</li>
+            <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
             <li>On the open field your towers are the walls. Make the path long, but you can never close it.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
             <li>Calling a wave early earns extra gold.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade or <kbd>X</kbd> sell · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> or <kbd>E</kbd> at level 4) or <kbd>X</kbd> sell · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
           <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>
@@ -179,8 +184,8 @@ export class Hud {
       setTimeout(() => (this.find(".copy").textContent = "Copy link"), 1800);
     });
     this.find(".tower").addEventListener("click", (event) => {
-      const action = (event.target as HTMLElement).closest("button")?.dataset.do;
-      if (action === "upgrade") actions.upgrade();
+      const { do: action, path } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
+      if (action === "upgrade") actions.upgrade(path as PathId | undefined);
       if (action === "sell") actions.sell();
       if (action === "close") actions.deselect();
     });
@@ -258,7 +263,7 @@ export class Hud {
       return;
     }
     const cost = upgradeCost(tower);
-    const isMax = tower.level >= MAX_LEVEL;
+    const isMax = tower.level >= maxLevel(tower.kind);
     const refund = sim.refundFor(tower);
     const canPay = sim.gold[me]! >= cost;
     const isMine = tower.owner === me;
@@ -268,18 +273,26 @@ export class Hud {
     this.shownTower = key;
 
     const data = TOWERS[tower.kind];
-    const now = tower.level - 1;
-    const step = (values: number[], unit = "") =>
-      `${values[now]}${unit}${isMax ? "" : ` <span class="up">→ ${values[now + 1]}${unit}</span>`}`;
+    const choice = hasChoice(tower);
+    const now = statsOf(tower.kind, tower.level, tower.path);
+    const next = isMax || choice ? null : statsOf(tower.kind, tower.level + 1, null);
+    const step = (value: number, then: number | undefined, unit = "") =>
+      `${value}${unit}${then === undefined ? "" : ` <span class="up">→ ${then}${unit}</span>`}`;
+    const damage = now.arrows > 1 ? `${now.arrows} × ${now.damage}` : step(now.damage, next?.damage);
+    const option = (path: TowerPath, key: string) => `
+      <button class="path" data-do="upgrade" data-path="${path.id}" ${canPay ? "" : "disabled"}>
+        <span><b>${path.name}</b> <kbd class="mouse-only">${key}</kbd><small>${path.arrows > 1 ? `${path.arrows} × ` : ""}${path.damage} damage. ${path.about}</small></span><span>−${path.cost}</span></button>`;
+    const upgrades = choice ? data.paths.map((path, i) => option(path, PATH_KEYS[i]!)).join("")
+      : `<button data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : "Upgrade"} <kbd class="mouse-only">U</kbd></span><span>${isMax ? "" : `−${cost}`}</span></button>`;
     box.innerHTML = `
-      <h2><span>${data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      <h2><span>${pathOf(tower.kind, tower.path)?.name ?? data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <dl>
-        <dt>Damage</dt><dd>${step(data.damage)}</dd>
-        ${data.slowTicks ? `<dt>Slows by</dt><dd>${step(data.slow, "%")}</dd>` : ""}
-        <dt>Range</dt><dd>${data.range / 1000}</dd>
-        <dt>Every</dt><dd>${(data.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
+        <dt>Damage</dt><dd>${damage}</dd>
+        ${data.slowTicks ? `<dt>Slows by</dt><dd>${step(now.slow, next?.slow, "%")}</dd>` : ""}
+        <dt>Range</dt><dd>${now.range / 1000}</dd>
+        <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
       </dl>
-      ${isMine ? `<button data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : "Upgrade"} <kbd class="mouse-only">U</kbd></span><span>${isMax ? "" : `−${cost}`}</span></button>
+      ${isMine ? `${choice ? `<p class="choose">Level 4: choose one</p>` : ""}${upgrades}
       <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
     box.hidden = false;
   }

@@ -5,7 +5,7 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, TOWERS, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, TOWERS, statsOf, type TowerKind } from "../config/gameData";
 import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
@@ -38,16 +38,19 @@ export interface Pending {
 }
 
 interface Effect {
-  kind: "splash" | "frost" | "crumbs" | "flash";
+  kind: "splash" | "frost" | "crumbs" | "flash" | "streak";
   x: number;
   y: number;
   z: number;
+  /** Where an arrow flies on to. */
+  toX?: number;
+  toZ?: number;
   /** 0 when it starts, 1 when it's over. */
   age: number;
 }
 
 /** In seconds. */
-const LIFE: Record<Effect["kind"], number> = { splash: 0.7, frost: 0.9, crumbs: 0.5, flash: 0.16 };
+const LIFE: Record<Effect["kind"], number> = { splash: 0.7, frost: 0.9, crumbs: 0.5, flash: 0.16, streak: 0.22 };
 const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].map((hex) => Color3.FromHexString(hex)) as [Color3, Color3, Color3, Color3];
 
 const HEAD_HEIGHT = (level: number) => 0.65 + level * 0.25;
@@ -346,7 +349,16 @@ export class Stage {
   /** Called after each tick with what happened in it. */
   notice(events: readonly SimEvent[]): void {
     for (const event of events) {
-      if (event.type === "hit" && event.kind !== "bolt") {
+      if (event.type === "hit" && event.from) {
+        // A piercing arrow flies on to the end of its range.
+        const [dx, dy] = [event.x - event.from.x, event.y - event.from.y];
+        const reach = Math.max(1, Math.hypot(dx, dy));
+        const far = Math.max(1, statsOf("bolt", 4, "pierce").range / reach);
+        this.effects.push({
+          kind: "streak", age: 0, y: this.low + 0.5, x: worldX(this.field, event.x), z: worldZ(this.field, event.y),
+          toX: worldX(this.field, event.from.x + dx * far), toZ: worldZ(this.field, event.from.y + dy * far),
+        });
+      } else if (event.type === "hit" && event.kind !== "bolt") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         const isFire = event.kind === "cannon";
         this.effects.push({ kind: isFire ? "splash" : "frost", x, z, y: this.low, age: 0 });
@@ -434,9 +446,9 @@ export class Stage {
       const wanted = target ? Math.atan2(worldX(this.field, target.x) - x, worldZ(this.field, target.y) - z) : null;
       if (this.hasModels) {
         const facing = wanted === null ? this.facing.get(tower.id) ?? 0 : this.turn(tower.id, wanted, 0.2);
-        this.towers.draw({ id: tower.id, kind: tower.kind, level: tower.level, x, y: 0, z, facing, hasTarget: wanted !== null, wait: tower.wait }, this.time);
+        this.towers.draw({ id: tower.id, kind: tower.kind, level: tower.level, path: tower.path, x, y: 0, z, facing, hasTarget: wanted !== null, wait: tower.wait }, this.time);
       } else {
-        const model = this.models.towers[tower.kind][tower.level - 1]!;
+        const model = this.models.towers[tower.kind][Math.min(tower.level, 3) - 1]!;
         model.base.next().position.set(x, 0, z);
         this.placeHead(model.head.next(), tower.kind, tower.level, tower.id, x, z, wanted);
       }
@@ -448,14 +460,14 @@ export class Stage {
     if (!shown) return;
     const x = worldX(this.field, towerCenter(shown.x));
     const z = worldZ(this.field, towerCenter(shown.y));
-    const reach = TOWERS[shown.kind].range / CELL;
+    const reach = ("level" in shown ? statsOf(shown.kind, shown.level, shown.path) : TOWERS[shown.kind]).range / CELL;
     this.reach.position.set(x, 0.05, z);
     this.reach.scaling.set(reach, reach, 1);
     this.tile.position.set(x, 0.06, z);
     this.tilePaint.emissiveColor = ghost && !ghost.isAllowed ? RED : GREEN;
     if (ghost) {
       if (this.hasModels) {
-        this.towers.draw({ id: 0, kind: ghost.kind, level: 1, x, y: 0, z, facing: 0, hasTarget: false, wait: 0 }, this.time);
+        this.towers.draw({ id: 0, kind: ghost.kind, level: 1, path: null, x, y: 0, z, facing: 0, hasTarget: false, wait: 0 }, this.time);
         return;
       }
       const model = this.models.towers[ghost.kind][0]!;
@@ -470,7 +482,7 @@ export class Stage {
       const z = worldZ(this.field, towerCenter(tower.y));
       if (this.hasModels) {
         const sunk = tower.kind === "cannon" ? -0.5 : -0.9;
-        this.towers.draw({ id: -1, kind: tower.kind, level: 1, x, y: sunk, z, facing: 0, hasTarget: false, wait: 0 }, this.time);
+        this.towers.draw({ id: -1, kind: tower.kind, level: 1, path: null, x, y: sunk, z, facing: 0, hasTarget: false, wait: 0 }, this.time);
         continue;
       }
       this.models.towers[tower.kind][0]!.base.next().position.set(x, -0.25, z); // still rising
@@ -564,24 +576,25 @@ export class Stage {
 
   private drawArrow(shot: Shot, t: number): void {
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
-    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ);
+    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
     const from = new Vector3(towerX + ox, oy, towerZ + oz);
     const path = new Vector3(worldX(this.field, shot.toX), this.low + 0.5, worldZ(this.field, shot.toY)).subtractInPlace(from);
     const reach = Math.max(0.01, path.length());
     // Arrows rise a little before they fall.
     const lift = reach * 0.09;
-    const isMagic = shot.level === 3;
+    const isMagic = shot.path === "pierce";
     const arrow = (isMagic ? this.models.magicArrow : this.models.arrow).next();
     arrow.position.copyFrom(from).addInPlace(path.scale(t));
     arrow.position.y += Math.sin(t * Math.PI) * lift;
     const slope = path.y + Math.cos(t * Math.PI) * Math.PI * lift;
     arrow.rotation.set(-Math.atan2(slope, Math.hypot(path.x, path.z)), Math.atan2(path.x, path.z), 0);
-    arrow.scaling.setAll(1.15);
+    if (isMagic) arrow.scaling.set(0.8, 0.8, 1.5);
+    else arrow.scaling.setAll(1.15);
 
     const trail = this.models.trail.next();
     const long = Math.min(t * reach, isMagic ? 1.9 : 1.1);
     trail.rotation.copyFrom(arrow.rotation);
-    trail.scaling.set(isMagic ? 0.075 : 0.035, isMagic ? 0.075 : 0.035, long);
+    trail.scaling.set(isMagic ? 0.05 : 0.035, isMagic ? 0.05 : 0.035, long);
     trail.position.copyFrom(arrow.position).subtractInPlace(path.scale((long / 2 + 0.2) / reach));
     if (isMagic) this.towers.glows.push({ x: arrow.position.x, y: arrow.position.y, z: arrow.position.z, isMagic: true, isFlame: false, seed: shot.id });
   }
@@ -589,7 +602,7 @@ export class Stage {
   /** An iron ball trailing smoke, or a spinning splinter trailing cold. */
   private drawLob(shot: Shot, t: number): void {
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
-    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ);
+    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
     const [toX, toY, toZ] = [worldX(this.field, shot.toX), this.low + 0.3, worldZ(this.field, shot.toY)];
     const rise = shot.kind === "cannon" ? 1.1 : 0.45;
     const x = towerX + ox + (toX - towerX - ox) * t;
@@ -651,6 +664,22 @@ export class Stage {
       const fade = 1 - age;
       if (effect.kind === "flash") {
         glows.push({ x, y, z, isMagic: false, isFlame: true, seed: x, size: 1.6 * fade });
+        continue;
+      }
+      if (effect.kind === "streak") {
+        const [dx, dz] = [effect.toX! - x, effect.toZ! - z];
+        const far = Math.hypot(dx, dz);
+        const [px, pz] = [x + dx * age, z + dz * age];
+        const arrow = this.models.magicArrow.next();
+        arrow.position.set(px, y, pz);
+        arrow.rotation.set(0, Math.atan2(dx, dz), 0);
+        arrow.scaling.set(0.8, 0.8, 1.5);
+        const trail = this.models.trail.next();
+        const long = Math.max(0.01, Math.min(2.6, far * age));
+        trail.rotation.copyFrom(arrow.rotation);
+        trail.scaling.set(0.05, 0.05, long);
+        trail.position.set(px - (dx / Math.max(0.01, far)) * long / 2, y, pz - (dz / Math.max(0.01, far)) * long / 2);
+        glows.push({ x: px, y, z: pz, isMagic: true, isFlame: false, seed: x, size: 1.6 * Math.min(1, fade * 3) });
         continue;
       }
       // Bone, earth or ice flying about.

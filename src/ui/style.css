@@ -81,10 +81,14 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .call { min-width: 96px; padding: 6px 10px; }
   .tower { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
+.tower .choose { margin: 2px 0 0; font-weight: 700; }
+.tower .path { gap: 8px; text-align: left; }
+.tower .path small { display: block; font-weight: 500; opacity: .8; line-height: 1.25; margin-top: 2px; }
 /* Small screens: the tower's buttons take the place of the cards, so they never hide the maze. */
 @media (max-width: 1000px), (max-height: 560px) {
   .tower { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 12px)); padding: 6px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; }
   .tower h2 { grid-column: 1 / -1; font-size: 14px; margin: 0; align-items: center; } .tower dl { display: none; }
+  .tower .choose { grid-column: 1 / -1; margin: 0; font-size: 13px; }
   .tower button { margin: 0; padding: 6px 9px; } .tower .close { padding: 0 8px; }
 }
 @media (max-width: 560px) {

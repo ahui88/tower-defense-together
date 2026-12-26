@@ -4,6 +4,23 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: Room to breathe, and a choice (preview only)
+
+**Decided (Anthony)**
+- Towers side by side were too crowded, so each needs to stand out.
+- The Bolt shows 1, 2, then 3 archers. At level 4 you choose piercing arrows or a volley.
+
+**Built** (mode: Just build it, carried over)
+- Slimmer, lower towers, each kind on its own ground. The rules still use the full 2 x 2 cells, because on the open field towers are the walls of the maze.
+- Level 4 in the rules, online play, the panel (Q and E) and two new buildings.
+- `npm run balance -- lab`: how much gold each tower needs to hold a wave.
+
+**Learned (concepts)**
+- *Test the test:* the scripted players spread their gold and never reached level 4, so they said nothing about it. The lab puts equal gold in equal spots.
+- *A choice needs two good answers:* with the first numbers Volley needed a third less gold than Piercing, so nobody would have picked Piercing.
+
+---
+
 ## 2026-12-26: Stone, iron and bone (Milestone 2, preview only)
 
 **Decided (Anthony)**

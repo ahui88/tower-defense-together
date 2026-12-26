@@ -60,6 +60,11 @@ export class ModelFiles {
     return this.pool(new Copies(mesh));
   }
 
+  /** A shape made in code, without a shadow. */
+  plain(mesh: Mesh): Copies {
+    return this.pool(new Copies(mesh));
+  }
+
   pool(copies: Copies): Copies {
     this.pools.push(copies);
     return copies;

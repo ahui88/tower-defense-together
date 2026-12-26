@@ -7,9 +7,9 @@ import { toGround, type CameraView } from "./cameraMath";
 
 /** How tall each level is, in cells, counting the people but not the thin tips. */
 export const TOWER_HEIGHT: Record<TowerKind, number[]> = {
-  bolt: [2.1, 2.5, 3.0],
-  cannon: [1.4, 1.6, 1.9],
-  frost: [1.7, 2.1, 2.7],
+  bolt: [1.6, 1.8, 2.0, 2.2],
+  cannon: [1.1, 1.25, 1.45],
+  frost: [1.25, 1.5, 1.8],
 };
 
 const TALLEST = 3;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CELL, RULES, TOWERS } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor } from "../config/maps";
-import { OPEN_PLANS, ROAD_PLANS, plansFor, play, serpentine } from "../bots/bots";
+import { OPEN_PLANS, ROAD_PLANS, beginner, plansFor, play, serpentine } from "../bots/bots";
 import { replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
 import { Sim, footprintOf, type Command, type MatchSetup } from "./sim";
@@ -168,6 +168,81 @@ describe("waves", () => {
     const sim = new Sim();
     sim.step([{ type: "callWave", player: 0 }, { type: "callWave", player: 0 }]);
     expect(sim.wave).toBe(1);
+  });
+});
+
+describe("level 4", () => {
+  const up = (id: number, path?: string): Command => ({ type: "upgrade", player: 0, id, ...(path && { path }) }) as Command;
+  /** A level 4 Bolt beside the road, and enemies put exactly where we want them. */
+  function scene(path: "pierce" | "volley", spots: [number, number][], health = 1000): Sim {
+    const sim = rich({ map: "switchback", players: 1 });
+    let at: [number, number] | null = null;
+    for (let y = 8; y < 18 && !at; y++) for (let x = 6; x < 12 && !at; x++) if (!sim.whyNotHere(x, y)) at = [x, y];
+    sim.step([build(...at!)]);
+    const { id } = sim.towers[0]!;
+    sim.step([up(id), up(id), up(id, path)]);
+    sim.towers[0]!.wait = 10_000; // not yet
+    sim.step([{ type: "callWave", player: 0 }]);
+    for (let i = 0; i < 200 && sim.enemies.length < spots.length; i++) sim.step();
+    sim.towers[0]!.wait = 0;
+    sim.shots = [];
+    sim.enemies.length = spots.length;
+    sim.enemies.forEach((enemy, i) => {
+      const [x, y] = [(at![0] + 1) * CELL + spots[i]![0], (at![1] + 1) * CELL + spots[i]![1]];
+      Object.assign(enemy, { x, y, lastX: x, lastY: y, health, maxHealth: health, incoming: 0 });
+    });
+    return sim;
+  }
+  /** Fires once and lands everything, with the enemies held in place. */
+  function salvo(sim: Sim): number[] {
+    const frozen = sim.enemies.map((e) => ({ e, x: e.x, y: e.y, health: e.health }));
+    const inside = sim as unknown as { fireTowers(): void; landShots(): void };
+    inside.fireTowers();
+    for (let i = 0; i < 20; i++) inside.landShots();
+    return frozen.map(({ e, health }) => health - e.health);
+  }
+
+  it("asks for a choice, once, and only for the Bolt", () => {
+    const sim = rich();
+    sim.step([build(0, 20), build(4, 20, "cannon")]);
+    const [bolt, cannon] = sim.towers as [typeof sim.towers[0] & object, typeof sim.towers[0] & object];
+    sim.step([up(bolt.id), up(bolt.id), up(cannon.id), up(cannon.id)]);
+    expect(sim.whyNotUpgrade(0, bolt.id)).toBe("choose");
+    expect(sim.whyNotUpgrade(0, cannon.id)).toBe("maxLevel");
+    sim.step([up(bolt.id), up(bolt.id, "toString"), up(cannon.id, "volley")]);
+    expect([bolt.level, bolt.path, cannon.level, cannon.path]).toEqual([3, null, 3, null]);
+    const before = sim.gold[0]!;
+    sim.step([up(bolt.id, "volley"), up(bolt.id, "pierce")]);
+    expect([bolt.level, bolt.path]).toEqual([4, "volley"]);
+    expect(before - sim.gold[0]!).toBe(TOWERS.bolt.paths[1]!.cost);
+    expect(sim.refundFor(bolt)).toBe(bolt.spent);
+  });
+
+  it("sends piercing arrows through everyone in line, near and far, and nobody else", () => {
+    const { damage } = TOWERS.bolt.paths[0]!;
+    // In line before and behind, beside the line, behind the tower, out of range.
+    const sim = scene("pierce", [[3000, 0], [1500, 200], [5500, -300], [3000, 1200], [-2000, 0], [6500, 0]]);
+    const target = sim.enemies[0]!;
+    for (const e of sim.enemies) if (e !== target) e.incoming = 1000; // so it aims at the first
+    expect(salvo(sim)).toEqual([damage, damage, damage, 0, 0, 0]);
+  });
+
+  it("spreads a volley, two arrows at most for one enemy", () => {
+    const { damage } = TOWERS.bolt.paths[1]!;
+    expect(salvo(scene("volley", [[2000, 0]]))).toEqual([damage * 2]);
+    const many = salvo(scene("volley", [[2000, 0], [1500, 900], [-2000, 0], [0, 2000], [0, -2000], [1000, 2000], [900, 900]]));
+    expect(many.filter((d) => d === damage)).toHaveLength(5);
+    expect(many.filter((d) => d === 0)).toHaveLength(2);
+    const two = salvo(scene("volley", [[2000, 0], [-2000, 0]]));
+    expect(two).toEqual([damage * 2, damage * 2]);
+  });
+
+  it("replays to the same fingerprint, with both choices", () => {
+    for (const choice of ["pierce", "volley"] as const) {
+      const { match } = play(beginner(["bolt"], 6, choice), { map: "spiral" });
+      expect(match.sim.towers.some((t) => t.path === choice), choice).toBe(true);
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint()).toBe(match.sim.fingerprint());
+    }
   });
 });
 

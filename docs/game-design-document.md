@@ -25,7 +25,8 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 |---|---|---|
 | Format | Fixed mazes plus an open field to build your own maze; players pick a map. Replaces "co-op mazing on open ground" | **Decided** 2026-12-25 |
 | Look: maps | Fixed roads are rivers cut into the land; the open field stays a meadow | **Decided** 2026-12-26 |
-| Look: towers and enemies | More realistic fantasy, replacing "bright, stylized, low-poly". Gritty realism: weathered stone, iron, torchlight. The Bolt tower sets the style: an old stone keep with visible archers at level 1 | **Decided** 2026-12-26 (Anthony); levels 2 and 3 (veterans in mail, then a mage and runes) are a proposal waiting for his approval |
+| Look: towers and enemies | More realistic fantasy, replacing "bright, stylized, low-poly". Gritty realism: weathered stone, iron, torchlight. The Bolt tower sets the style: an old stone keep with one visible archer per level: 1, 2 and 3. Level 4 is a rune tower with a mage (piercing) or a spiked fort with five archers (volley) | **Decided** 2026-12-26 (Anthony); the two level 4 buildings are Claude's proposal |
+| Look: space | Towers fill about 80% of their ground and each kind stands on its own: flagstones, scorched earth or snow. Side by side they must read as separate buildings | **Decided** 2026-12-26 (Anthony asked for more distinction) |
 | Look: the rest | Cannon: a low round bastion with a gun and its crew. Frost: a slim, snowed-in ruin holding a shard of ice. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Proposal** 2026-12-26, built overnight as a preview while Anthony slept; waiting for his approval |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | Built as a preview 2026-12-26, waiting for approval |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
@@ -118,6 +119,10 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 | Frost | 40 | 3, slows 35% for 2 s, splash 1.5 cells | 1.0 | 4.5 | Makes every other tower better |
 
 - Two upgrades per tower. Each costs 1.5 × the previous price and doubles the damage. Frost also slows more: 45%, then 55%.
+- **The Bolt has a level 4, and you choose what it becomes** (decided 2026-12-26 by Anthony). It costs 90 and can't be changed later, only sold.
+  - *Piercing arrows:* 45 damage to everyone in line, out to 6 cells.
+  - *Volley:* 5 arrows of 12 damage, two at most for one enemy, out to 5 cells.
+  - The numbers are Claude's. `npm run balance -- lab` shows how much gold each tower needs to hold a wave: the two choices come out close, and each wins on some maps and waves. Both beat level 3 by a little.
 - Towers aim at the enemy closest to the core. Other aiming choices come later.
 
 | Enemy | Health in wave 1 terms | Speed (cells per second) | Gold | Lives lost |

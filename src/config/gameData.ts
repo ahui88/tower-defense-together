@@ -33,12 +33,34 @@ export const RULES = {
 export type TowerKind = "bolt" | "cannon" | "frost";
 export const TOWER_KINDS: TowerKind[] = ["bolt", "cannon", "frost"];
 
+/** What a tower can become at its last level. You choose once. */
+export type PathId = "pierce" | "volley";
+
+export interface TowerPath {
+  id: PathId;
+  name: string;
+  about: string;
+  cost: number;
+  /** Per arrow. */
+  damage: number;
+  range: number;
+  shotSpeed: number;
+  /** Arrows per shot, each at a different enemy while there are enough. */
+  arrows: number;
+  /** Most arrows of one shot at the same enemy, when there are too few enemies. */
+  arrowsPerEnemy: number;
+  /** An arrow goes on through everything this close to its line. 0 = it stops at the first. */
+  pierce: number;
+}
+
 export interface TowerData {
   name: string;
   job: string;
   cost: number;
   /** Price of level 2 and level 3. */
   upgradeCost: number[];
+  /** The choice at level 4, or empty if there is none. */
+  paths: TowerPath[];
   /** Per level. */
   damage: number[];
   cooldown: number;
@@ -55,22 +77,59 @@ export const TOWERS: Record<TowerKind, TowerData> = {
   bolt: {
     name: "Bolt", job: "Cheap. Strong in numbers",
     cost: 20, upgradeCost: [30, 45], damage: [5, 10, 20],
+    paths: [
+      {
+        id: "pierce", name: "Piercing arrows", about: "Goes through everyone in line, and reaches farther",
+        cost: 90, damage: 45, range: cells(6), shotSpeed: cellsPerSecond(22), arrows: 1, arrowsPerEnemy: 1, pierce: cells(0.5),
+      },
+      {
+        id: "volley", name: "Volley", about: "Five arrows at once, two at most for one enemy",
+        cost: 90, damage: 12, range: cells(5), shotSpeed: cellsPerSecond(16), arrows: 5, arrowsPerEnemy: 2, pierce: 0,
+      },
+    ],
     cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(16),
     splash: 0, slow: [0, 0, 0], slowTicks: 0,
   },
   cannon: {
     name: "Cannon", job: "Hits groups",
-    cost: 60, upgradeCost: [90, 135], damage: [14, 28, 56],
+    cost: 60, upgradeCost: [90, 135], paths: [], damage: [14, 28, 56],
     cooldown: seconds(1.35), range: cells(5), shotSpeed: cellsPerSecond(10),
     splash: cells(1.5), slow: [0, 0, 0], slowTicks: 0,
   },
   frost: {
     name: "Frost", job: "Slows groups, so everything else hits more",
-    cost: 40, upgradeCost: [60, 90], damage: [3, 6, 12],
+    cost: 40, upgradeCost: [60, 90], paths: [], damage: [3, 6, 12],
     cooldown: seconds(1), range: cells(4.5), shotSpeed: cellsPerSecond(14),
     splash: cells(1.5), slow: [35, 45, 55], slowTicks: seconds(2),
   },
 };
+
+/** Everything a tower does at some level. */
+export interface TowerStats {
+  damage: number;
+  cooldown: number;
+  range: number;
+  shotSpeed: number;
+  splash: number;
+  slow: number;
+  slowTicks: number;
+  arrows: number;
+  arrowsPerEnemy: number;
+  pierce: number;
+}
+
+export const maxLevel = (kind: TowerKind) => TOWERS[kind].upgradeCost.length + 1 + (TOWERS[kind].paths.length > 0 ? 1 : 0);
+
+export const pathOf = (kind: TowerKind, id: PathId | null) => TOWERS[kind].paths.find((path) => path.id === id);
+
+export function statsOf(kind: TowerKind, level: number, id: PathId | null): TowerStats {
+  const data = TOWERS[kind];
+  const { cooldown, splash, slowTicks } = data;
+  const path = pathOf(kind, id);
+  const { damage, range, shotSpeed, arrows, arrowsPerEnemy, pierce } =
+    path ?? { ...data, damage: data.damage[level - 1]!, arrows: 1, arrowsPerEnemy: 1, pierce: 0 };
+  return { damage, cooldown, range, shotSpeed, splash, slow: data.slow[level - 1] ?? 0, slowTicks, arrows, arrowsPerEnemy, pierce };
+}
 
 export type EnemyKind = "walker" | "runner" | "brute";
 

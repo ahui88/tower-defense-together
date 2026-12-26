@@ -8,8 +8,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  CELL, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, WAVES,
-  type EnemyKind, type TowerKind,
+  CELL, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, WAVES, maxLevel, pathOf, statsOf,
+  type EnemyKind, type PathId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type MapId } from "../config/maps";
 import { UNREACHABLE, cellAt, cellX, cellY, measureDistances, nextCell } from "./paths";
@@ -24,7 +24,8 @@ export const SOLO: MatchSetup = { map: "open", players: 1 };
 
 export type Command =
   | { type: "build"; player: number; kind: TowerKind; x: number; y: number }
-  | { type: "upgrade"; player: number; id: number }
+  /** `path` is the choice at the last level, where there is one. */
+  | { type: "upgrade"; player: number; id: number; path?: PathId }
   | { type: "sell"; player: number; id: number }
   | { type: "callWave"; player: number }
   | { type: "give"; player: number; to: number; amount: number }
@@ -39,6 +40,8 @@ export interface Tower {
   x: number;
   y: number;
   level: number;
+  /** What it became at the last level. */
+  path: PathId | null;
   /** All the gold in it, for the refund. */
   spent: number;
   /** Ticks until it can fire again. */
@@ -75,6 +78,7 @@ export interface Shot {
   id: number;
   kind: TowerKind;
   level: number;
+  path: PathId | null;
   target: number;
   fromX: number;
   fromY: number;
@@ -99,7 +103,8 @@ export type Phase = "ready" | "break" | "wave" | "won" | "lost";
 
 /** Things worth showing. Never read by the rules. */
 export type SimEvent =
-  | { type: "hit"; kind: TowerKind; x: number; y: number }
+  /** With `from`, it flew on through, away from there. */
+  | { type: "hit"; kind: TowerKind; x: number; y: number; from?: { x: number; y: number } }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
   | { type: "gift"; from: number; to: number; amount: number }
@@ -108,10 +113,9 @@ export type SimEvent =
 
 export type Refusal =
   | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
-  | "missing" | "notYours" | "maxLevel" | "spawning" | "lastWave" | "voted";
+  | "missing" | "notYours" | "maxLevel" | "choose" | "spawning" | "lastWave" | "voted";
 
 export const TOWER_SIZE = 2;
-export const MAX_LEVEL = 3;
 
 const isWhole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
 
@@ -214,13 +218,14 @@ export class Sim {
     return this.gold[player] < TOWERS[kind].cost ? "gold" : null;
   }
 
-  whyNotUpgrade(player: number, id: number): Refusal | null {
+  whyNotUpgrade(player: number, id: number, path?: PathId): Refusal | null {
     if (this.isOver) return "over";
     const tower = this.towers.find((t) => t.id === id);
     if (!tower) return "missing";
     if (tower.owner !== player) return "notYours";
-    if (tower.level >= MAX_LEVEL) return "maxLevel";
-    return this.gold[player]! < upgradeCost(tower) ? "gold" : null;
+    if (tower.level >= maxLevel(tower.kind)) return "maxLevel";
+    if (hasChoice(tower) && !pathOf(tower.kind, path ?? null)) return "choose";
+    return this.gold[player]! < upgradeCost(tower, path) ? "gold" : null;
   }
 
   whyNotSell(player: number, id: number): Refusal | null {
@@ -289,16 +294,17 @@ export class Sim {
         if (this.whyNotBuild(player, kind, x, y)) return;
         const cost = TOWERS[kind].cost;
         this.gold[player]! -= cost;
-        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, spent: cost, wait: 0, aim: 0 });
+        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, path: null, spent: cost, wait: 0, aim: 0 });
         this.setGround(x, y, 1);
         return;
       }
       case "upgrade": {
-        if (this.whyNotUpgrade(player, command.id)) return;
+        if (this.whyNotUpgrade(player, command.id, command.path)) return;
         const tower = this.towers.find((t) => t.id === command.id)!;
-        const cost = upgradeCost(tower);
+        const cost = upgradeCost(tower, command.path);
         this.gold[player]! -= cost;
         tower.spent += cost;
+        if (hasChoice(tower)) tower.path = command.path!;
         tower.level += 1;
         return;
       }
@@ -463,20 +469,19 @@ export class Sim {
   }
 
   private land(shot: Shot): void {
-    const data = TOWERS[shot.kind];
-    const damage = data.damage[shot.level - 1]!;
+    const { damage, splash, slow, slowTicks, pierce } = statsOf(shot.kind, shot.level, shot.path);
     const target = this.enemyById.get(shot.target);
     if (target) target.incoming -= damage;
-    this.events.push({ type: "hit", kind: shot.kind, x: shot.toX, y: shot.toY });
+    this.events.push({ type: "hit", kind: shot.kind, x: shot.toX, y: shot.toY, ...(pierce > 0 && { from: { x: shot.fromX, y: shot.fromY } }) });
 
-    const struck = data.splash > 0
-      ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, data.splash))
+    const struck = splash > 0
+      ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, splash))
+      : pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, statsOf(shot.kind, shot.level, shot.path).range, pierce))
       : target ? [target] : [];
     for (const enemy of struck) {
-      const slow = data.slow[shot.level - 1]!;
       if (slow > 0 && slow >= enemy.slow) {
         enemy.slow = slow;
-        enemy.slowTicks = data.slowTicks;
+        enemy.slowTicks = slowTicks;
       }
       enemy.health -= damage;
       if (enemy.health <= 0) this.kill(enemy);
@@ -498,43 +503,48 @@ export class Sim {
         tower.wait -= 1;
         continue;
       }
-      const target = this.chooseTarget(tower);
-      if (!target) continue;
-      const data = TOWERS[tower.kind];
-      const x = towerCenter(tower.x);
-      const y = towerCenter(tower.y);
-      // Square roots are exact enough to be the same everywhere; sines and cosines are not.
-      const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
-      const ticks = Math.max(1, Math.ceil(reach / data.shotSpeed));
-      this.shots.push({
-        id: this.nextId++, kind: tower.kind, level: tower.level, target: target.id,
-        fromX: x, fromY: y, toX: target.x, toY: target.y, ticks, ticksLeft: ticks,
-      });
-      target.incoming += data.damage[tower.level - 1]!;
-      tower.aim = target.id;
-      tower.wait = data.cooldown - 1;
+      const stats = statsOf(tower.kind, tower.level, tower.path);
+      const targets = this.chooseTargets(tower, stats);
+      if (targets.length === 0) continue;
+      for (const target of targets) this.shoot(tower, stats, target);
+      tower.aim = targets[0]!.id;
+      tower.wait = stats.cooldown - 1;
     }
   }
 
-  /** The enemy closest to the core. Frost prefers one that isn't slowed yet. */
-  private chooseTarget(tower: Tower): Enemy | undefined {
-    const data = TOWERS[tower.kind];
+  private shoot(tower: Tower, stats: TowerStats, target: Enemy): void {
     const x = towerCenter(tower.x);
     const y = towerCenter(tower.y);
-    const slows = data.slowTicks > 0;
-    let best: Enemy | undefined;
-    let bestScore = UNREACHABLE;
+    // Square roots are exact enough to be the same everywhere; sines and cosines are not.
+    const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
+    const ticks = Math.max(1, Math.ceil(reach / stats.shotSpeed));
+    this.shots.push({
+      id: this.nextId++, kind: tower.kind, level: tower.level, path: tower.path, target: target.id,
+      fromX: x, fromY: y, toX: target.x, toY: target.y, ticks, ticksLeft: ticks,
+    });
+    target.incoming += stats.damage;
+  }
+
+  /** The enemies closest to the core, one per arrow. Frost prefers those that aren't slowed yet. */
+  private chooseTargets(tower: Tower, { damage, range, slowTicks, arrows, arrowsPerEnemy }: TowerStats): Enemy[] {
+    const x = towerCenter(tower.x);
+    const y = towerCenter(tower.y);
+    const near: { enemy: Enemy; score: number }[] = [];
     for (const enemy of this.enemies) {
       if (enemy.incoming >= enemy.health) continue;
-      if (!isWithin(enemy.x - x, enemy.y - y, data.range)) continue;
-      let score = this.wayLeft(enemy);
-      if (slows && enemy.slowTicks > 0) score += 1_000_000;
-      if (score < bestScore) {
-        bestScore = score;
-        best = enemy;
+      if (!isWithin(enemy.x - x, enemy.y - y, range)) continue;
+      near.push({ enemy, score: this.wayLeft(enemy) + (slowTicks > 0 && enemy.slowTicks > 0 ? 1_000_000 : 0) });
+    }
+    // On a tie the one that came first goes first: the same order on every computer.
+    near.sort((a, b) => a.score - b.score || a.enemy.id - b.enemy.id);
+    const chosen: Enemy[] = [];
+    for (let round = 0; round < arrowsPerEnemy; round++) {
+      for (const { enemy } of near) {
+        if (chosen.length >= arrows) return chosen;
+        if (enemy.incoming + round * damage < enemy.health) chosen.push(enemy);
       }
     }
-    return best;
+    return chosen;
   }
 
   private centerX(cell: number): number {
@@ -589,6 +599,7 @@ export class Sim {
     this.away.forEach((a, i) => add((a ? 2 : 0) + (this.ready[i] ? 1 : 0)));
     for (const t of this.towers) {
       addText(t.kind);
+      addText(t.path ?? "");
       [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.aim].forEach(add);
     }
     for (const e of this.enemies) {
@@ -597,6 +608,7 @@ export class Sim {
     }
     for (const s of this.shots) {
       addText(s.kind);
+      addText(s.path ?? "");
       [s.id, s.level, s.target, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
@@ -614,7 +626,14 @@ export function footprintOf(field: Field, x: number, y: number): number[] {
 /** The middle of a tower, along one axis. */
 export const towerCenter = (corner: number) => (corner + TOWER_SIZE / 2) * CELL;
 
-export const upgradeCost = (tower: Tower) => TOWERS[tower.kind].upgradeCost[tower.level - 1] ?? 0;
+/** Whether its next level is a choice. */
+export const hasChoice = (tower: Tower) => TOWERS[tower.kind].paths.length > 0 && tower.level === maxLevel(tower.kind) - 1;
+
+export function upgradeCost(tower: Tower, path?: PathId): number {
+  const { upgradeCost: costs, paths } = TOWERS[tower.kind];
+  if (!hasChoice(tower)) return costs[tower.level - 1] ?? 0;
+  return (pathOf(tower.kind, path ?? null) ?? paths[0]!).cost;
+}
 
 export function healthInWave(kind: EnemyKind, wave: number): number {
   let health = ENEMIES[kind].health * 100;
@@ -623,6 +642,15 @@ export function healthInWave(kind: EnemyKind, wave: number): number {
 }
 
 const isWithin = (dx: number, dy: number, reach: number) => dx * dx + dy * dy <= reach * reach;
+
+/** Is this enemy on the line of the shot, from the tower through where it hit and on to the end of its range? */
+function isOnLine(enemy: Enemy, shot: Shot, range: number, width: number): boolean {
+  const [dx, dy] = [shot.toX - shot.fromX, shot.toY - shot.fromY];
+  const [ex, ey] = [enemy.x - shot.fromX, enemy.y - shot.fromY];
+  const length = Math.floor(Math.sqrt(dx * dx + dy * dy));
+  const along = ex * dx + ey * dy;
+  return along >= 0 && along <= range * length && Math.abs(ex * dy - ey * dx) <= width * length;
+}
 
 function stepLength(field: Field, from: number, to: number): number {
   const isDiagonal = cellX(field, from) !== cellX(field, to) && cellY(field, from) !== cellY(field, to);

@@ -2,7 +2,7 @@
 // commands in order. It knows no game rules: it only checks that a message has the right
 // shape. No Cloudflare and no Node in here, so it can be tested without a network.
 
-import { TOWER_KINDS } from "../src/config/gameData";
+import { TOWERS, TOWER_KINDS } from "../src/config/gameData";
 import { MAX_PLAYERS, isMapId, type MapId } from "../src/config/maps";
 import { cleanName, type FromRelay, type LoggedTurn, type Seat, type ToRelay } from "../src/net/protocol";
 import type { Command } from "../src/sim/sim";
@@ -298,14 +298,18 @@ export class Room {
 /** Copies only the fields we know, and signs it with the sender's own seat. */
 export function cleanCommand(value: unknown, player: number): Command | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, kind, x, y, id, to, amount } = value as Record<string, unknown>;
+  const { type, kind, x, y, id, to, amount, path } = value as Record<string, unknown>;
   const whole = (n: unknown): n is number => Number.isSafeInteger(n);
   switch (type) {
     case "build": {
       const known = TOWER_KINDS.find((k) => k === kind);
       return known && whole(x) && whole(y) ? { type, player, kind: known, x, y } : null;
     }
-    case "upgrade":
+    case "upgrade": {
+      if (!whole(id)) return null;
+      const known = TOWER_KINDS.flatMap((k) => TOWERS[k].paths).find((p) => p.id === path)?.id;
+      return known ? { type, player, id, path: known } : { type, player, id };
+    }
     case "sell":
       return whole(id) ? { type, player, id } : null;
     case "callWave":

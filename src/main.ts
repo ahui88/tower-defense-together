@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { towerUnder } from "./view/pick";
-import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, type TowerKind } from "./config/gameData";
+import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, type PathId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -10,11 +10,11 @@ import { CODE_LENGTH, CODE_LETTERS, cleanName, isCode, type ToRelay } from "./ne
 import { Session, type Socket } from "./net/session";
 import { Match } from "./sim/match";
 import { cellX, cellY, traceRoute } from "./sim/paths";
-import { towerCenter, type Command } from "./sim/sim";
+import { hasChoice, towerCenter, type Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
 import { MOOD_IDS, isMoodId, type MoodId } from "./view/moods";
 import { Stage, type Ghost, type Pending } from "./view/stage";
-import { GIFT, Hud, REFUSALS, REFUSED } from "./ui/hud";
+import { GIFT, Hud, PATH_KEYS, REFUSALS, REFUSED } from "./ui/hud";
 import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
 
 /** Set at build time. Friends need the same version, or their matches would differ. */
@@ -283,11 +283,17 @@ function call(): void {
   else send({ type: "callWave", player: me });
 }
 
-function upgrade(): void {
+function upgrade(path?: PathId): void {
   if (!selected || isPaused) return;
-  const refusal = match.sim.whyNotUpgrade(me, selected);
+  const refusal = match.sim.whyNotUpgrade(me, selected, path);
   if (refusal) hud.toast(REFUSALS[refusal]);
-  else send({ type: "upgrade", player: me, id: selected });
+  else send({ type: "upgrade", player: me, id: selected, ...(path && { path }) });
+}
+
+/** Q and E at the level where a tower offers two ways to go. */
+function choosePath(index: number): void {
+  const tower = match.sim.towers.find((t) => t.id === selected);
+  if (tower && hasChoice(tower)) upgrade(TOWERS[tower.kind].paths[index]?.id);
 }
 
 function sell(): void {
@@ -491,6 +497,7 @@ window.addEventListener("keydown", (event) => {
   switch (event.code) {
     case "Space": return call();
     case "KeyU": return upgrade();
+    case "KeyQ": case "KeyE": return choosePath(PATH_KEYS.indexOf(event.code.slice(3)));
     case "KeyX": case "Delete": return sell();
     case "KeyF": return toggleSpeed();
     case "KeyP": return togglePause();

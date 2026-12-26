@@ -1,14 +1,16 @@
 // TOWERS: weathered stone, iron and fire. The models come from art/build_towers.py and
 // art/build_people.py; this file puts them together and makes them move.
 //
-//   Bolt:   a square keep. Rangers, then veterans in mail, then a mage who lights up the arrows
+//   Bolt:   a square keep with one archer per level. Level 4 is a rune tower whose mage makes the
+//           arrows pierce, or a spiked fort with five archers who shoot together
 //   Cannon: a low round bastion. The gun turns, kicks back and smokes; its crew covers its ears
 //   Frost:  a slim ruin with ice growing out of its cracks and a shard floating in iron claws
 
 import { Color3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
-import { TOWERS, TOWER_KINDS, type TowerKind } from "../config/gameData";
+import { TOWERS, TOWER_KINDS, type PathId, type TowerKind } from "../config/gameData";
 import type { ModelFiles } from "./modelFiles";
 import { Copies } from "./models";
+import { makePlots } from "./plots";
 
 type Pose = "rest" | "draw" | "loose" | "cast";
 type Person = "ranger" | "guard" | "mage";
@@ -23,14 +25,21 @@ interface TowerInfo {
 const BUILDING: Record<TowerKind, string> = { bolt: "keep", cannon: "cannon", frost: "frost" };
 
 /** People are bigger than they'd really be, or you couldn't see them from up here. */
-const PERSON_SIZE = 0.52;
+const PERSON_SIZE = 0.5;
+
+/** Buildings leave a strip of their ground free, so neighbors don't melt into one big castle. */
+const SLIM = 0.8;
+/** And they are lower than built, so a tower hides less of the one behind it. */
+const LOW: Record<TowerKind, number> = { bolt: 0.65, cannon: 0.74, frost: 0.68 };
 
 /** Who stands where on the keep. */
-const CREW: { who: Person; x: number; z: number }[][] = [
-  [{ who: "ranger", x: -0.27, z: -0.2 }, { who: "ranger", x: 0.27, z: 0.2 }],
-  [{ who: "guard", x: -0.3, z: -0.27 }, { who: "guard", x: 0.32, z: -0.12 }, { who: "guard", x: -0.12, z: 0.32 }],
-  [{ who: "guard", x: -0.33, z: 0.1 }, { who: "guard", x: 0.3, z: -0.3 }, { who: "mage", x: -0.1, z: -0.3 }],
-];
+const CREW: Record<string, { who: Person; x: number; z: number }[]> = {
+  bolt1: [{ who: "ranger", x: 0, z: 0 }],
+  bolt2: [{ who: "guard", x: -0.3, z: -0.2 }, { who: "guard", x: 0.3, z: 0.2 }],
+  bolt3: [{ who: "guard", x: -0.38, z: 0.3 }, { who: "guard", x: 0.4, z: -0.12 }, { who: "guard", x: -0.24, z: -0.42 }],
+  "bolt4-pierce": [{ who: "guard", x: -0.42, z: 0.36 }, { who: "guard", x: 0.44, z: -0.02 }, { who: "guard", x: -0.42, z: -0.42 }, { who: "mage", x: 0.12, z: -0.42 }],
+  "bolt4-volley": [{ who: "guard", x: -0.42, z: 0.4 }, { who: "guard", x: 0.4, z: 0.12 }, { who: "guard", x: 0, z: 0 }, { who: "guard", x: -0.38, z: -0.3 }, { who: "guard", x: 0.36, z: -0.44 }],
+};
 
 /** Gunners stand behind the gun and walk around with it. */
 const GUNNERS: { x: number; z: number }[][] = [
@@ -78,6 +87,7 @@ export interface TowerLook {
   id: number;
   kind: TowerKind;
   level: number;
+  path: PathId | null;
   x: number;
   y: number;
   z: number;
@@ -94,34 +104,38 @@ export class TowerArt {
   readonly glows: Glow[] = [];
   readonly blasts: Blast[] = [];
   readonly splinter: Copies;
-  private readonly walls: Record<TowerKind, Copies[]>;
+  private readonly plots: Record<TowerKind, Copies>;
+  /** By look: "bolt1", "bolt4-volley", … */
+  private readonly walls: Record<string, Copies>;
   private readonly runes: Record<string, Copies>;
   /** Plain blocks hidden inside each tower. They throw the shadow, which saves thousands of triangles. */
-  private readonly shades: Record<TowerKind, Copies[]>;
+  private readonly shades: Record<string, Copies>;
   private readonly people = new Map<string, Copies>();
   private readonly guns: Copies[];
   private readonly shards: Copies[];
   private info = {} as Record<string, Record<string, TowerInfo>>;
   private readonly watches = new Map<number, Watch>();
-  /** Where the last shot of a tower left from, by the tower's middle. */
-  private readonly origins = new Map<string, [number, number, number]>();
+  /** Where the last shots of a tower left from, by the tower's middle. */
+  private readonly origins = new Map<string, [number, number, number][]>();
   private frame = 0;
   private readonly ice: StandardMaterial;
 
   constructor(private readonly files: ModelFiles, cloth: StandardMaterial) {
     const levels = [1, 2, 3];
-    const each = <T>(make: (kind: TowerKind) => T) =>
-      Object.fromEntries(TOWER_KINDS.map((kind) => [kind, make(kind)])) as Record<TowerKind, T>;
-    this.walls = each((kind) => levels.map((level) => files.painted(`${BUILDING[kind]}${level}`)));
+    const looks = TOWER_KINDS.flatMap((kind) => [...levels, ...TOWERS[kind].paths.map((path) => `4-${path.id}`)].map((look) => ({ kind, look })));
+    const each = (make: (kind: TowerKind, look: number | string) => Copies) =>
+      Object.fromEntries(looks.map(({ kind, look }) => [`${kind}${look}`, make(kind, look)]));
+    this.plots = makePlots(files, files.scene);
+    this.walls = each((kind, look) => files.painted(`${BUILDING[kind]}${look}`));
 
     const dark = files.material("inside");
     dark.diffuseColor = Color3.FromHexString("#120f0d"); // what you see through the window slits
-    this.shades = each((kind) => levels.map((level) => {
-      const block = shadeOf(kind, level, files.scene);
-      block.name = `${kind}Shade${level}`;
+    this.shades = each((kind, look) => {
+      const block = shadeOf(kind, look, files.scene);
+      block.name = `${kind}Shade${look}`;
       block.material = dark;
       return files.pool(new Copies(block, files.shadows));
-    }));
+    });
     const glowing = (name: string, hex: string) => {
       const material = files.material(name);
       material.disableLighting = true;
@@ -130,7 +144,7 @@ export class TowerArt {
     };
     const runes = glowing("runes", "#7fd8ff");
     this.runes = {
-      bolt3: files.model("keep3-glow", runes, false),
+      "bolt4-pierce": files.model("keep4-pierce-glow", runes, false),
       cannon3: files.model("cannon3-glow", glowing("embers", "#ff8a2a"), false),
       frost2: files.model("frost2-glow", runes, false),
       frost3: files.model("frost3-glow", runes, false),
@@ -168,13 +182,17 @@ export class TowerArt {
   }
 
   draw(tower: TowerLook, time: number): void {
-    const { id, kind, level, x, y, z, wait } = tower;
-    const info = this.info[BUILDING[kind]]![level]!;
-    this.walls[kind][level - 1]!.next().position.set(x, y, z);
-    this.shades[kind][level - 1]!.next().position.set(x, y, z);
-    this.runes[`${kind}${level}`]?.next().position.set(x, y, z);
+    const { id, kind, level, path, x, y, z, wait } = tower;
+    const look = `${level}${path ? `-${path}` : ""}`;
+    const info = this.info[BUILDING[kind]]![look]!;
+    this.plots[kind].next().position.set(x, 0.03, z);
+    for (const copies of [this.walls, this.shades, this.runes]) {
+      const part = copies[kind + look]?.next();
+      part?.position.set(x, y, z);
+      part?.scaling.set(SLIM, LOW[kind], SLIM);
+    }
     info.flames.forEach(([fx, fy, fz], i) => {
-      this.glows.push({ x: x + fx, y: y + fy, z: z + fz, isMagic: kind === "bolt" && level === 3 && i < 2, isFlame: true, seed: id * 7 + i });
+      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: path === "pierce" && i < 2, isFlame: true, seed: id * 7 + i });
     });
 
     let watch = this.watches.get(id);
@@ -186,20 +204,21 @@ export class TowerArt {
       watch.at = time;
     }
     watch.wait = wait;
-    const deck = y + info.deck;
-    if (kind === "bolt") this.drawArchers(tower, deck, watch, hasFired, time);
+    const deck = y + info.deck * LOW[kind];
+    if (kind === "bolt") this.drawArchers(tower, CREW[kind + look]!, deck, watch, hasFired, time);
     else if (kind === "cannon") this.drawGun(tower, deck, watch, hasFired, time);
     else this.drawIce(tower, deck, watch, time);
   }
 
-  private drawArchers({ id, level, x, z, facing, hasTarget, wait }: TowerLook, deck: number, watch: Watch, hasFired: boolean, time: number): void {
-    const team = CREW[level - 1]!;
+  private drawArchers({ id, path, x, z, facing, hasTarget, wait }: TowerLook, team: (typeof CREW)[string], deck: number, watch: Watch, hasFired: boolean, time: number): void {
+    const together = path === "volley";
     const archers = team.filter((p) => p.who !== "mage").length;
     const shooter = watch.shots % archers;
     if (hasFired) {
       // The one who was drawing lets go, and the next one gets ready.
-      const from = team[shooter]!;
-      this.origins.set(`${x},${z}`, [from.x + Math.sin(facing) * 0.4, deck + 1.5 * PERSON_SIZE, from.z + Math.cos(facing) * 0.4]);
+      const from = together ? team : [team[shooter]!];
+      this.origins.set(`${x},${z}`, from.map((p) =>
+        [p.x * SLIM + Math.sin(facing) * 0.4, deck + 1.5 * PERSON_SIZE, p.z * SLIM + Math.cos(facing) * 0.4]));
     }
     const { cooldown } = TOWERS.bolt;
     const isLoosing = wait > cooldown * 0.72;
@@ -207,17 +226,17 @@ export class TowerArt {
     team.forEach((person, i) => {
       let pose: Pose = "rest";
       if (person.who === "mage") pose = hasTarget && wait > cooldown * 0.35 ? "cast" : "rest";
-      else if (isLoosing && i === shooter) pose = "loose";
-      else if (isDrawing && i === (watch.shots + 1) % archers) pose = "draw";
+      else if (isLoosing && (together || i === shooter)) pose = "loose";
+      else if (isDrawing && (together || i === (watch.shots + 1) % archers)) pose = "draw";
       // Standing still, they look around a little, each in their own rhythm.
       const turn = facing + (hasTarget ? 0 : Math.sin(time * 0.35 + id * 2.1 + i * 1.7) * 0.7);
-      this.placePerson(`${person.who}-${pose}`, x + person.x, deck + Math.sin(time * 1.6 + i * 2 + id) * 0.006, z + person.z, turn);
+      this.placePerson(`${person.who}-${pose}`, x + person.x * SLIM, deck + Math.sin(time * 1.6 + i * 2 + id) * 0.006, z + person.z * SLIM, turn);
       if (person.who !== "mage") return;
       const [sx, sy, sz] = STAFF[pose === "cast" ? "cast" : "rest"];
       this.glows.push({
-        x: x + person.x + (sx * Math.cos(turn) + sz * Math.sin(turn)) * PERSON_SIZE,
+        x: x + person.x * SLIM + (sx * Math.cos(turn) + sz * Math.sin(turn)) * PERSON_SIZE,
         y: deck + sy * PERSON_SIZE,
-        z: z + person.z + (-sx * Math.sin(turn) + sz * Math.cos(turn)) * PERSON_SIZE,
+        z: z + person.z * SLIM + (-sx * Math.sin(turn) + sz * Math.cos(turn)) * PERSON_SIZE,
         isMagic: true, isFlame: false, seed: id * 7 + 5,
       });
     });
@@ -225,9 +244,9 @@ export class TowerArt {
 
   private drawGun({ id, level, x, z, facing, hasTarget, wait }: TowerLook, deck: number, watch: Watch, hasFired: boolean, time: number): void {
     const [sin, cos] = [Math.sin(facing), Math.cos(facing)];
-    const [forward, up] = MUZZLE[level - 1]!;
+    const [forward, up] = MUZZLE[level - 1]!.map((n) => n * SLIM) as [number, number];
     if (hasFired) {
-      this.origins.set(`${x},${z}`, [sin * forward, deck + up, cos * forward]);
+      this.origins.set(`${x},${z}`, [[sin * forward, deck + up, cos * forward]]);
       this.blasts.push({ x: x + sin * (forward + 0.1), y: deck + up, z: z + cos * (forward + 0.1), facing, level });
     }
     // Thrown back at once, pushed forward again slowly.
@@ -236,11 +255,13 @@ export class TowerArt {
     const gun = this.guns[level - 1]!.next();
     gun.position.set(x - sin * kick * 0.17, deck, z - cos * kick * 0.17);
     gun.rotation.set(-kick * 0.09, facing, 0);
-    if (level === 3) this.glows.push({ x, y: deck + 0.62, z, isMagic: false, isFlame: false, seed: id, size: 0.6 });
+    gun.scaling.setAll(SLIM);
+    if (level === 3) this.glows.push({ x, y: deck + 0.62 * SLIM, z, isMagic: false, isFlame: false, seed: id, size: 0.6 });
 
     const { cooldown } = TOWERS.cannon;
     const isFiring = (hasTarget && wait < cooldown * 0.3) || wait > cooldown * 0.72;
-    GUNNERS[level - 1]!.forEach((spot, i) => {
+    GUNNERS[level - 1]!.forEach(({ x: side, z: back }, i) => {
+      const spot = { x: side * SLIM, z: back * SLIM };
       const looks = facing + (hasTarget ? 0 : Math.sin(time * 0.3 + id + i * 2.4) * 0.5);
       this.placePerson(`gunner-${isFiring && i === 0 ? "fire" : "rest"}`,
         x + spot.x * cos + spot.z * sin, deck + Math.sin(time * 1.4 + i * 2 + id) * 0.006, z - spot.x * sin + spot.z * cos, looks);
@@ -250,19 +271,19 @@ export class TowerArt {
   private drawIce({ id, level, x, z }: TowerLook, deck: number, watch: Watch, time: number): void {
     const since = time - watch.at;
     const pulse = Math.max(0, 1 - since / 0.5);
-    const high = deck + 0.42 + level * 0.07 + Math.sin(time * 1.3 + id) * 0.035;
+    const high = deck + (0.42 + level * 0.07) * LOW.frost + Math.sin(time * 1.3 + id) * 0.035;
     const shard = this.shards[level - 1]!.next();
     shard.position.set(x, high, z);
     shard.rotation.y = time * 0.5 + id;
-    shard.scaling.setAll(1 + pulse * 0.16);
+    shard.scaling.setAll((1 + pulse * 0.16) * SLIM);
     // A preview (id 0 or less) must not move the shots of the tower it hovers over.
-    if (id > 0) this.origins.set(`${x},${z}`, [0, high + 0.2, 0]);
+    if (id > 0) this.origins.set(`${x},${z}`, [[0, high + 0.2, 0]]);
     this.glows.push({ x, y: high, z, isMagic: true, isFlame: false, seed: id * 7, size: 1 + level * 0.25 + pulse * 1.2 });
     const splinters = [0, 3, 6][level - 1]!;
     for (let i = 0; i < splinters; i++) {
       const angle = (i * Math.PI * 2) / splinters + time * 0.9 + id;
       const splinter = this.splinter.next();
-      const far = 0.44 + pulse * 0.25;
+      const far = (0.44 + pulse * 0.25) * SLIM;
       splinter.position.set(x + Math.cos(angle) * far, high + Math.sin(time * 1.7 + i * 2) * 0.09, z + Math.sin(angle) * far);
       splinter.rotation.set(0.3, -angle, 0.35);
       splinter.scaling.setAll(0.85);
@@ -277,13 +298,16 @@ export class TowerArt {
   }
 
   /** Where the latest shot of the tower standing here came from, measured from its middle. */
-  originOf(x: number, z: number): [number, number, number] {
-    return this.origins.get(`${x},${z}`) ?? [0, 2, 0];
+  originOf(x: number, z: number, shot: number): [number, number, number] {
+    const all = this.origins.get(`${x},${z}`) ?? [[0, 2, 0]];
+    return all[shot % all.length]!; // the arrows of one volley have numbers in a row
   }
 }
 
 /** A rough copy of a tower's outline, slightly smaller, so it stays hidden inside. */
-function shadeOf(kind: TowerKind, level: number, scene: Scene): Mesh {
+function shadeOf(kind: TowerKind, look: number | string, scene: Scene): Mesh {
+  const level = typeof look === "number" ? look : 4;
+  const isVolley = look === "4-volley";
   const parts: Mesh[] = [];
   const add = (mesh: Mesh, x: number, y: number, z: number) => {
     mesh.position.set(x, y, z);
@@ -293,10 +317,10 @@ function shadeOf(kind: TowerKind, level: number, scene: Scene): Mesh {
   const round = (bottom: number, top: number, height: number) =>
     MeshBuilder.CreateCylinder("p", { diameterBottom: bottom, diameterTop: top, height, tessellation: 12 }, scene);
   if (kind === "bolt") {
-    const top = [1.2, 1.55, 1.95][level - 1]!;
+    const top = isVolley ? 2.0 : [1.2, 1.55, 1.95, 2.3][level - 1]!;
     add(box(1.36, top), 0, top / 2, 0);
     add(box(1.62, 0.1), 0, top + 0.04, 0);
-    if (level === 3) {
+    if (level >= 3 && !isVolley) {
       add(round(0.44, 0.44, 0.8), 0.62, top + 0.45, 0.62);
       add(round(0.7, 0, 0.72), 0.62, top + 1.22, 0.62);
     }

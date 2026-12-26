@@ -15,11 +15,11 @@ describe("clicking a tower", () => {
       for (const tower of sim.towers) tower.level = 3;
       const view = fitField(sim.field, w, h, 60, 100);
       const point = (at: number[], height: number) => toScreen(view, at[0]! + 1 - sim.field.width / 2, height, sim.field.length / 2 - at[1]! - 1);
-      for (const height of [0.5, 1.5, 2.8]) {
+      for (const height of [0.5, 1.3, 1.9]) {
         const p = point(near!, height);
         expect(towerUnder(sim, view, p.x, p.y)?.id).toBe(sim.towers[1]!.id);
       }
-      const roof = point(far!, 2.9);
+      const roof = point(far!, 1.95);
       expect(towerUnder(sim, view, roof.x, roof.y)?.id).toBe(sim.towers[0]!.id);
     }
   });
