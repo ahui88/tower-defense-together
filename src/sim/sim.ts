@@ -103,8 +103,8 @@ export type Phase = "ready" | "break" | "wave" | "won" | "lost";
 
 /** Things worth showing. Never read by the rules. */
 export type SimEvent =
-  /** With `from`, it flew on through, away from there. */
-  | { type: "hit"; kind: TowerKind; x: number; y: number; from?: { x: number; y: number } }
+  /** `struck`: the enemies it hurt. With `isThrough`, it flew on past the target. */
+  | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
   | { type: "gift"; from: number; to: number; amount: number }
@@ -472,12 +472,15 @@ export class Sim {
     const { damage, splash, slow, slowTicks, pierce } = statsOf(shot.kind, shot.level, shot.path);
     const target = this.enemyById.get(shot.target);
     if (target) target.incoming -= damage;
-    this.events.push({ type: "hit", kind: shot.kind, x: shot.toX, y: shot.toY, ...(pierce > 0 && { from: { x: shot.fromX, y: shot.fromY } }) });
 
     const struck = splash > 0
       ? this.enemies.filter((e) => isWithin(e.x - shot.toX, e.y - shot.toY, splash))
       : pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, statsOf(shot.kind, shot.level, shot.path).range, pierce))
       : target ? [target] : [];
+    this.events.push({
+      type: "hit", kind: shot.kind, shot: shot.id, x: shot.toX, y: shot.toY, from: { x: shot.fromX, y: shot.fromY },
+      struck: struck.map((e) => e.id), isThrough: pierce > 0,
+    });
     for (const enemy of struck) {
       if (slow > 0 && slow >= enemy.slow) {
         enemy.slow = slow;

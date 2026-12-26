@@ -45,10 +45,6 @@ export class Models {
   readonly towers: Record<TowerKind, { base: Copies; head: Copies }[]>;
   readonly enemies: Record<EnemyKind, Copies>;
   readonly shots: Record<TowerKind, Copies>;
-  /** An arrow lying along z, and the air it cuts. */
-  readonly arrow: Copies;
-  readonly magicArrow: Copies;
-  readonly trail: Copies;
   readonly rain: Copies;
   readonly crumbs: Copies;
   readonly dirt: Copies;
@@ -87,13 +83,6 @@ export class Models {
       [this.box(0.08, 1.5, 0.08), "#f4ead2", 0, 0.75],
       [this.box(0.06, 0.36, 0.6), color, 0, 1.3, 0.32],
     ]));
-    this.arrow = this.painted3d("arrow", [
-      [this.box(0.035, 0.035, 0.5), "#8a6a42"], [this.cone(0.09, 0.13, 4), "#d5dade", 0, 0, 0.3, Math.PI / 2],
-      [this.box(0.11, 0.012, 0.13), "#e8e2d2", 0, 0, -0.2], [this.box(0.012, 0.11, 0.13), "#e8e2d2", 0, 0, -0.2],
-    ]);
-    this.magicArrow = this.solid("magicArrow", this.box(0.07, 0.07, 0.62), "#d6f5ff");
-    this.trail = this.solid("trail", this.box(1, 1, 1), "#ffffff");
-    (this.trail.mesh.material as StandardMaterial).alpha = 0.28;
     this.rain = this.solid("rain", this.box(0.018, 0.7, 0.018), "#c3d2dc");
     (this.rain.mesh.material as StandardMaterial).alpha = 0.4;
     this.crumbs = this.painted3d("crumb", [[this.box(0.05, 0.05, 0.17), "#c2b591"]]);

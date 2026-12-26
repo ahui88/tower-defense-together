@@ -11,6 +11,7 @@ import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
+import { Arrows, chance } from "./arrows";
 import { BUILDS, EnemyArt, LAYER } from "./enemyArt";
 import { Landmarks } from "./landmarks";
 import { ModelFiles } from "./modelFiles";
@@ -42,15 +43,15 @@ interface Effect {
   x: number;
   y: number;
   z: number;
-  /** Where an arrow flies on to. */
-  toX?: number;
-  toZ?: number;
+  /** Where a piercing arrow flies on to, and whom it meets on the way: [how far along, who]. */
+  to?: Vector3;
+  meets?: [at: number, id: number][];
   /** 0 when it starts, 1 when it's over. */
   age: number;
 }
 
 /** In seconds. */
-const LIFE: Record<Effect["kind"], number> = { splash: 0.7, frost: 0.9, crumbs: 0.5, flash: 0.16, streak: 0.22 };
+const LIFE: Record<Effect["kind"], number> = { splash: 0.7, frost: 0.9, crumbs: 0.5, flash: 0.16, streak: 0.18 };
 const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].map((hex) => Color3.FromHexString(hex)) as [Color3, Color3, Color3, Color3];
 
 const HEAD_HEIGHT = (level: number) => 0.65 + Math.min(level, 3) * 0.25;
@@ -70,6 +71,7 @@ export class Stage {
   private readonly shadows: ShadowGenerator;
   private readonly towers: TowerArt;
   private readonly enemies: EnemyArt;
+  private readonly arrows: Arrows;
   private readonly landmarks: Landmarks;
   private gates: [number, number, number][] = [];
   private shrine: { spot: [number, number, number]; size: number } = { spot: [0, 0, 0], size: 1 };
@@ -132,6 +134,7 @@ export class Stage {
     this.cloth = files.material("people");
     this.towers = new TowerArt(files, this.cloth);
     this.enemies = new EnemyArt(files, this.cloth);
+    this.arrows = this.enemies.arrows = new Arrows(files, this.cloth, scene);
     this.landmarks = new Landmarks(files);
     this.models.pools.push(...files.pools);
     this.smoke = new Smoke(scene);
@@ -183,6 +186,7 @@ export class Stage {
     this.cloth.emissiveColor.set(mood.people, mood.people, mood.people);
     this.towers.setMood(mood.fire);
     this.smoke.setMood(mood.smoke);
+    this.arrows.setMood(mood.smoke);
     this.aimSun();
   }
 
@@ -343,21 +347,15 @@ export class Stage {
     this.towers.clear();
     this.enemies.clear();
     this.smoke.clear();
+    this.arrows.clear();
     this.routeSource = null;
   }
 
   /** Called after each tick with what happened in it. */
   notice(events: readonly SimEvent[]): void {
     for (const event of events) {
-      if (event.type === "hit" && event.from) {
-        // A piercing arrow flies on to the end of its range.
-        const [dx, dy] = [event.x - event.from.x, event.y - event.from.y];
-        const reach = Math.max(1, Math.hypot(dx, dy));
-        const far = Math.max(1, statsOf("bolt", 4, "pierce").range / reach);
-        this.effects.push({
-          kind: "streak", age: 0, y: this.low + 0.5, x: worldX(this.field, event.x), z: worldZ(this.field, event.y),
-          toX: worldX(this.field, event.from.x + dx * far), toZ: worldZ(this.field, event.from.y + dy * far),
-        });
+      if (event.type === "hit" && event.kind === "bolt") {
+        if (this.hasModels) this.landArrow(event);
       } else if (event.type === "hit" && event.kind !== "bolt") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         const isFire = event.kind === "cannon";
@@ -380,6 +378,56 @@ export class Stage {
     }
   }
 
+  /** An arrow arrives: it sticks in someone or in the ground, or flies on through. */
+  private landArrow({ shot, x: hitX, y: hitY, from, struck, isThrough }: SimEvent & { type: "hit" }): void {
+    const [x, z] = [worldX(this.field, hitX), worldZ(this.field, hitY)];
+    const [dx, dy] = [hitX - from.x, hitY - from.y];
+    const yaw = Math.atan2(dx, -dy);
+    if (!isThrough) {
+      const pitch = 0.3 + chance(shot, 5) * 0.25;
+      for (const id of struck) this.enemies.struck(id, yaw, pitch, shot, true);
+      if (struck.length === 0) this.groundArrow(x, z, yaw, false);
+      else this.dust(x, this.low + 0.75, z, yaw);
+      return;
+    }
+    const reach = Math.max(1, Math.hypot(dx, dy));
+    const far = Math.max(1.05, statsOf("bolt", 4, "pierce").range / reach);
+    const [toX, toZ] = [worldX(this.field, from.x + dx * far), worldZ(this.field, from.y + dy * far)];
+    const past = reach * (far - 1);
+    const meets = struck.map((id): [number, number] => {
+      const track = this.enemies.spotOf(id);
+      if (!track) return [0, id];
+      return [(((track.x - x) * Math.sin(yaw) + (track.z - z) * Math.cos(yaw)) * CELL) / past, id];
+    });
+    this.effects.push({ kind: "streak", age: 0, x, y: this.pierceHeight, z, to: new Vector3(toX, 0.04, toZ), meets });
+  }
+
+  /** Low enough to hit, high enough to clear the river's banks. */
+  private get pierceHeight(): number {
+    return Math.max(this.low + 0.75, 0.16);
+  }
+
+  /** Stands an arrow in the ground, unless it fell in the river. */
+  private groundArrow(x: number, z: number, yaw: number, isHeavy: boolean): void {
+    const { field } = this;
+    const [cx, cy] = [Math.floor(x + field.width / 2), Math.floor(field.length / 2 - z)];
+    const isInside = cx >= 0 && cy >= 0 && cx < field.width && cy < field.length;
+    if (field.isFixed && isInside && field.ground[cy * field.width + cx] === ROAD) {
+      this.smoke.add({ x, y: this.low + 0.1, z, dx: 0, dy: 0.5, dz: 0, size: 0.12, grow: 0.3, life: 0.4, color: MIST, alpha: 0.6 });
+      return;
+    }
+    this.arrows.stand(x, 0.17, z, yaw, isHeavy ? 0.42 : 0.75, isHeavy);
+    this.dust(x, 0.08, z, yaw);
+  }
+
+  /** A pinch of dirt, thrown the way the arrow flew. */
+  private dust(x: number, y: number, z: number, yaw: number): void {
+    for (let i = 0; i < 2; i++) {
+      const way = yaw + (i - 0.5) * 1.1;
+      this.smoke.add({ x, y, z, dx: Math.sin(way) * 0.9, dy: 0.25, dz: Math.cos(way) * 0.9, size: 0.08, grow: 0.24, life: 0.38, color: DUST, alpha: 0.6 });
+    }
+  }
+
   /**
    * @param alpha how far we are between the last tick and the next, 0 to 1
    * @param seconds since the last frame
@@ -396,6 +444,7 @@ export class Stage {
     this.camera.setTarget(new Vector3(view.x, 0, view.z));
     for (const pool of this.models.pools) pool.reset();
     this.towers.beginFrame();
+    this.arrows.beginFrame(view.distance);
 
     this.drawRoute(sim, ghost);
     this.drawTowers(sim, ghost, selected);
@@ -408,7 +457,10 @@ export class Stage {
     this.drawShots(sim, alpha);
     this.drawEffects(seconds);
     this.drawCore(seconds);
-    if (this.hasModels) this.enemies.endFrame(seconds);
+    if (this.hasModels) {
+      this.enemies.endFrame(seconds);
+      this.arrows.endFrame(seconds);
+    }
     for (const blast of this.towers.blasts) this.blast(blast);
     this.smoke.draw(seconds, view.yaw);
     this.fires.draw(this.towers.glows, this.mood.fire, this.time, view.yaw);
@@ -526,7 +578,7 @@ export class Stage {
       }
       if (enemy.health < enemy.maxHealth) {
         const width = enemy.kind === "brute" ? 1.1 : 0.8;
-        const height = BUILDS[enemy.kind].bar;
+        const height = BUILDS[enemy.kind].bar + 0.25; // clear of the arrows in its back
         const part = enemy.health / enemy.maxHealth;
         this.placeBar(this.models.barBack.next(), x, this.low + height, z, width + 0.08, 0.2, towardCamera);
         const shift = (-width * (1 - part)) / 2;
@@ -562,7 +614,7 @@ export class Stage {
     for (const shot of sim.shots) {
       const t = Math.min(1, (shot.ticks - shot.ticksLeft + alpha) / shot.ticks);
       if (this.hasModels) {
-        if (shot.kind === "bolt") this.drawArrow(shot, t);
+        if (shot.kind === "bolt") this.drawArrow(sim, shot, t);
         else this.drawLob(shot, t);
         continue;
       }
@@ -574,29 +626,12 @@ export class Stage {
     }
   }
 
-  private drawArrow(shot: Shot, t: number): void {
+  private drawArrow(sim: Sim, shot: Shot, t: number): void {
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
     const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
-    const from = new Vector3(towerX + ox, oy, towerZ + oz);
-    const path = new Vector3(worldX(this.field, shot.toX), this.low + 0.5, worldZ(this.field, shot.toY)).subtractInPlace(from);
-    const reach = Math.max(0.01, path.length());
-    // Arrows rise a little before they fall.
-    const lift = reach * 0.09;
-    const isMagic = shot.path === "pierce";
-    const arrow = (isMagic ? this.models.magicArrow : this.models.arrow).next();
-    arrow.position.copyFrom(from).addInPlace(path.scale(t));
-    arrow.position.y += Math.sin(t * Math.PI) * lift;
-    const slope = path.y + Math.cos(t * Math.PI) * Math.PI * lift;
-    arrow.rotation.set(-Math.atan2(slope, Math.hypot(path.x, path.z)), Math.atan2(path.x, path.z), 0);
-    if (isMagic) arrow.scaling.set(0.8, 0.8, 1.5);
-    else arrow.scaling.setAll(1.15);
-
-    const trail = this.models.trail.next();
-    const long = Math.min(t * reach, isMagic ? 1.9 : 1.1);
-    trail.rotation.copyFrom(arrow.rotation);
-    trail.scaling.set(isMagic ? 0.05 : 0.035, isMagic ? 0.05 : 0.035, long);
-    trail.position.copyFrom(arrow.position).subtractInPlace(path.scale((long / 2 + 0.2) / reach));
-    if (isMagic) this.towers.glows.push({ x: arrow.position.x, y: arrow.position.y, z: arrow.position.z, isMagic: true, isFlame: false, seed: shot.id });
+    const target = sim.enemy(shot.target);
+    const high = shot.path === "pierce" ? this.pierceHeight : this.low + (target ? this.enemies.chestOf(target.kind) : 0.2);
+    this.arrows.drawShot(shot, t, new Vector3(towerX + ox, oy, towerZ + oz), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
   }
 
   /** An iron ball trailing smoke, or a spinning splinter trailing cold. */
@@ -660,27 +695,27 @@ export class Stage {
     for (const effect of this.effects) {
       effect.age += seconds / LIFE[effect.kind];
       const { x, y, z, age } = effect;
-      if (age >= 1) continue;
+      if (age >= 1) {
+        if (effect.to) this.groundArrow(effect.to.x, effect.to.z, Math.atan2(effect.to.x - x, effect.to.z - z), true);
+        continue;
+      }
       const fade = 1 - age;
       if (effect.kind === "flash") {
         glows.push({ x, y, z, isMagic: false, isFlame: true, seed: x, size: 1.6 * fade });
         continue;
       }
       if (effect.kind === "streak") {
-        const [dx, dz] = [effect.toX! - x, effect.toZ! - z];
-        const far = Math.hypot(dx, dz);
-        const [px, pz] = [x + dx * age, z + dz * age];
-        const high = y + Math.min(1, age * 10) * (0.55 - y); // up out of the river, over the land
-        const arrow = this.models.magicArrow.next();
-        arrow.position.set(px, high, pz);
-        arrow.rotation.set(0, Math.atan2(dx, dz), 0);
-        arrow.scaling.set(0.8, 0.8, 1.5);
-        const trail = this.models.trail.next();
-        const long = Math.max(0.01, Math.min(2.6, far * age));
-        trail.rotation.copyFrom(arrow.rotation);
-        trail.scaling.set(0.05, 0.05, long);
-        trail.position.set(px - (dx / Math.max(0.01, far)) * long / 2, high, pz - (dz / Math.max(0.01, far)) * long / 2);
-        glows.push({ x: px, y: high, z: pz, isMagic: true, isFlame: false, seed: x, size: 1.6 * Math.min(1, fade * 3) });
+        const { to, meets } = effect as Required<Effect>;
+        const yaw = Math.atan2(to.x - x, to.z - z);
+        // It meets them one after another, not all at once.
+        effect.meets = meets.filter(([at, id]) => {
+          if (at > age) return true;
+          const spot = this.enemies.spotOf(id);
+          this.enemies.struck(id, yaw, 0, id, false);
+          if (spot) this.dust(spot.x, y + 0.1, spot.z, yaw);
+          return false;
+        });
+        this.arrows.drawThrough(new Vector3(x, y, z), to, age);
         continue;
       }
       // Bone, earth or ice flying about.

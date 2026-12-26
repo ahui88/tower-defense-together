@@ -4,6 +4,21 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-26: Arrows that land (preview only)
+
+**Asked (Anthony):** spacing is better; make the arrows cooler and less like a cartoon.
+
+**Built**
+- Thin arrows with steel heads and worn feathers, a curved wisp of air in place of the white bar, gravity, spin and a quiver off the bow. Volleys ripple and arc.
+- Arrows stick in enemies and fall with them, enemies flinch, misses stand in the ground, and the river swallows its own.
+- Bolt shots fly faster: 16 to 20 cells a second, piercing 22 to 28. `npm run balance -- lab` shows hardly any change.
+
+**Learned (concepts)**
+- *The hit sells the shot:* a flight lasts a quarter of a second, so what you remember is what happens when it lands.
+- *Real, but readable:* true-to-size arrows vanish from the normal camera, so they grow a little as you zoom out.
+
+---
+
 ## 2026-12-26: Room to breathe, and a choice (preview only)
 
 **Decided (Anthony)**

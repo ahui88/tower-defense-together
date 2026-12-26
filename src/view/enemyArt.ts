@@ -1,8 +1,9 @@
 // ENEMIES: a warband in bone masks. Each kind has eight pictures of its walk (art/build_enemies.py),
 // chosen by how far it has walked, so feet don't slide and a slowed enemy also steps slower.
 
-import { Color3, type StandardMaterial } from "../core/babylon";
+import { Color3, Quaternion, Vector3, type StandardMaterial } from "../core/babylon";
 import type { EnemyKind } from "../config/gameData";
+import { chance, type Arrows } from "./arrows";
 import type { ModelFiles } from "./modelFiles";
 import type { Copies } from "./models";
 import type { Glow } from "./towerArt";
@@ -28,15 +29,33 @@ interface Build {
   bar: number;
   /** Seconds to fall over. */
   fall: number;
+  /** Where arrows hit: height and thickness of the body, in cells. */
+  chest: number;
+  girth: number;
+  /** How far a hit shoves it. */
+  shove: number;
+  /** Arrows it can carry before the oldest breaks off. */
+  arrows: number;
 }
 
 export const BUILDS: Record<EnemyKind, Build> = {
-  walker: { size: 0.66, round: 0.86, eyes: [1.05, 0.44], bar: 1.5, fall: 0.4 },
-  runner: { size: 0.8, round: 1.14, eyes: [0.92, 0.5], bar: 1.35, fall: 0.3 },
-  brute: { size: 0.64, round: 0.93, eyes: [1.36, 0.5], bar: 2.05, fall: 0.7 },
+  walker: { size: 0.66, round: 0.86, eyes: [1.05, 0.44], bar: 1.5, fall: 0.4, chest: 0.78, girth: 0.17, shove: 0.1, arrows: 4 },
+  runner: { size: 0.8, round: 1.14, eyes: [0.92, 0.5], bar: 1.35, fall: 0.3, chest: 0.66, girth: 0.12, shove: 0.13, arrows: 3 },
+  brute: { size: 0.64, round: 0.93, eyes: [1.36, 0.5], bar: 2.05, fall: 0.7, chest: 1.1, girth: 0.36, shove: 0.035, arrows: 8 },
 };
 
+/** An arrow in a body, measured from its feet as if it faced forward. */
+interface Stuck {
+  spot: Vector3;
+  yaw: number;
+  pitch: number;
+}
+
 interface Track {
+  stuck: Stuck[];
+  /** The last hit: which way it pushes, and seconds since. */
+  push: number;
+  hurt: number;
   kind: EnemyKind;
   x: number;
   z: number;
@@ -60,6 +79,9 @@ export class EnemyArt {
   private readonly tracks = new Map<number, Track>();
   private fallen: Fallen[] = [];
   private frame = 0;
+
+  /** Set by the stage: the arrows need the enemies' layer, and the enemies carry the arrows. */
+  arrows!: Arrows;
 
   constructor(files: ModelFiles, hide: StandardMaterial) {
     const walk = (kind: EnemyKind) => Array.from({ length: STEPS }, (_, i) => files.model(`${kind}-${i}`, hide, true));
@@ -90,14 +112,20 @@ export class EnemyArt {
     const build = BUILDS[kind];
     let track = this.tracks.get(id);
     // Each starts somewhere else in its walk, or they'd march like toy soldiers.
-    if (!track) this.tracks.set(id, (track = { kind, x, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
+    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, x, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
     track.walked += Math.hypot(x - track.x, z - track.z);
     [track.x, track.z, track.facing, track.seen] = [x, z, facing, this.frame];
     const step = Math.floor((track.walked / build.round) * STEPS) % STEPS;
     const body = this.steps[kind][step]!.next();
-    body.position.set(x, y, z);
-    body.rotation.set(0, facing, 0);
+    // Struck, it lurches with the blow and catches itself.
+    const jolt = track.hurt < 0.3 ? Math.sin((track.hurt / 0.3) * Math.PI) * (1 - track.hurt / 0.3) : 0;
+    const [px, pz] = [Math.sin(track.push) * jolt * build.shove * 1.6, Math.cos(track.push) * jolt * build.shove * 1.6];
+    const turn = track.push - facing;
+    const pose = Quaternion.RotationYawPitchRoll(facing, Math.cos(turn) * jolt * build.shove * 3.2, -Math.sin(turn) * jolt * build.shove * 3.2);
+    body.position.set(x + px, y, z + pz);
+    body.rotationQuaternion = pose;
     body.scaling.setAll(build.size);
+    for (const { spot, yaw, pitch } of track.stuck) this.arrows.drawStuck(pose, x + px, y, z + pz, spot, yaw, pitch);
     const outline = this.hidden[kind][step]!.next();
     outline.position.set(x, y + 0.14, z); // out of the water, which hides nothing
     outline.rotation.set(0, facing, 0);
@@ -106,6 +134,36 @@ export class EnemyArt {
       const [up, forward] = build.eyes;
       glows.push({ x: x + Math.sin(facing) * forward, y: y + up, z: z + Math.cos(facing) * forward, isMagic: false, isFlame: false, seed: id, size: kind === "brute" ? 0.32 : 0.22 });
     }
+  }
+
+  /** An arrow hits. @param yaw the way it flew @param sticks or went right through */
+  struck(id: number, yaw: number, pitch: number, seed: number, sticks: boolean): void {
+    const track = this.tracks.get(id);
+    if (!track) return;
+    const { chest, girth, arrows } = BUILDS[track.kind];
+    track.push = yaw;
+    track.hurt = 0;
+    if (!sticks) return;
+    const turn = yaw - track.facing + (chance(seed, 2) - 0.5) * 0.5;
+    const side = (chance(seed, 3) - 0.5) * girth;
+    const back = girth + 0.13; // most of the shaft stands out toward the archer
+    const spot = new Vector3(
+      -Math.sin(turn) * back + Math.cos(turn) * side,
+      chest * (0.86 + chance(seed, 4) * 0.3) + Math.sin(pitch) * back,
+      -Math.cos(turn) * back - Math.sin(turn) * side,
+    );
+    track.stuck.push({ spot, yaw: turn, pitch });
+    if (track.stuck.length > arrows) track.stuck.shift();
+  }
+
+  /** Where it was last drawn. */
+  spotOf(id: number): { x: number; z: number } | undefined {
+    return this.tracks.get(id);
+  }
+
+  /** How high to aim at one. */
+  chestOf(kind: EnemyKind): number {
+    return BUILDS[kind].chest;
   }
 
   /** The rules took one away here. It falls where we last drew it. */
@@ -122,15 +180,19 @@ export class EnemyArt {
   }
 
   endFrame(seconds: number): void {
+    for (const track of this.tracks.values()) track.hurt += seconds;
     for (const body of this.fallen) {
       body.age += seconds;
       const { size, fall, round } = BUILDS[body.kind];
       const t = Math.min(1, body.age / fall);
       const sink = Math.max(0, (body.age - fall - LIES * 0.45) / (LIES * 0.55));
       const copy = this.steps[body.kind][Math.floor((body.walked / round) * STEPS) % STEPS]!.next();
-      copy.rotation.set(0, body.facing, body.side * t * t * 1.5);
+      const pose = Quaternion.RotationYawPitchRoll(body.facing, 0, body.side * t * t * 1.5);
+      copy.rotationQuaternion = pose;
       copy.position.set(body.x, body.y + t * 0.1 - sink * 0.5, body.z);
       copy.scaling.setAll(size * (1 - sink * 0.25));
+      const { x, y, z } = copy.position;
+      for (const { spot, yaw, pitch } of body.stuck) this.arrows.drawStuck(pose, x, y, z, spot, yaw, pitch);
     }
     this.fallen = this.fallen.filter((body) => body.age < BUILDS[body.kind].fall + LIES);
     // Forget those who got through.

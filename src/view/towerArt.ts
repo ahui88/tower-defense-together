@@ -217,8 +217,11 @@ export class TowerArt {
     if (hasFired) {
       // The one who was drawing lets go, and the next one gets ready.
       const from = together ? team : [team[shooter]!];
-      this.origins.set(`${x},${z}`, from.map((p) =>
-        [p.x * SLIM + Math.sin(facing) * 0.4, deck + 1.5 * PERSON_SIZE, p.z * SLIM + Math.cos(facing) * 0.4]));
+      this.origins.set(`${x},${z}`, from.map((p) => {
+        // Arrows first show at the edge of the roof, or those from the back row would cut through the wall.
+        const ahead = Math.max(0.4, 0.8 - (p.x * Math.sin(facing) + p.z * Math.cos(facing)) * SLIM);
+        return [p.x * SLIM + Math.sin(facing) * ahead, deck + 1.5 * PERSON_SIZE, p.z * SLIM + Math.cos(facing) * ahead];
+      }));
     }
     const { cooldown } = TOWERS.bolt;
     const isLoosing = wait > cooldown * 0.72;

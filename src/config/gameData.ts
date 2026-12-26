@@ -80,14 +80,14 @@ export const TOWERS: Record<TowerKind, TowerData> = {
     paths: [
       {
         id: "pierce", name: "Piercing arrows", about: "Goes through everyone in line, and reaches farther",
-        cost: 90, damage: 45, range: cells(6), shotSpeed: cellsPerSecond(22), arrows: 1, arrowsPerEnemy: 1, pierce: cells(0.5),
+        cost: 90, damage: 45, range: cells(6), shotSpeed: cellsPerSecond(28), arrows: 1, arrowsPerEnemy: 1, pierce: cells(0.5),
       },
       {
         id: "volley", name: "Volley", about: "Five arrows at once, two at most for one enemy",
         cost: 90, damage: 12, range: cells(5), shotSpeed: cellsPerSecond(16), arrows: 5, arrowsPerEnemy: 2, pierce: 0,
       },
     ],
-    cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(16),
+    cooldown: seconds(1), range: cells(5), shotSpeed: cellsPerSecond(20),
     splash: 0, slow: [0, 0, 0], slowTicks: 0,
   },
   cannon: {

@@ -227,6 +227,30 @@ def heart():
     b.loft(rings, (0.30, 0.55, 0.66))
     return b
 
+def arrow(heavy):
+    """In cells, not meters. Points along +y, its middle at 0. Heavy: the war arrow that goes through a whole row."""
+    b = Body()
+    half, thick = (0.36, 0.0135) if heavy else (0.27, 0.0105)
+    wood, steel = ((0.13, 0.095, 0.07), (0.50, 0.53, 0.57)) if heavy else ((0.27, 0.185, 0.11), (0.40, 0.41, 0.43))
+    b.limb([(0, -half, 0), (0, half * 0.78, 0)], [thick, thick], wood, 5)
+    # The head: a narrow bodkin for the heavy one, a flat leaf for the other.
+    w, d = (0.017, 0.017) if heavy else (0.030, 0.009)
+    at = lambda y, k: [V((w * k, y, 0)), V((0, y, d * k)), V((-w * k, y, 0)), V((0, y, -d * k))]
+    b.loft([at(half * 0.72, 0.5), at(half * 0.82, 1.0), at(half * 1.12, 0.02)], steel)
+    b.limb([(0, half * 0.62, 0), (0, half * 0.74, 0)], [thick * 1.35, thick * 1.25], (0.16, 0.13, 0.10), 5)
+    # Three trimmed feathers, one a different color as archers do, a little ragged.
+    for i in range(3):
+        t = i * math.tau / 3 + 0.5
+        out = V((math.cos(t), 0, math.sin(t)))
+        side = V((-out.z, 0, out.x)) * 0.002
+        shape = [(-0.94, 0.3), (-0.90, 1.0), (-0.74, 0.88), (-0.66, 0.62), (-0.52, 0.2)]
+        color = (0.30, 0.09, 0.06) if i == 0 else (0.36, 0.34, 0.30)
+        inner = [V((0, half * y, 0)) + out * thick * 0.8 for y, _ in shape]
+        outer = [V((0, half * y, 0)) + out * (thick + 0.032 * k) for y, k in shape]
+        for s in (side, -side):
+            b.loft([[p + s for p in inner], [p + s for p in outer]], color, close=False, cap=(False, False))
+    return b
+
 def splinter():
     b = Body()
     b.loft([[V((0, 0, -0.14))] * 5, oval(0, 0, -0.02, 0.05, 0.04, 5), [V((0, 0, 0.17))] * 5], (0.36, 0.62, 0.74))
@@ -247,5 +271,7 @@ def main():
         save(f"shard{level}", shard(level))
     save("splinter", splinter())
     save("heart", heart())
+    save("arrow", arrow(False))
+    save("bodkin", arrow(True))
 
 main()
