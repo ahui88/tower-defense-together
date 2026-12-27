@@ -2,7 +2,7 @@
 
 A co-op tower defense in the browser, in the spirit of the Warcraft III custom maps. Defend a fixed maze, or take the open field where your towers are the maze. Play alone or with a friend.
 
-**Play:** https://ahui88.github.io/tower-defense-together/
+**Play:** https://ahui88.github.io/tower-defense-together/ (also on [Cloudflare](https://tower-defense-together.semperninjai.workers.dev))
 
 **Now:** Milestone 1. Three maps, ten waves, plain shapes, and two players online once the [relay is set up](docs/relay-setup.md). See the [Game Design Document](docs/game-design-document.md) for the plan.
 
@@ -32,6 +32,7 @@ Needs [Node.js](https://nodejs.org) 22 or newer.
 | `npm run balance` | Scripted players play whole matches and print how far they get |
 | `npm run relay` | Runs the relay on your own computer; then open `/?relay=local` in two windows |
 | `npm run build` | Builds what GitHub Pages serves, into `dist/` |
+| `npm run deploy:cloudflare` | Publishes the same build to [Cloudflare, the optional second address](docs/cloudflare-hosting.md) |
 
 **Change a number:** everything is in `src/config/gameData.ts`. Then run `npm run balance` to see what it did.
 
