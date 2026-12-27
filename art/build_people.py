@@ -1,58 +1,15 @@
-"""Builds the mages and gunners, the guns, the arrows and the floating ice. The archers: build_archer.py.
+"""Builds the gunners, the guns, the arrows and the floating ice. Archers and mages have scripts of their own.
 
     python3 art/build_people.py [out folder]
 
-Each has a few poses, each pose its own small mesh: resting, drawing and letting go. At the
-size you see them in the game, switching between three good poses reads better than bones,
+Each has a few poses, each pose its own small mesh: resting and firing. At the
+size you see them in the game, switching between good poses reads better than bones,
 and hundreds cost almost nothing. Colors and soft shadow are painted onto the corners.
 Measured in meters here, facing +y; the game scales them down.
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from figures import SKIN, Body, V, oval, save
-
-# robe, trim, beard
-ROBES = {
-    "mage": ((0.09, 0.13, 0.27), (0.30, 0.29, 0.31), (0.45, 0.44, 0.42)),
-    "novice": ((0.30, 0.24, 0.16), (0.19, 0.15, 0.10), None),
-    "pyro": ((0.27, 0.055, 0.025), (0.085, 0.065, 0.06), (0.10, 0.07, 0.05)),
-    "cryo": ((0.42, 0.50, 0.57), (0.60, 0.64, 0.67), (0.62, 0.64, 0.66)),
-    "stormer": ((0.125, 0.095, 0.24), (0.34, 0.20, 0.09), (0.30, 0.28, 0.27)),
-}
-
-def mage(pose, who="mage"):
-    b = Body()
-    robe, trim, beard = ROBES[who]
-    b.loft([oval(0, 0, 0.02, 0.36, 0.38, 12), oval(0, 0, 0.35, 0.29, 0.31, 12), oval(0, 0, 0.8, 0.205, 0.235, 12), oval(0, 0, 1.02, 0.17, 0.2, 12), oval(0, 0, 1.3, 0.175, 0.24, 12), oval(0, 0, 1.46, 0.13, 0.2, 12), oval(0, 0, 1.54, 0.075, 0.09, 12)], robe)
-    b.loft([oval(0, 0, 0.98, 0.18, 0.21, 12), oval(0, 0, 1.05, 0.178, 0.212, 12)], (0.22, 0.15, 0.07), cap=(False, False))
-    b.loft([oval(0, 0, 0.0, 0.375, 0.395, 12), oval(0, 0, 0.09, 0.355, 0.375, 12)], trim, cap=(False, False))
-    head = V((0, 0.04, 1.67))
-    b.ball(head, 0.112, SKIN, (0.95, 1, 1.15))
-    # A short beard and a cowl; no pointed hat.
-    if beard: b.loft([[p + V((0, 0, 0)) for p in oval(0, 0.10, 1.65, 0.085, 0.07, 8)], oval(0, 0.13, 1.55, 0.075, 0.055, 8), oval(0, 0.145, 1.42, 0.02, 0.02, 8)], beard)
-    rings = []
-    for y, z, r in ((0.13, 1.69, 0.14), (0.05, 1.725, 0.168), (-0.05, 1.725, 0.165), (-0.14, 1.68, 0.115), (-0.19, 1.6, 0.05)):
-        rings.append([V((math.cos(t) * r, y, z + math.sin(t) * r * 1.12)) for t in [j * math.tau / 10 for j in range(10)]])
-    b.loft(rings, trim, cap=(False, True))
-    b.loft([oval(0, 0, 1.36, 0.23, 0.29, 12), oval(0, 0, 1.52, 0.16, 0.18, 12), oval(0, 0.0, 1.62, 0.125, 0.13, 12)], trim, cap=(False, False))
-    if pose == "rest":
-        staff = [V((0.36, 0.26, 0.0)), V((0.33, 0.22, 1.0)), V((0.31, 0.2, 1.95))]
-        right, relbow = V((0.33, 0.22, 1.12)), V((0.33, 0.02, 1.13))
-        left, lelbow = V((-0.16, 0.26, 1.05)), V((-0.31, 0.04, 1.14))
-    else:
-        staff = [V((0.30, 0.12, 0.42)), V((0.33, 0.40, 1.36)), V((0.35, 0.66, 2.26))]
-        right, relbow = V((0.33, 0.42, 1.42)), V((0.36, 0.14, 1.3))
-        left, lelbow = V((-0.28, 0.62, 1.60)), V((-0.33, 0.28, 1.42))
-    for x, elbow, hand in ((0.22, relbow, right), (-0.22, lelbow, left)):
-        b.limb([(x, 0, 1.42), elbow, elbow.lerp(hand, 0.8)], [0.095, 0.095, 0.125], robe)
-        b.ball(hand, 0.055, SKIN, sides=6, rows=4)
-    b.limb(staff, [0.026, 0.028, 0.032], (0.20, 0.13, 0.08), 6)
-    top = staff[-1]
-    for s in (0, 1, 2):
-        t = s * math.tau / 3
-        out = V((math.cos(t), math.sin(t), 0))
-        b.limb([top - V((0, 0, 0.05)), top + out * 0.085 + V((0, 0, 0.07)), top + out * 0.045 + V((0, 0, 0.2))], [0.022, 0.018, 0.007], (0.20, 0.13, 0.08), 4)
-    return b, top + V((0, 0, 0.1))
 
 def gunner(pose):
     """Leather apron, iron cap, soot. Stands behind the gun with a burning match on a pole."""
@@ -215,10 +172,6 @@ def splinter():
     return b
 
 def main():
-    for pose, who in [(p, w) for p in ("rest", "cast") for w in ROBES]:
-        body, tip = mage(pose, who)
-        save(f"{who}-{pose}", body)
-        print("staff tip", pose, [round(c, 3) for c in (tip.x, tip.z, tip.y)])
     for pose in ("rest", "fire"):
         save(f"gunner-{pose}", gunner(pose))
     for level in (1, 2, 3):

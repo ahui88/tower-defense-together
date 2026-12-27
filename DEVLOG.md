@@ -4,6 +4,21 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-27: New mages
+
+**Asked (Jon):** a new mage from Jon's own character sheet, live in the game. Anthony hasn't reviewed it yet.
+
+**Built**
+- One figure in five colors, resting and casting, with a staff whose crystal matches the element.
+- `art/build_mage.py` makes the game files. What it shares with the archer moved to `art/baking.py`.
+
+**Learned (concepts)**
+- *Draw once, color many times:* the robe is one clear blue on the sheet, so a script can find it and repaint it. Five mages for the price of one.
+
+**Next:** the Warden.
+
+---
+
 ## 2026-12-27: A new archer
 
 **Asked (Jon):** a new archer from Jon's own character sheet on every Bolt tower: one, two, then three, with long capes once you choose a path at level 4. Jon chose to put it live without a playtest first. Anthony hasn't reviewed it yet.

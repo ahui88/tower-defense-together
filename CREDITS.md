@@ -5,6 +5,7 @@ Every third-party asset gets a line here in the same commit that adds it. All sh
 | Asset | Where it comes from |
 |---|---|
 | The archer: `art/archer/`, `public/models/archer*` | The figure and its picture were generated on 2026-12-27 with [Tripo Studio](https://studio.tripo3d.ai) (an AI model maker) from Jon's own character sheet, on Jon's account. The bow, the arrow, the long cape, the skeleton and the poses are ours, made in Blender |
+| The mages: `art/mage/`, `public/models/robed-*`, and the pictures `rune`, `novice`, `pyro`, `cryo` and `stormer` | The figure and its picture were generated on 2026-12-27 with Tripo Studio from Jon's own character sheet, on Jon's account. The staff, the skeleton, the poses and the five color versions are ours |
 
 Libraries:
 

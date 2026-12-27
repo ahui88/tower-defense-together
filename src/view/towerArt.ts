@@ -1,5 +1,5 @@
 // TOWERS: weathered stone, iron and fire. The models come from art/build_towers.py,
-// art/build_people.py and art/build_archer.py; this file puts them together and makes them move.
+// art/build_people.py, art/build_archer.py and art/build_mage.py; this file puts them together and makes them move.
 //
 //   Bolt:   a square keep with one archer per level. Level 4 is a rune tower whose mage makes the
 //           arrows pierce, or a spiked fort with five archers who shoot together.
@@ -58,8 +58,8 @@ const GUNNERS: { x: number; z: number }[][] = [
 /** The mouth of the gun, from the middle of the deck: forward and up. */
 const MUZZLE: [forward: number, up: number][] = [[0.4, 0.62], [0.53, 0.68], [0.6, 0.72]];
 
-/** Where the mage's staff ends, resting and casting, in meters like the models. */
-const STAFF: Record<"rest" | "cast", [number, number, number]> = { rest: [0.31, 2.05, 0.2], cast: [0.35, 2.36, 0.66] };
+/** Where the crystal on the mage's staff is, resting and casting, in meters like the models. */
+const STAFF: Record<"rest" | "cast", [number, number, number]> = { rest: [0.35, 2.05, 0.32], cast: [0.33, 2.36, 0.7] };
 
 export interface Glow {
   x: number;
@@ -173,9 +173,12 @@ export class TowerArt {
       "mage3-storm": files.model("mage3-storm-glow", sparks, false),
       "mage4-storm": files.model("mage4-storm-glow", sparks, false),
     };
-    for (const name of ["gunner-rest", "gunner-fire",
-      ...["mage", ...Object.values(ROBED)].flatMap((who) => [`${who}-rest`, `${who}-cast`])]) {
-      this.people.set(name, files.model(name, cloth, false));
+    for (const name of ["gunner-rest", "gunner-fire"]) this.people.set(name, files.model(name, cloth, false));
+    // All mages have one shape and differ in the picture they wear.
+    for (const who of ["rune", ...Object.values(ROBED)]) {
+      const robe = files.wearing(who);
+      robe.emissiveColor = cloth.emissiveColor;
+      for (const pose of ["rest", "cast"]) this.people.set(`${who}-${pose}`, files.model(`robed-${pose}`, robe, false));
     }
     // The archers wear a picture, in the same light as everybody else.
     const archer = files.wearing("archer");
@@ -267,7 +270,7 @@ export class TowerArt {
       else if (isDrawing && (together || i === (watch.shots + 1) % archers)) pose = "draw";
       // Standing still, they look around a little, each in their own rhythm.
       const turn = facing + (hasTarget ? 0 : Math.sin(time * 0.35 + id * 2.1 + i * 1.7) * 0.7);
-      const who = person.who === "archer" && path ? "archer-longcape" : person.who;
+      const who = person.who === "mage" ? "rune" : path ? "archer-longcape" : "archer";
       this.placePerson(`${who}-${pose}`, x + person.x * SLIM, deck + Math.sin(time * 1.6 + i * 2 + id) * 0.006, z + person.z * SLIM, turn);
       if (person.who !== "mage") return;
       const [sx, sy, sz] = STAFF[pose === "cast" ? "cast" : "rest"];
@@ -318,7 +321,7 @@ export class TowerArt {
     const isGreatNext = greatEvery > 0 && charge === 0 && path === "storm"; // it just let go of the great one
     if (hasFired && id > 0) this.origins.set(`${x},${z}`, [isGreatNext ? [0, y + 2.6, 0] : tip]);
     const glow = { x: x + tip[0], y: tip[1], z: z + tip[2], seed: id * 7 + 5 };
-    if (path === "fire") this.glows.push({ ...glow, y: tip[1] - 0.08, isMagic: false, isFlame: true, size: 0.4 + level * 0.12 + (isCasting ? 0.3 : 0) });
+    if (path === "fire") this.glows.push({ ...glow, y: tip[1] + 0.05, isMagic: false, isFlame: true, size: 0.4 + level * 0.12 + (isCasting ? 0.3 : 0) });
     else this.glows.push({ ...glow, isMagic: true, isFlame: false, size: (path ? 0.6 + level * 0.12 : 0.55) * (isCasting ? 1.5 : 1) });
     if (path !== "storm") return;
 
