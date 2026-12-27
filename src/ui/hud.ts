@@ -40,9 +40,6 @@ export interface Partner {
   isReady: boolean;
 }
 
-/** Stands for the Warden where a tower's number is expected. */
-export const WARDEN_ID = -1;
-
 export const GIFT = 25;
 /** For the choices a tower offers, in their order. */
 export const PATH_KEYS = ["Q", "E", "R"];
@@ -97,7 +94,7 @@ export class Hud {
           <span class="gold" title="Gold">● <b></b> <small>gold</small></span>
           <span class="route" title="Steps from the gate to the core">↝ <b></b> <small>steps</small></span>
         </div>
-        <button class="warden panel" title="The Warden guards the crystal"><span><b>Warden</b> <small></small></span><i><i></i></i></button>
+        <button class="warden panel" title="The Warden. Click, then click the ground to send him there"><span><b>Warden</b> <small></small></span><i><i></i></i></button>
         <div class="partner panel" hidden>
           <span class="who"></span><span class="gold">● <b></b></span>
           <button class="give" title="Give gold">Give ${GIFT}</button>
@@ -140,12 +137,13 @@ export class Hud {
             <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
             <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
-            <li>The Warden guards your crystal and fights whoever gets past the towers. Click him to train him. Everyone he can't stop costs lives.</li>
+            <li>The Warden fights whoever comes close to the spot he guards. Select him, then pick a spot on the map to send him there. He starts at your crystal, and that's where he stands up again if he falls.</li>
+            <li>Train him to stop more enemies at once. Everyone who gets past him and your towers costs lives.</li>
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train the Warden · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
-          <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Drag to look around, pinch to zoom.</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click the Warden, then the ground, to move him · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train the Warden · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Tap the Warden, then the ground, to move him. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>
       <div class="cover name" hidden><form class="panel">
@@ -326,7 +324,7 @@ export class Hud {
     const box = this.find(".tower");
     box.innerHTML = `
       <h2><span>Warden · level ${level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
-      <p class="about">He fights whoever gets past your towers. If he falls, he stands up again after ${WARDEN.downTicks / TICKS_PER_SECOND} seconds.</p>
+      <p class="about">Pick a spot on the map and he guards it. If he falls, he stands up at the crystal after ${WARDEN.downTicks / TICKS_PER_SECOND} seconds and walks back.</p>
       <dl>
         <dt>Health</dt><dd><span class="health">${shown < now.health ? `${shown} / ` : ""}</span>${step(now.health, next?.health)}</dd>
         <dt>Damage</dt><dd>${step(now.damage, next?.damage)}</dd>

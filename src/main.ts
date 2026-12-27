@@ -12,9 +12,11 @@ import { Match } from "./sim/match";
 import { cellX, cellY, traceRoute } from "./sim/paths";
 import { hasChoice, towerCenter, type Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
+import { WATER } from "./view/river";
 import { MOOD_IDS, isMoodId, type MoodId } from "./view/moods";
 import { Stage, type Ghost, type Pending } from "./view/stage";
-import { GIFT, Hud, WARDEN_ID, PATH_KEYS, REFUSALS, REFUSED } from "./ui/hud";
+import { WARDEN_ID } from "./view/wardenArt";
+import { GIFT, Hud, PATH_KEYS, REFUSALS, REFUSED } from "./ui/hud";
 import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
 
 /** Set at build time. Friends need the same version, or their matches would differ. */
@@ -319,7 +321,33 @@ function train(): void {
 function selectWarden(): void {
   if (!isPlaying || isPaused) return;
   drop();
-  selected = selected === WARDEN_ID ? 0 : WARDEN_ID;
+  if (selected === WARDEN_ID) selected = 0;
+  else pickWarden();
+}
+
+/** Says how to move him, until the player has done it once. */
+let hasMovedWarden = false;
+function pickWarden(): void {
+  selected = WARDEN_ID;
+  if (!hasMovedWarden) hud.toast("Now pick a spot for the Warden to guard", 3);
+}
+
+/** Sends the Warden to the ground under a pixel. */
+function moveWarden(px: number, py: number, isTouch: boolean): void {
+  const { field } = match.sim;
+  const at = groundUnder(px, py);
+  const [x, y] = [Math.floor(at.x / CELL), Math.floor(at.y / CELL)];
+  // Beside the map means "never mind".
+  if (x < 0 || y < 0 || x >= field.width || y >= field.length) {
+    selected = 0;
+    return;
+  }
+  const refusal = match.sim.whyNotMove(x, y);
+  if (refusal) return hud.toast(refusal === "over" ? REFUSALS.over : "The Warden can't stand there");
+  hasMovedWarden = true;
+  send({ type: "move", player: me, x, y });
+  // On a phone his panel covers the tower buttons, so give them back.
+  if (isTouch) selected = 0;
 }
 
 /** Q, E and R at the level where a tower offers more than one way to go. */
@@ -405,6 +433,12 @@ function fieldAt(px: number, py: number, height = 0): { x: number; y: number } {
   return { x: (ground.x + width / 2) * CELL, y: (length / 2 - ground.z) * CELL };
 }
 
+/** The same, but in the river it finds the riverbed, which lies lower. */
+function groundUnder(px: number, py: number): { x: number; y: number } {
+  const bed = toGround(view, px, py, WATER);
+  return fieldAt(px, py, stage.heightAt(bed.x, bed.z) === WATER ? WATER : 0);
+}
+
 function aimAt(px: number, py: number): void {
   const at = fieldAt(px, py);
   spot = snap(match.sim.field, at.x, at.y);
@@ -413,8 +447,13 @@ function aimAt(px: number, py: number): void {
   if (wall && match.sim.wallFor(me, picked!, wall.x, wall.y)) spot = { x: wall.x, y: wall.y };
 }
 
-function selectAt(px: number, py: number): void {
-  selected = towerUnder(match.sim, view, px, py)?.id ?? (isOnWarden(stage.wardenSpot, view, px, py) ? WARDEN_ID : 0);
+function selectAt(px: number, py: number, isTouch = false): void {
+  const tower = towerUnder(match.sim, view, px, py);
+  if (tower) selected = tower.id;
+  else if (isOnWarden(stage.wardenSpot, view, px, py)) {
+    if (selected !== WARDEN_ID) pickWarden(); // a double click must not send him anywhere
+  } else if (selected === WARDEN_ID) moveWarden(px, py, isTouch);
+  else selected = 0;
 }
 
 /** A row of real towers takes the places of your own walls in its way, even if it doesn't line up with them. */
@@ -450,6 +489,8 @@ canvas.addEventListener("pointerdown", (event) => {
   if (event.pointerType !== "touch") {
     mouse = { x: event.clientX, y: event.clientY, isInside: true };
     if (event.button === 2) {
+      // As in other strategy games, a right click sends whoever is selected.
+      if (selected === WARDEN_ID) return moveWarden(event.clientX, event.clientY, false);
       drop();
       selected = 0;
     } else if (event.button === 0) {
@@ -504,7 +545,7 @@ const release = (event: PointerEvent) => {
   wallStart = null;
   if (event.pointerType !== "touch" || !fingers.delete(event.pointerId)) return;
   if (event.type !== "pointerup" || travelled > 12 || wasPinch || isPaused) return;
-  if (!picked) return selectAt(event.clientX, event.clientY);
+  if (!picked) return selectAt(event.clientX, event.clientY, true);
   // First tap shows it, a second tap on the same place builds it.
   const before = spot;
   aimAt(event.clientX, event.clientY);

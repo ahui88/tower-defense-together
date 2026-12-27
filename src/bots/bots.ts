@@ -1,7 +1,7 @@
 // BOTS: scripted players. They measure balance, not fun: which plan wins too easily, and on
 // the open field, is a maze really worth more than the same gold spent without one?
 
-import { costOf, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, costOf, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import { Match } from "../sim/match";
 import { cellX, cellY, traceRoute } from "../sim/paths";
@@ -244,7 +244,7 @@ export function thoughtful(mix: Item[], maze: boolean, choice: Choice = "both", 
   };
 }
 
-const MIX: Item[] = ["bolt", "bolt", "ice", "cannon", "bolt", "fire", "bolt", "storm"];
+export const MIX: Item[] = ["bolt", "bolt", "ice", "cannon", "bolt", "fire", "bolt", "storm"];
 
 /** The same plan, but it also trains the Warden: one level after every wave from the third on. */
 export const withWarden = (plan: Plan, upTo = 4): Plan => (sim, me) => {
@@ -258,6 +258,27 @@ export const wardenFirst = (plan: Plan): Plan => (sim, me) =>
 /** Nothing but the Warden, no towers at all. */
 export const onlyWarden: Plan = (sim, me) =>
   sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.warden.level + 1 };
+
+/** Sends the Warden wherever `spot` says, a cell, whenever that is more than a step from where he guards now. */
+const posted = (plan: Plan, spot: (sim: Sim, me: number) => number | undefined): Plan => (sim, me) => {
+  const cell = me === 0 ? spot(sim, me) : undefined;
+  if (cell === undefined) return plan(sim, me);
+  const [x, y] = [cellX(sim.field, cell), cellY(sim.field, cell)];
+  const isThere = Math.abs(x * CELL + CELL / 2 - sim.post.x) <= CELL && Math.abs(y * CELL + CELL / 2 - sim.post.y) <= CELL;
+  return isThere || sim.whyNotMove(x, y) ? plan(sim, me) : { type: "move", player: me, x, y };
+};
+/** Keeps him on whoever has come farthest: the most a very busy player could get out of him. */
+export const roaming = (plan: Plan): Plan => posted(plan, (sim) => {
+  const walking = sim.enemies.filter((e) => !ENEMIES[e.kind].flies);
+  const first = walking.reduce<typeof walking[0] | undefined>((a, b) => (a && sim.distance[a.to]! <= sim.distance[b.to]! ? a : b), undefined);
+  return first?.to;
+});
+/** Parks him where the most towers can shoot at whoever he holds. */
+export const inTheThick = (plan: Plan): Plan => posted(plan, (sim, me) => {
+  if (!sim.isBetweenWaves || sim.towers.length === 0) return undefined;
+  const covered = (cell: number) => sim.towers.reduce((sum, t) => sum + t.level * (t.kind === "wall" ? 0 : watched(sim, [cell], t.kind, t.x, t.y)), 0);
+  return routeOf(sim, me).reduce((a, b) => (covered(b) > covered(a) ? b : a));
+});
 
 export const OPEN_PLANS: Record<string, () => Plan> = {
   "no maze, bolts": () => thoughtful(["bolt"], false),
@@ -283,6 +304,9 @@ export const OPEN_PLANS: Record<string, () => Plan> = {
   "3 walls, cannon + ice, Warden": () => withWarden(serpentine(3, ["cannon", "ice"])),
   "no maze, mixed, Warden": () => withWarden(thoughtful(MIX, false)),
   "Warden first, no maze": () => wardenFirst(thoughtful(MIX, false)),
+  "no maze, mixed, Warden roams": () => roaming(withWarden(thoughtful(MIX, false))),
+  "no maze, mixed, Warden up front": () => inTheThick(withWarden(thoughtful(MIX, false))),
+  "3 walls, cannon + ice, Warden up front": () => inTheThick(withWarden(serpentine(3, ["cannon", "ice"]))),
 };
 
 /** On a fixed road there's no maze to plan, only what to buy and where to put it. */
@@ -305,6 +329,12 @@ export const ROAD_PLANS: Record<string, () => Plan> = {
   "good spots, mixed, Warden": () => withWarden(thoughtful(MIX, false)),
   "good spots, ice, Warden": () => withWarden(thoughtful(["ice"], false)),
   "Warden first, mixed": () => wardenFirst(thoughtful(MIX, false)),
+  "beginner, mixed, Warden roams": () => roaming(withWarden(beginner(MIX))),
+  "beginner, mixed, Warden up front": () => inTheThick(withWarden(beginner(MIX))),
+  "good spots, mixed, Warden roams": () => roaming(withWarden(thoughtful(MIX, false))),
+  "good spots, mixed, Warden up front": () => inTheThick(withWarden(thoughtful(MIX, false))),
+  "Warden first, mixed, roams": () => roaming(wardenFirst(thoughtful(MIX, false))),
+  "Warden alone, roams": () => roaming(onlyWarden),
 };
 
 export const plansFor = (map: MapId) => (map === "open" ? OPEN_PLANS : ROAD_PLANS);

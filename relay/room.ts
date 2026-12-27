@@ -314,6 +314,8 @@ export function cleanCommand(value: unknown, player: number): Command | null {
       return whole(id) ? { type, player, id } : null;
     case "train":
       return whole(level) ? { type, player, level } : null;
+    case "move":
+      return whole(x) && whole(y) ? { type, player, x, y } : null;
     case "callWave":
       return { type, player };
     case "give":

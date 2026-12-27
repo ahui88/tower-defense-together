@@ -256,6 +256,8 @@ describe("the door", () => {
   it("copies only known fields, and never trusts who you say you are", () => {
     expect(cleanCommand({ type: "sell", player: 0, id: 3, extra: "x" }, 1)).toEqual({ type: "sell", player: 1, id: 3 });
     expect(cleanCommand({ type: "upgrade", id: 3, path: "volley" }, 1)).toEqual({ type: "upgrade", player: 1, id: 3, path: "volley" });
+    expect(cleanCommand({ type: "move", player: 0, x: 3, y: 4, extra: "x" }, 1)).toEqual({ type: "move", player: 1, x: 3, y: 4 });
+    expect(cleanCommand({ type: "move", x: 3.5, y: 4 }, 1)).toBeNull();
     expect(cleanCommand({ type: "upgrade", id: 3, path: { evil: 1 } }, 1)).toEqual({ type: "upgrade", player: 1, id: 3 });
     for (const bad of [null, 5, {}, { type: "away", away: true }, { type: "build", kind: "castle", x: 1, y: 1 },
       { type: "build", kind: "bolt", x: 1.5, y: 1 }, { type: "give", to: "0", amount: 5 }]) {

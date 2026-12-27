@@ -32,6 +32,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Live** since 2026-12-27 |
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal) |
 | The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Live** since 2026-12-27 |
+| Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | **Live** since 2026-12-27 |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
@@ -113,8 +114,14 @@ After wave 30, enemies keep growing and every fifth wave adds a permanent modifi
 
 _Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. All numbers are in `src/config/gameData.ts`._
 
-- **The Warden** stands in front of the crystal from the start. He meets enemies within 3 cells of his post, stops as many as his level allows and fights them. The others walk past and cost lives as before.
-- Everyone shares him, and anyone may pay to train him. If he falls, he is back after 15 seconds. He heals while nobody is near.
+- **The Warden** stands in front of the crystal from the start. He meets enemies within 3 cells of the spot he guards, stops as many as his level allows and fights them. The others walk past and cost lives as before.
+- **Players can move him** (requested by Jon on 2026-12-27; the details are Claude's proposal):
+  - Select him, then click or tap any free ground. He walks there around towers, at 3.2 cells per second, and guards it from then on.
+  - An order beats a fight: he walks away from whoever he was holding, and fights again once he is there.
+  - He doesn't leave his spot for enemies he would have to walk more than 4.5 cells to reach, such as those behind a wall.
+  - He only fights flyers near the crystal, because only there do they come down.
+  - If someone builds on his spot, he steps to the nearest free ground. He never blocks building.
+- Everyone shares him: anyone may pay to train him or move him, and the last order counts. If he falls, he stands up at the crystal after 15 seconds and walks back to his spot. He heals while nobody is near.
 
   | Level | Cost | From wave | Damage | Health | Stops at once | New |
   |---|---|---|---|---|---|---|
@@ -127,7 +134,7 @@ _Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. Al
 - **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
 - **Interest:** 5% of unspent gold after each wave, 20 at most.
 - His levels open with the waves. Without that, he won the Spiral map alone, without a single tower.
-- With scripted players, training him first is one good plan among several, and no plan wins the open field without a maze.
+- With scripted players, training him first is one good plan among several, and no plan wins the open field without a maze. Moving him, even after every enemy, doesn't change that, and he still can't win alone.
 
 ### 4.8 Walls and flyers
 
@@ -187,7 +194,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 - The first wave waits until you call it.
 - Runners first appear in wave 3, Flyers in 4, 7 and 9, Brutes in wave 5. Warlords come in 5 and 10.
 
-**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden. Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
+**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden; click him and then the ground to move him. Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
 
 **Done when**
 - You can play all 10 waves, and win or lose, on the live link.

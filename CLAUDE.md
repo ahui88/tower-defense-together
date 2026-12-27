@@ -48,7 +48,7 @@ Everything in `src/sim/` must give the same result on every computer:
 
 - No Babylon imports, no page access, no sound.
 - No `Math.random`, `Date`, `performance.now`, `Math.sin`, `Math.cos` or similar. Use the seeded generator and whole-number maths.
-- State changes only through commands (`build`, `sell`, `upgrade`, `callWave`, `train`, `give`, `away`), each stamped with a tick.
+- State changes only through commands (`build`, `sell`, `upgrade`, `callWave`, `train`, `move`, `give`, `away`), each stamped with a tick.
 - `relay/` shares code with `src/`. Changing either redeploys the relay on push, once it is set up (`docs/relay-setup.md`).
 - Every rule change keeps the replay test passing: same commands, same final fingerprint.
 

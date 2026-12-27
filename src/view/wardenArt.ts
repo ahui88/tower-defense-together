@@ -11,6 +11,9 @@ import type { Glow } from "./towerArt";
 type Pose = "rest" | "run0" | "run1" | "run2" | "run3" | "raise" | "strike" | "fallen";
 const POSES: Pose[] = ["rest", "run0", "run1", "run2", "run3", "raise", "strike", "fallen"];
 
+/** Stands for the Warden where a tower's number is expected. */
+export const WARDEN_ID = -1;
+
 /** A head taller than the raiders. */
 const SIZE = 0.8;
 /** Cells per full round of his run. */

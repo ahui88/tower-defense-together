@@ -321,6 +321,8 @@ export const WARDEN = {
   speed: cellsPerSecond(3.2),
   /** How far from his post he goes to meet someone, how far his sword reaches, and how far a sweep does. */
   guards: cells(3),
+  /** The longest walk he makes for it, so he never runs around a whole maze after someone behind a wall. */
+  detour: cells(4.5),
   reach: cells(0.9),
   sweep: cells(1.5),
   /** Ticks until he stands again after falling. */
