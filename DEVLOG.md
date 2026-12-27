@@ -4,9 +4,9 @@ Newest entries at the top.
 
 ---
 
-## 2026-12-27: A Warden you can move (pull request)
+## 2026-12-27: A Warden you can move
 
-**Asked (Jon):** the Warden should be movable on the map instead of stationary. Anthony hasn't reviewed it yet.
+**Asked (Jon):** the Warden should be movable on the map instead of stationary. Jon chose to put it live. Anthony hasn't reviewed it yet.
 
 **Built**
 - Select the Warden, then click or tap the ground, and he guards that spot. He finds his way around towers.
