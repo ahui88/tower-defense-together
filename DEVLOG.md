@@ -4,6 +4,23 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-27: A Warden you can move (pull request)
+
+**Asked (Jon):** the Warden should be movable on the map instead of stationary. Anthony hasn't reviewed it yet.
+
+**Built**
+- Select the Warden, then click or tap the ground, and he guards that spot. He finds his way around towers.
+- `move` is a new command, so it works in replays and online.
+- Scripted players that move him: one keeps him on the front enemy, one parks him where most towers shoot.
+
+**Learned (concepts)**
+- *Give an order, not a joystick:* he gets a spot to guard and fights by himself there. That works with one tap on a phone, and only one small command travels online.
+- *Freedom needs a price:* the farther he stands from the crystal, the less he can do about a leak, and the longer his walk back after a fall. No other number had to change.
+
+**Next:** play it, and see if moving him during a wave is fun or a chore.
+
+---
+
 ## 2026-12-27: New mages
 
 **Asked (Jon):** a new mage from Jon's own character sheet, live in the game. Anthony hasn't reviewed it yet.

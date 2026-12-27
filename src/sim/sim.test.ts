@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, TOWERS, WARDEN, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
-import { OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, serpentine } from "../bots/bots";
+import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful } from "../bots/bots";
 import { replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
 import { Sim, footprintOf, type Command, type Enemy, type MatchSetup } from "./sim";
@@ -651,9 +651,128 @@ describe("the Warden", { timeout: 30_000 }, () => {
     expect(2000 - sim.gold[0]! - sim.gold[1]!).toBe(WARDEN.levels.reduce((sum, l) => sum + l.cost, 0));
   });
 
-  it("can't win alone", () => {
+  const cellOf = (sim: Sim) => [Math.floor(sim.warden.x / CELL), Math.floor(sim.warden.y / CELL)] as const;
+  const move = (x: number, y: number, player = 0): Command => ({ type: "move", player, x, y });
+
+  it("goes where he is sent, around towers and never through them", () => {
+    const sim = rich({ map: "open", players: 1 });
+    // One wall with a gap on the right, one with a gap on the left.
+    sim.step([...Array.from({ length: 9 }, (_, i) => build(i * 2, 10)), ...Array.from({ length: 9 }, (_, i) => build(2 + i * 2, 16)), move(3, 5)]);
+    let steps = 0;
+    while (sim.warden.x !== sim.post.x || sim.warden.y !== sim.post.y) {
+      sim.step();
+      expect(sim.towerAt(...cellOf(sim))).toBeUndefined();
+      expect(++steps).toBeLessThan(600);
+    }
+    expect(cellOf(sim)).toEqual([3, 5]);
+    expect(steps).toBeGreaterThan(200); // the long way round
+  });
+
+  it("reaches every free spot on every map", () => {
     for (const map of MAP_IDS) for (const players of [1, 2]) {
-      expect(play(Array.from({ length: players }, () => onlyWarden), { map }).won, `${map} ${players}`).toBe(false);
+      const sim = new Sim({ map, players });
+      const roll = dice(players);
+      for (let i = 0; i < 12; i++) {
+        const [x, y] = [roll(sim.field.width), roll(sim.field.length)];
+        if (sim.whyNotMove(x, y)) continue;
+        sim.step([move(x, y, players - 1)]);
+        for (let t = 0; t < 600; t++) sim.step();
+        expect(cellOf(sim), `${map} ${players}`).toEqual([x, y]);
+      }
+    }
+  });
+
+  it("refuses rocks, towers, the crystal, the outside and nonsense", () => {
+    const sim = rich({ map: "open", players: 2 });
+    sim.step([build(4, 10)]);
+    const { core, width } = sim.field;
+    for (const [x, y] of [[4, 10], [20, 5], [core[0]! % width, Math.floor(core[0]! / width)], [-1, 3], [width, 3], [1.5, 3], [NaN, 3]] as const) {
+      expect(sim.whyNotMove(x, y), `${x} ${y}`).not.toBeNull();
+      sim.step([move(x, y)]);
+      expect(sim.post).toEqual(sim.home);
+    }
+  });
+
+  it("leaves a fight when he is sent away, and fights at his new spot", () => {
+    const sim = duel("walker");
+    sim.step();
+    expect(sim.enemies[0]!.held).toBeGreaterThan(0);
+    sim.step([move(2, 2)]);
+    for (let i = 0; i < 10; i++) sim.step();
+    expect(sim.enemies[0]!.held).toBe(0);
+
+    const next = rich({ map: "switchback", players: 1 });
+    next.step([move(3, 4)]);
+    for (let i = 0; i < 400; i++) next.step();
+    next.step([{ type: "callWave", player: 0 }]);
+    for (let i = 0; i < 200 && !next.enemies.some((e) => e.held); i++) next.step();
+    expect(next.enemies.some((e) => e.held > 0 && e.y < 6 * CELL)).toBe(true);
+  });
+
+  it("only fights flyers at the crystal", () => {
+    for (const isHome of [true, false]) {
+      const sim = duel("flyer");
+      if (!isHome) sim.post = { x: 3.5 * CELL, y: 4.5 * CELL };
+      for (const at of [sim.warden, sim.enemies[0]!]) Object.assign(at, sim.post);
+      const internal = sim as unknown as { guardCore(): void };
+      internal.guardCore();
+      expect(sim.enemies[0]!.held > 0).toBe(isHome);
+    }
+  });
+
+  it("replays to the same fingerprint while he runs all over the map", () => {
+    for (const map of MAP_IDS) {
+      const { match } = play([roaming(thoughtful(MIX, false)), roaming(thoughtful(MIX, false))], { map });
+      expect(match.log.some(({ command }) => command.type === "move")).toBe(true);
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint()).toBe(match.sim.fingerprint());
+    }
+  });
+
+  it("steps aside when someone builds on his spot, even when boxed in", () => {
+    const sim = rich({ map: "switchback", players: 1 });
+    sim.step([move(9, 14)]);
+    for (let i = 0; i < 600; i++) sim.step();
+    expect(cellOf(sim)).toEqual([9, 14]);
+    // All the grass around him, then the ground under his feet.
+    sim.step([6, 8, 10, 12].flatMap((x) => [build(x, 12), build(x, 14)]));
+    expect(sim.towers).toHaveLength(8);
+    expect(sim.towerAt(Math.floor(sim.post.x / CELL), Math.floor(sim.post.y / CELL))).toBeUndefined();
+    for (let i = 0; i < 200; i++) sim.step();
+    expect(sim.towerAt(...cellOf(sim))).toBeUndefined();
+    expect([sim.warden.x, sim.warden.y]).toEqual([sim.post.x, sim.post.y]);
+  });
+
+  it("stands up at the crystal after a fall and walks back", () => {
+    const sim = rich({ map: "switchback", players: 1 });
+    sim.step([move(10, 17)]);
+    sim.warden.down = 1;
+    sim.step();
+    expect([sim.warden.x, sim.warden.y]).toEqual([sim.home.x, sim.home.y]);
+    for (let i = 0; i < 400; i++) sim.step();
+    expect(cellOf(sim)).toEqual([10, 17]);
+  });
+
+  it("doesn't run around the maze after someone behind a wall", () => {
+    const sim = rich({ map: "open", players: 1 });
+    sim.step([...Array.from({ length: 9 }, (_, i) => build(i * 2, 10)), move(3, 13)]);
+    for (let i = 0; i < 400; i++) sim.step();
+    sim.step([{ type: "callWave", player: 0 }]);
+    for (let i = 0; i < 100 && !sim.enemies.length; i++) sim.step();
+    const cell = 9 * 20 + 3; // just across the wall
+    Object.assign(sim.enemies[0]!, { from: cell, to: cell, walked: 0, stepLength: CELL, frozen: 1000, health: 1e6 });
+    for (let i = 0; i < 40; i++) sim.step();
+    expect(cellOf(sim)).toEqual([3, 13]);
+  });
+
+  it("obeys either friend, and the last word counts", () => {
+    const sim = new Sim({ map: "spiral", players: 2 });
+    sim.step([move(9, 9, 0), move(9, 12, 1)]);
+    expect(sim.post).toEqual({ x: 9.5 * CELL, y: 12.5 * CELL });
+  });
+
+  it("can't win alone, not even when he runs after everyone", () => {
+    for (const map of MAP_IDS) for (const players of [1, 2]) for (const plan of [onlyWarden, roaming(onlyWarden)]) {
+      expect(play(Array.from({ length: players }, () => plan), { map }).won, `${map} ${players}`).toBe(false);
     }
   });
 

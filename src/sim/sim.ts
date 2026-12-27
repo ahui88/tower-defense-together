@@ -31,6 +31,8 @@ export type Command =
   /** Makes the Warden stronger. He guards everyone, so anyone may pay.
    *  `level` is the one paid for, so two friends clicking at once buy it once. */
   | { type: "train"; player: number; level: number }
+  /** Sends the Warden to guard another cell. He is everyone's, so the last word counts. */
+  | { type: "move"; player: number; x: number; y: number }
   | { type: "give"; player: number; to: number; amount: number }
   /** Sent by the relay when someone's connection drops or returns, never by a player. */
   | { type: "away"; player: number; away: boolean };
@@ -193,8 +195,15 @@ export class Sim {
   shots: Shot[] = [];
   fires: Fire[] = [];
   warden: Warden;
-  /** Where he stands when nobody comes, in field units. */
-  readonly post: { x: number; y: number };
+  /** The spot he guards, in field units. Players move it. */
+  post: { x: number; y: number };
+  /** In front of the crystal: his first post, and where he stands up again. */
+  readonly home: { readonly x: number; readonly y: number };
+  /** Where towers and rocks keep him from walking. Unlike the enemies, he may leave the road. */
+  private readonly walls: Uint8Array;
+  /** The way to his post, and to the last cell he had to walk around something for. Null = measure again. */
+  private wayToPost: Int32Array | null = null;
+  private wayRound: { to: number; way: Int32Array } | null = null;
   /** Who has lost their connection. */
   readonly away: boolean[];
   /** Who wants the next wave now. It starts when everyone present does. */
@@ -227,13 +236,15 @@ export class Sim {
     this.distance = measureDistances(field, this.blocked);
     this.open = new Uint8Array(field.ground.length);
     this.airDistance = measureDistances(field, this.open);
-    this.post = this.findPost();
-    const { x, y } = this.post;
+    this.walls = field.ground.map((g) => (g === ROCK ? 1 : 0));
+    this.home = this.findHome();
+    const { x, y } = this.home;
+    this.post = { x, y };
     this.warden = { x, y, lastX: x, lastY: y, level: 1, health: WARDEN.levels[0]!.health, down: 0, wait: 0, blows: 0, aim: 0 };
   }
 
   /** On the road, two cells in front of the core. On the open field one, where nobody can build. */
-  private findPost(): { x: number; y: number } {
+  private findHome(): { x: number; y: number } {
     const { field } = this;
     const way = traceRoute(field, this.blocked, this.distance);
     const cell = way.find((c) => this.distance[c]! <= (field.isFixed ? 20 : 10)) ?? field.core[0]!;
@@ -330,6 +341,16 @@ export class Sim {
     if (!next) return "maxLevel";
     if (this.wave < next.from) return "tooEarly";
     return this.gold[player]! < next.cost ? "gold" : null;
+  }
+
+  /** Why the Warden can't guard this cell. */
+  whyNotMove(x: number, y: number): Refusal | null {
+    if (this.isOver) return "over";
+    const { field } = this;
+    if (!isWhole(x) || !isWhole(y) || x < 0 || y < 0 || x >= field.width || y >= field.length) return "outside";
+    const cell = cellAt(field, x, y);
+    if (field.ground[cell] === ROCK) return "outside";
+    return this.taken[cell] || field.core.includes(cell) ? "occupied" : null;
   }
 
   whyNotSell(player: number, id: number): Refusal | null {
@@ -444,6 +465,12 @@ export class Sim {
         warden.level += 1;
         return;
       }
+      case "move": {
+        const { x, y } = command;
+        if (this.whyNotMove(x, y)) return;
+        this.setPost(cellAt(this.field, x, y));
+        return;
+      }
       case "give": {
         const { to, amount } = command;
         if (!isWhole(to) || !isWhole(amount) || this.gold[to] === undefined || to === player) return;
@@ -468,10 +495,32 @@ export class Sim {
 
   private setGround(x: number, y: number, value: 0 | 1): void {
     for (const cell of footprintOf(this.field, x, y)) {
-      this.taken[cell] = value;
+      this.taken[cell] = this.walls[cell] = value;
       if (!this.field.isFixed) this.blocked[cell] = value;
     }
     if (!this.field.isFixed) this.distance = measureDistances(this.field, this.blocked);
+    this.wayToPost = this.wayRound = null;
+    if (this.taken[this.cellOf(this.post)]) this.setPost(this.nearestFree(this.post));
+  }
+
+  private setPost(cell: number): void {
+    this.post = { x: this.centerX(cell), y: this.centerY(cell) };
+    this.wayToPost = null;
+  }
+
+  /** Where he moves to when someone builds on his post. */
+  private nearestFree(from: { x: number; y: number }): number {
+    let best = this.cellOf(this.home);
+    let nearest = UNREACHABLE;
+    for (let cell = 0; cell < this.walls.length; cell++) {
+      const gap = (this.centerX(cell) - from.x) ** 2 + (this.centerY(cell) - from.y) ** 2;
+      if (gap >= nearest || this.whyNotMove(cellX(this.field, cell), cellY(this.field, cell))) continue;
+      // Not into a corner of the maze that is closed off.
+      if (!this.field.isFixed && this.distance[cell] === UNREACHABLE) continue;
+      nearest = gap;
+      best = cell;
+    }
+    return best;
   }
 
   private startWave(bonus: number): void {
@@ -755,22 +804,22 @@ export class Sim {
     }
   }
 
-  /** The Warden goes to meet whoever gets this far, stops as many as he can, and strikes. */
+  /** The Warden goes to meet whoever comes close to his post, stops as many as he can, and strikes. */
   private guardCore(): void {
     this.roar();
-    const { warden, post } = this;
+    const { warden, post, home } = this;
     warden.lastX = warden.x;
     warden.lastY = warden.y;
     if (warden.down > 0) {
       warden.down -= 1;
       if (warden.down > 0) return;
-      Object.assign(warden, { ...post, lastX: post.x, lastY: post.y, health: this.wardenStats.health, wait: 0, blows: 0, aim: 0 });
+      Object.assign(warden, { ...home, lastX: home.x, lastY: home.y, health: this.wardenStats.health, wait: 0, blows: 0, aim: 0 });
       this.events.push({ type: "rise" });
       return;
     }
     const stats = this.wardenStats;
     if (warden.wait > 0) warden.wait -= 1;
-    const coming = this.enemies.filter((e) => isWithin(e.x - post.x, e.y - post.y, WARDEN.guards))
+    const coming = this.enemies.filter((e) => this.isHisToMeet(e))
       .sort((a, b) => this.wayLeft(a) - this.wayLeft(b) || a.id - b.id);
     const near = coming.filter((e) => isWithin(e.x - warden.x, e.y - warden.y, WARDEN.reach));
     warden.aim = (near[0] ?? coming[0])?.id ?? 0;
@@ -799,6 +848,15 @@ export class Sim {
     for (const enemy of struck) this.hurt(enemy, stats.damage);
   }
 
+  private isHisToMeet(enemy: Enemy): boolean {
+    const { post, home } = this;
+    if (!isWithin(enemy.x - post.x, enemy.y - post.y, WARDEN.guards)) return false;
+    // Those who fly only come down to the crystal.
+    if (ENEMIES[enemy.kind].flies) return isWithin(enemy.x - home.x, enemy.y - home.y, WARDEN.guards);
+    this.wayToPost ??= measureDistances(this.field, this.walls, [this.cellOf(post)]);
+    return this.wayToPost[this.cellOf(enemy)]! * (CELL / 10) <= WARDEN.detour;
+  }
+
   /** Enemies of all running waves that aren't dead or through yet, with those still to come. */
   get enemiesLeft(): number {
     return this.active.reduce((sum, w) => sum + w.left, 0);
@@ -818,14 +876,46 @@ export class Sim {
     return this.enemies.filter((e) => isWithin(e.x - x, e.y - y, WARDEN.sweep));
   }
 
-  private walkWarden(to: { x: number; y: number }): void {
+  /** Straight there if nothing is in the way, or else around it. */
+  private walkWarden(goal: { x: number; y: number }): void {
     const { warden } = this;
+    const to = this.isClear(warden, goal) ? goal : this.wayAround(goal);
     const [dx, dy] = [to.x - warden.x, to.y - warden.y];
     const far = Math.floor(Math.sqrt(dx * dx + dy * dy));
     if (far === 0) return;
     const step = Math.min(WARDEN.speed, far);
     warden.x += Math.trunc((dx * step) / far);
     warden.y += Math.trunc((dy * step) / far);
+  }
+
+  private isClear(from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const checks = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / (CELL / 10));
+    for (let i = 0; i <= checks; i++) {
+      const x = from.x + Math.trunc((dx * i) / Math.max(1, checks));
+      const y = from.y + Math.trunc((dy * i) / Math.max(1, checks));
+      if (this.walls[this.cellOf({ x, y })]) return false;
+    }
+    return true;
+  }
+
+  /** The middle of the next cell on his way. If towers have closed him in, he climbs straight over them. */
+  private wayAround(goal: { x: number; y: number }): { x: number; y: number } {
+    const { field, walls } = this;
+    const here = this.cellOf(this.warden);
+    const to = this.cellOf(goal);
+    let way: Int32Array;
+    if (to === this.cellOf(this.post)) way = this.wayToPost ??= measureDistances(field, walls, [to]);
+    else {
+      if (this.wayRound?.to !== to) this.wayRound = { to, way: measureDistances(field, walls, [to]) };
+      way = this.wayRound.way;
+    }
+    const next = nextCell(field, walls, way, here);
+    return next === here ? goal : { x: this.centerX(next), y: this.centerY(next) };
+  }
+
+  private cellOf({ x, y }: { x: number; y: number }): number {
+    return cellAt(this.field, Math.trunc(x / CELL), Math.trunc(y / CELL));
   }
 
   private fallWarden(lastStand: number): void {
@@ -957,7 +1047,7 @@ export class Sim {
       [s.id, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
     const w = this.warden;
-    [w.x, w.y, w.level, w.health, w.down, w.wait, w.blows, w.aim].forEach(add);
+    [w.x, w.y, this.post.x, this.post.y, w.level, w.health, w.down, w.wait, w.blows, w.aim].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
     return hash >>> 0;
