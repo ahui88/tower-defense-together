@@ -27,10 +27,10 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: maps | Fixed roads are rivers cut into the land; the open field stays a meadow | **Decided** 2026-12-26 |
 | Look: towers and enemies | More realistic fantasy, replacing "bright, stylized, low-poly". Gritty realism: weathered stone, iron, torchlight. The Bolt tower sets the style: an old stone keep with one visible archer per level: 1, 2 and 3. Level 4 is a rune tower with a mage (piercing) or a spiked fort with five archers (volley) | **Decided** 2026-12-26 (Anthony); the two level 4 buildings are Claude's proposal |
 | Look: space | Towers fill about 80% of their ground and each kind stands on its own: flagstones, trampled earth, mossy stones, then ash, snow or wet slate for the Mage. Side by side they must read as separate buildings | **Decided** 2026-12-26 (Anthony asked for more distinction) |
-| Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Proposal** 2026-12-26, in the preview; Anthony likes the shooting and animation |
+| Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Live** since 2026-12-27 |
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal) |
-| The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Proposal** 2026-12-26, in the preview |
-| Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | Built as a preview 2026-12-26, waiting for approval |
+| The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Live** since 2026-12-27 |
+| Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | **Live** since 2026-12-27 |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |
 | Length | Endless; the score is the best wave reached | **Decided** 2026-12-25 |
@@ -97,7 +97,7 @@ _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit a
 | Runner (fast, weak) | Is your maze long enough? | M0 |
 | Brute (slow, tough) | Can you focus one target? | M0 |
 | Swarm | Do you have splash? | M3 |
-| Flyer (ignores the maze) | Did you rely only on the maze? | Preview 2026-12-26 |
+| Flyer (ignores the maze) | Did you rely only on the maze? | Live since 2026-12-27 |
 | Boss | Is your whole plan sound? | M3 |
 
 Flyers are always announced several waves ahead. A surprise nobody could prepare for isn't difficulty.

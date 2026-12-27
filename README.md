@@ -1,6 +1,6 @@
 # Tower Defense Together *(working title)*
 
-A co-op tower defense in the browser, in the spirit of the Warcraft III custom maps. Defend a fixed maze, or take the open field where your towers are the maze. Play alone or with a friend.
+A co-op tower defense in the browser, in the spirit of the Warcraft III custom maps. Defend a river, or take the open field and raise your own maze from cheap walls. Play alone or with a friend.
 
 **Play:** https://ahui88.github.io/tower-defense-together/
 
@@ -10,11 +10,13 @@ A co-op tower defense in the browser, in the spirit of the Warcraft III custom m
 
 | Do this | With |
 |---|---|
-| Pick a tower | `1` `2` `3` |
+| Pick a tower | `1` `2` `3`, and `4` for walls on the open field |
 | Place it, or drag for a whole wall | Left mouse |
 | Put it away | Right mouse or `Esc` |
 | Upgrade or sell the tower you clicked | `U` / `X` |
 | Choose: a Mage's element at level 2, a Bolt's arrows at level 4 | `Q` / `E` / `R` |
+| Turn the wall you clicked into a Bolt, Cannon or Mage | `Q` / `E` / `R` |
+| Train the Warden, the knight at the crystal | `T` |
 | Call the next wave | `Space` |
 | Double speed, pause | `F`, `P` |
 | Look around, zoom | `W` `A` `S` `D`, wheel |
@@ -33,6 +35,13 @@ Needs [Node.js](https://nodejs.org) 22 or newer.
 | `npm run balance` | Scripted players play whole matches and print how far they get |
 | `npm run relay` | Runs the relay on your own computer; then open `/?relay=local` in two windows |
 | `npm run build` | Builds what GitHub Pages serves, into `dist/` |
+
+**`main` is the live site.** Every push to it is tested and then published within a few minutes. So work on a branch and open a pull request:
+
+```
+git checkout -b my-change
+git push -u origin my-change
+```
 
 **Change a number:** everything is in `src/config/gameData.ts`. Then run `npm run balance` to see what it did.
 

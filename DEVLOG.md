@@ -4,6 +4,14 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-27: The new look goes live
+
+**Decided (Anthony):** publish everything built since the stone keep: towers, mages, warband, light, the Warden, the Warlord, walls, flyers and weather. Someone is joining to help build, so the README now says how to propose changes.
+
+**Next:** Anthony plays it on real devices and watches for stutter.
+
+---
+
 ## 2026-12-26: Walls, flyers and snow (preview only)
 
 **Asked (Anthony):** sent three recordings of Lazerus TD.
