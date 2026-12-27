@@ -1,11 +1,12 @@
 // TOWERS: weathered stone, iron and fire. The models come from art/build_towers.py,
 // art/build_people.py, art/build_archer.py and art/build_mage.py; this file puts them together and makes them move.
 //
-//   Bolt:   a square keep with one archer per level. Level 4 is a rune tower whose mage makes the
+//   Bolt:   a square keep with one archer per level. Level 4 is a rune tower whose elf mage makes the
 //           arrows pierce, or a spiked fort with five archers who shoot together.
 //           On both, the archers wear long capes
 //   Cannon: a low round bastion. The gun turns, kicks back and smokes; its crew covers its ears
-//   Mage:   a slim round tower, open at the top. Fire, ice or lightning slowly takes it over
+//   Mage:   a slim round tower, open at the top. Fire, ice or lightning slowly takes it over.
+//           From level 2 an elf mage helps. She is only for show: the damage is the same
 
 import { Color3, Vector3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
 import { TOWERS, TOWER_KINDS, statsOf, type PathId, type TowerKind } from "../config/gameData";
@@ -18,6 +19,8 @@ type Person = "archer" | "mage";
 
 /** Who stands on a Mage's tower. */
 const ROBED: Record<string, string> = { none: "novice", fire: "pyro", ice: "cryo", storm: "stormer" };
+/** Where the mage and his helper stand from level 2, on opposite sides and clear of the ice shard. */
+const PAIR = { mage: { x: 0.2, z: 0.14 }, elf: { x: -0.12, z: -0.21 } };
 /** The iron rods of the lightning towers: how many, turned how far, how far out and how high they end. */
 const RODS = [null, null, { count: 2, turn: 2.5, out: 0.59, up: 2.07 }, { count: 3, turn: 0.6, out: 0.59, up: 2.43 }, { count: 4, turn: 0.6, out: 0.66, up: 2.24 }];
 
@@ -174,11 +177,12 @@ export class TowerArt {
       "mage4-storm": files.model("mage4-storm-glow", sparks, false),
     };
     for (const name of ["gunner-rest", "gunner-fire"]) this.people.set(name, files.model(name, cloth, false));
-    // All mages have one shape and differ in the picture they wear.
-    for (const who of ["rune", ...Object.values(ROBED)]) {
+    // The bearded mages have one shape and differ in the picture they wear. The elf mage has her own.
+    for (const who of ["elf-mage", ...Object.values(ROBED)]) {
       const robe = files.wearing(who);
       robe.emissiveColor = cloth.emissiveColor;
-      for (const pose of ["rest", "cast"]) this.people.set(`${who}-${pose}`, files.model(`robed-${pose}`, robe, false));
+      const shape = who === "elf-mage" ? who : "robed";
+      for (const pose of ["rest", "cast"]) this.people.set(`${who}-${pose}`, files.model(`${shape}-${pose}`, robe, false));
     }
     // The archers wear a picture, in the same light as everybody else.
     const archer = files.wearing("archer");
@@ -270,7 +274,7 @@ export class TowerArt {
       else if (isDrawing && (together || i === (watch.shots + 1) % archers)) pose = "draw";
       // Standing still, they look around a little, each in their own rhythm.
       const turn = facing + (hasTarget ? 0 : Math.sin(time * 0.35 + id * 2.1 + i * 1.7) * 0.7);
-      const who = person.who === "mage" ? "rune" : path ? "archer-longcape" : "archer";
+      const who = person.who === "mage" ? "elf-mage" : path ? "archer-longcape" : "archer";
       this.placePerson(`${who}-${pose}`, x + person.x * SLIM, deck + Math.sin(time * 1.6 + i * 2 + id) * 0.006, z + person.z * SLIM, turn);
       if (person.who !== "mage") return;
       const [sx, sy, sz] = STAFF[pose === "cast" ? "cast" : "rest"];
@@ -313,10 +317,20 @@ export class TowerArt {
     const { cooldown, greatEvery } = statsOf("mage", level, path);
     const isCasting = wait > cooldown * 0.55 || (hasTarget && wait < cooldown * 0.12);
     const turn = facing + (hasTarget ? 0 : Math.sin(time * 0.3 + id * 2.1) * 0.8);
-    const size = PERSON_SIZE * (1.06 + level * 0.03); // alone up there, and growing with the power
-    this.placePerson(`${ROBED[path ?? "none"]!}-${isCasting ? "cast" : "rest"}`, x, deck + Math.sin(time * 1.5 + id) * 0.008, z, turn, size);
-    const [sx, sy, sz] = STAFF[isCasting ? "cast" : "rest"];
-    const tip: [number, number, number] = [(sx * Math.cos(turn) + sz * Math.sin(turn)) * size, deck + sy * size, (-sx * Math.sin(turn) + sz * Math.cos(turn)) * size];
+    const size = PERSON_SIZE * (path ? 1 : 1.09); // bigger while alone up there
+    const pose = isCasting ? "cast" : "rest";
+    const [sx, sy, sz] = STAFF[pose];
+    const crystal = (spot: { x: number; z: number }, turn: number): [number, number, number] =>
+      [spot.x + (sx * Math.cos(turn) + sz * Math.sin(turn)) * size, deck + sy * size, spot.z + (-sx * Math.sin(turn) + sz * Math.cos(turn)) * size];
+    const spot = path ? PAIR.mage : { x: 0, z: 0 };
+    this.placePerson(`${ROBED[path ?? "none"]!}-${pose}`, x + spot.x, deck + Math.sin(time * 1.5 + id) * 0.008, z + spot.z, turn, size);
+    const tip = crystal(spot, turn);
+    if (path) {
+      const looks = facing + (hasTarget ? 0 : Math.sin(time * 0.27 + id * 1.3 + 2) * 0.8);
+      this.placePerson(`elf-mage-${pose}`, x + PAIR.elf.x, deck + Math.sin(time * 1.4 + id + 2) * 0.008, z + PAIR.elf.z, looks, size);
+      const [ex, ey, ez] = crystal(PAIR.elf, looks);
+      this.glows.push({ x: x + ex, y: ey, z: z + ez, isMagic: true, isFlame: false, seed: id * 7 + 6, size: isCasting ? 0.8 : 0.5 });
+    }
     // A preview (id 0 or less) must not move the shots of the tower it hovers over.
     const isGreatNext = greatEvery > 0 && charge === 0 && path === "storm"; // it just let go of the great one
     if (hasFired && id > 0) this.origins.set(`${x},${z}`, [isGreatNext ? [0, y + 2.6, 0] : tip]);
