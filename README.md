@@ -32,6 +32,7 @@ Needs [Node.js](https://nodejs.org) 22 or newer.
 | `npm run balance` | Scripted players play whole matches and print how far they get |
 | `npm run relay` | Runs the relay on your own computer; then open `/?relay=local` in two windows |
 | `npm run build` | Builds what GitHub Pages serves, into `dist/` |
+| `npm run deploy:cloudflare` | Publishes the same build to [Cloudflare, the optional second address](docs/cloudflare-hosting.md) |
 
 **Change a number:** everything is in `src/config/gameData.ts`. Then run `npm run balance` to see what it did.
 

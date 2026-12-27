@@ -1,0 +1,7 @@
+{
+  // The game itself on Cloudflare Workers, as a second address next to GitHub Pages.
+  // It only hands out the files in dist/. The relay is separate: relay/wrangler.jsonc.
+  "name": "tower-defense-together",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./dist" }
+}

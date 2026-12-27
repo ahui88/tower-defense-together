@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "balance": "vitest run --config vitest.balance.ts",
-    "relay": "tsx relay/local.ts"
+    "relay": "tsx relay/local.ts",
+    "deploy:cloudflare": "npm test && npm run build && npx --yes wrangler@4 deploy"
   },
   "dependencies": {
     "@babylonjs/core": "^9.40.0"
