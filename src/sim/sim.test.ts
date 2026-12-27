@@ -682,6 +682,14 @@ describe("the Warden", { timeout: 30_000 }, () => {
     }
   });
 
+  it("can always be sent back to where he started", () => {
+    for (const map of MAP_IDS) for (const players of [1, 2]) {
+      const sim = new Sim({ map, players });
+      const { home } = sim;
+      expect(sim.whyNotMove(Math.floor(home.x / CELL), Math.floor(home.y / CELL)), `${map} ${players}`).toBeNull();
+    }
+  });
+
   it("refuses rocks, towers, the crystal, the outside and nonsense", () => {
     const sim = rich({ map: "open", players: 2 });
     sim.step([build(4, 10)]);
@@ -700,6 +708,14 @@ describe("the Warden", { timeout: 30_000 }, () => {
     sim.step([move(2, 2)]);
     for (let i = 0; i < 10; i++) sim.step();
     expect(sim.enemies[0]!.held).toBe(0);
+
+    // Even a short step back.
+    const close = duel("walker");
+    for (let i = 0; i < 20; i++) close.step();
+    const [x, y] = cellOf(close);
+    close.step([move(x - 2, y)]);
+    for (let i = 0; i < 30 && close.warden.isSent; i++) close.step();
+    expect(cellOf(close)).toEqual([x - 2, y]);
 
     const next = rich({ map: "switchback", players: 1 });
     next.step([move(3, 4)]);

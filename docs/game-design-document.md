@@ -117,7 +117,7 @@ _Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. Al
 - **The Warden** stands in front of the crystal from the start. He meets enemies within 3 cells of the spot he guards, stops as many as his level allows and fights them. The others walk past and cost lives as before.
 - **Players can move him** (requested by Jon on 2026-12-27; the details are Claude's proposal):
   - Select him, then click or tap any free ground. He walks there around towers, at 3.2 cells per second, and guards it from then on.
-  - An order beats a fight: he walks away from whoever he was holding.
+  - An order beats a fight: he walks away from whoever he was holding, and fights again once he is there.
   - He doesn't leave his spot for enemies he would have to walk more than 4.5 cells to reach, such as those behind a wall.
   - He only fights flyers near the crystal, because only there do they come down.
   - If someone builds on his spot, he steps to the nearest free ground. He never blocks building.

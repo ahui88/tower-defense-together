@@ -450,8 +450,9 @@ function aimAt(px: number, py: number): void {
 function selectAt(px: number, py: number, isTouch = false): void {
   const tower = towerUnder(match.sim, view, px, py);
   if (tower) selected = tower.id;
-  else if (selected === WARDEN_ID) moveWarden(px, py, isTouch);
-  else if (isOnWarden(stage.wardenSpot, view, px, py)) pickWarden();
+  else if (isOnWarden(stage.wardenSpot, view, px, py)) {
+    if (selected !== WARDEN_ID) pickWarden(); // a double click must not send him anywhere
+  } else if (selected === WARDEN_ID) moveWarden(px, py, isTouch);
   else selected = 0;
 }
 

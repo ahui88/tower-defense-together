@@ -138,6 +138,8 @@ export interface Warden {
   blows: number;
   /** Who he fights (0 = nobody). */
   aim: number;
+  /** On his way to where a player sent him. Until he is there, he fights nobody. */
+  isSent: boolean;
 }
 
 interface ActiveWave {
@@ -240,7 +242,7 @@ export class Sim {
     this.home = this.findHome();
     const { x, y } = this.home;
     this.post = { x, y };
-    this.warden = { x, y, lastX: x, lastY: y, level: 1, health: WARDEN.levels[0]!.health, down: 0, wait: 0, blows: 0, aim: 0 };
+    this.warden = { x, y, lastX: x, lastY: y, level: 1, health: WARDEN.levels[0]!.health, down: 0, wait: 0, blows: 0, aim: 0, isSent: false };
   }
 
   /** On the road, two cells in front of the core. On the open field one, where nobody can build. */
@@ -350,7 +352,8 @@ export class Sim {
     if (!isWhole(x) || !isWhole(y) || x < 0 || y < 0 || x >= field.width || y >= field.length) return "outside";
     const cell = cellAt(field, x, y);
     if (field.ground[cell] === ROCK) return "outside";
-    return this.taken[cell] || field.core.includes(cell) ? "occupied" : null;
+    // For two on the open field, his first post is on the edge of the crystal's ground.
+    return this.taken[cell] || (field.core.includes(cell) && cell !== this.cellOf(this.home)) ? "occupied" : null;
   }
 
   whyNotSell(player: number, id: number): Refusal | null {
@@ -469,6 +472,7 @@ export class Sim {
         const { x, y } = command;
         if (this.whyNotMove(x, y)) return;
         this.setPost(cellAt(this.field, x, y));
+        if (this.warden.down === 0) this.warden.isSent = true;
         return;
       }
       case "give": {
@@ -819,6 +823,12 @@ export class Sim {
     }
     const stats = this.wardenStats;
     if (warden.wait > 0) warden.wait -= 1;
+    if (warden.isSent) {
+      warden.aim = 0;
+      if (warden.wait <= WARDEN.cooldown - WARDEN.swing) this.walkWarden(post);
+      warden.isSent = warden.x !== post.x || warden.y !== post.y;
+      return;
+    }
     const coming = this.enemies.filter((e) => this.isHisToMeet(e))
       .sort((a, b) => this.wayLeft(a) - this.wayLeft(b) || a.id - b.id);
     const near = coming.filter((e) => isWithin(e.x - warden.x, e.y - warden.y, WARDEN.reach));
@@ -922,6 +932,7 @@ export class Sim {
     const { warden } = this;
     warden.health = 0;
     warden.aim = 0;
+    warden.isSent = false;
     warden.down = WARDEN.downTicks;
     this.events.push({ type: "fall", x: warden.x, y: warden.y, isLastStand: lastStand > 0 });
     if (lastStand === 0) return;
@@ -1047,7 +1058,7 @@ export class Sim {
       [s.id, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
     const w = this.warden;
-    [w.x, w.y, this.post.x, this.post.y, w.level, w.health, w.down, w.wait, w.blows, w.aim].forEach(add);
+    [w.x, w.y, this.post.x, this.post.y, w.level, w.health, w.down, w.wait, w.blows, w.aim, w.isSent ? 1 : 0].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
     return hash >>> 0;
