@@ -44,11 +44,11 @@ function eachNeighbor(field: Field, blocked: Uint8Array, cell: number, visit: (n
   }
 }
 
-/** Distance from every cell to the core (Dijkstra's algorithm, sorted into buckets by distance). */
-export function measureDistances(field: Field, blocked: Uint8Array): Int32Array {
+/** Distance from every cell to the core, or to other cells (Dijkstra's algorithm, sorted into buckets by distance). */
+export function measureDistances(field: Field, blocked: Uint8Array, to: readonly number[] = field.core): Int32Array {
   const distance = new Int32Array(blocked.length).fill(UNREACHABLE);
   const buckets: number[][] = [[]];
-  for (const cell of field.core) {
+  for (const cell of to) {
     distance[cell] = 0;
     buckets[0]!.push(cell);
   }
@@ -69,7 +69,7 @@ export function measureDistances(field: Field, blocked: Uint8Array): Int32Array 
   return distance;
 }
 
-/** The next cell on the way to the core. */
+/** The next cell on the way there. The same cell, if there is no way. */
 export function nextCell(field: Field, blocked: Uint8Array, distance: Int32Array, cell: number): number {
   let best = cell;
   let bestTotal = UNREACHABLE;

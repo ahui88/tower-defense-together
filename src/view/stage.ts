@@ -21,7 +21,7 @@ import { WATER, buildMeadow, buildRiver } from "./river";
 import { Smoke } from "./smoke";
 import { Spells, reachOf } from "./spells";
 import { TowerArt, type Blast } from "./towerArt";
-import { WARDEN_BAR, WardenArt } from "./wardenArt";
+import { WARDEN_BAR, WARDEN_ID, WardenArt } from "./wardenArt";
 
 export interface Ghost {
   kind: TowerKind;
@@ -504,6 +504,7 @@ export class Stage {
     this.drawPending(pending);
     this.drawEnemies(sim, alpha, seconds, view.yaw);
     this.drawWarden(sim, alpha, seconds, view.yaw);
+    this.drawPost(sim, selected === WARDEN_ID && !ghost);
     // Forget which way the dead were looking.
     if (this.facing.size > 2 * (sim.enemies.length + sim.towers.length) + 100) {
       for (const id of this.facing.keys()) if (id < 0 && !sim.enemy(-id)) this.facing.delete(id);
@@ -805,7 +806,11 @@ export class Stage {
     const { warden } = sim;
     const x = worldX(this.field, warden.lastX + (warden.x - warden.lastX) * alpha);
     const z = worldZ(this.field, warden.lastY + (warden.y - warden.lastY) * alpha);
-    const y = this.low ? this.low - 0.04 : 0;
+    // He climbs the bank rather than jumping up or down it.
+    const ground = this.heightAt(x, z) - (this.low ? 0.04 : 0);
+    const { spot } = this.warden;
+    const isNear = Math.hypot(x - spot.x, z - spot.z) < 1;
+    const y = isNear ? spot.y + (ground - spot.y) * Math.min(1, seconds * 12) : ground;
     const enemy = sim.enemy(warden.aim);
     const wanted = enemy ? Math.atan2(worldX(this.field, enemy.x) - x, worldZ(this.field, enemy.y) - z) : null;
     const [coreX, , coreZ] = this.shrine.spot;
@@ -826,6 +831,29 @@ export class Stage {
     const shift = (-width * (1 - part)) / 2;
     this.placeBar(this.models.barBack.next(), x, y + WARDEN_BAR, z, width + 0.1, 0.24, towardCamera);
     this.placeBar(this.models.barHero.next(), x + Math.cos(yaw) * shift, y + WARDEN_BAR, z - Math.sin(yaw) * shift, width * part, warden.down > 0 ? 0.07 : 0.15, towardCamera);
+  }
+
+  /** The spot he guards, while he is selected or still far from it. When selected, also how far he goes to meet someone. */
+  private drawPost(sim: Sim, isSelected: boolean): void {
+    const { warden, post } = sim;
+    if (!isSelected && Math.hypot(warden.x - post.x, warden.y - post.y) <= WARDEN.guards) return;
+    const x = worldX(this.field, sim.post.x);
+    const z = worldZ(this.field, sim.post.y);
+    const reach = WARDEN.guards / CELL;
+    if (isSelected) {
+      this.reach.isVisible = true;
+      this.reach.position.set(x, 0.05, z);
+      this.reach.scaling.set(reach, reach, 1);
+    }
+    const ring = this.models.ring.next();
+    ring.position.set(x, this.heightAt(x, z) + 0.12, z);
+    const size = 0.5 + 0.06 * Math.sin(this.time * 5);
+    ring.scaling.set(size, 1, size);
+  }
+
+  /** How high the ground is: lower in the river. */
+  heightAt(x: number, z: number): number {
+    return this.spells.groundAt(x, z);
   }
 
   /** Where he is drawn, for clicking on him. */

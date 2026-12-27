@@ -16,12 +16,13 @@ A co-op tower defense in the browser, in the spirit of the Warcraft III custom m
 | Upgrade or sell the tower you clicked | `U` / `X` |
 | Choose: a Mage's element at level 2, a Bolt's arrows at level 4 | `Q` / `E` / `R` |
 | Turn the wall you clicked into a Bolt, Cannon or Mage | `Q` / `E` / `R` |
-| Train the Warden, the knight at the crystal | `T` |
+| Send the Warden, the knight, to guard another spot | Click him, then the ground |
+| Train him | `T` |
 | Call the next wave | `Space` |
 | Double speed, pause | `F`, `P` |
 | Look around, zoom | `W` `A` `S` `D`, wheel |
 
-On a phone: pick a tower, tap a spot, tap again to build.
+On a phone: pick a tower, tap a spot, tap again to build. Tap the Warden, then a spot, to move him.
 
 ## Work on it
 

@@ -49,6 +49,7 @@ With a wall that has a door at each end, swapping which one is open makes a wave
 - Is it fun to lay the whole maze from walls first? Does turning walls into towers feel quick?
 - Do the first flyers in wave 4 surprise you, or did the snow and the board warn you enough?
 - Does training the Warden feel worth it, compared to one more tower?
+- Do you move the Warden during a wave, and does it feel like it mattered?
 - Is the Warlord exciting or just a wall of health? Did the rain make you prepare?
 - Does choosing an element feel like a real decision, or is one obviously right?
 - Can you tell from the normal camera who is burning (orange bar) and who is slowed or frozen (blue bar)?
