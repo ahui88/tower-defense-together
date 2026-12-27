@@ -1,8 +1,9 @@
-// TOWERS: weathered stone, iron and fire. The models come from art/build_towers.py and
-// art/build_people.py; this file puts them together and makes them move.
+// TOWERS: weathered stone, iron and fire. The models come from art/build_towers.py,
+// art/build_people.py and art/build_archer.py; this file puts them together and makes them move.
 //
 //   Bolt:   a square keep with one archer per level. Level 4 is a rune tower whose mage makes the
-//           arrows pierce, or a spiked fort with five archers who shoot together
+//           arrows pierce, or a spiked fort with five archers who shoot together.
+//           On both, the archers wear long capes
 //   Cannon: a low round bastion. The gun turns, kicks back and smokes; its crew covers its ears
 //   Mage:   a slim round tower, open at the top. Fire, ice or lightning slowly takes it over
 
@@ -13,7 +14,7 @@ import { Copies } from "./models";
 import { makePlots, type Ground } from "./plots";
 
 type Pose = "rest" | "draw" | "loose" | "cast";
-type Person = "ranger" | "guard" | "mage";
+type Person = "archer" | "mage";
 
 /** Who stands on a Mage's tower. */
 const ROBED: Record<string, string> = { none: "novice", fire: "pyro", ice: "cryo", storm: "stormer" };
@@ -41,11 +42,11 @@ const LOW: Record<TowerKind, number> = { bolt: 0.65, cannon: 0.74, mage: 0.7, wa
 
 /** Who stands where on the keep. */
 const CREW: Record<string, { who: Person; x: number; z: number }[]> = {
-  bolt1: [{ who: "ranger", x: 0, z: 0 }],
-  bolt2: [{ who: "guard", x: -0.3, z: -0.2 }, { who: "guard", x: 0.3, z: 0.2 }],
-  bolt3: [{ who: "guard", x: -0.38, z: 0.3 }, { who: "guard", x: 0.4, z: -0.12 }, { who: "guard", x: -0.24, z: -0.42 }],
-  "bolt4-pierce": [{ who: "guard", x: -0.42, z: 0.36 }, { who: "guard", x: 0.44, z: -0.02 }, { who: "guard", x: -0.42, z: -0.42 }, { who: "mage", x: 0.12, z: -0.42 }],
-  "bolt4-volley": [{ who: "guard", x: -0.42, z: 0.4 }, { who: "guard", x: 0.4, z: 0.12 }, { who: "guard", x: 0, z: 0 }, { who: "guard", x: -0.38, z: -0.3 }, { who: "guard", x: 0.36, z: -0.44 }],
+  bolt1: [{ who: "archer", x: 0, z: 0 }],
+  bolt2: [{ who: "archer", x: -0.3, z: -0.2 }, { who: "archer", x: 0.3, z: 0.2 }],
+  bolt3: [{ who: "archer", x: -0.38, z: 0.3 }, { who: "archer", x: 0.4, z: -0.12 }, { who: "archer", x: -0.24, z: -0.42 }],
+  "bolt4-pierce": [{ who: "archer", x: -0.42, z: 0.36 }, { who: "archer", x: 0.44, z: -0.02 }, { who: "archer", x: -0.42, z: -0.42 }, { who: "mage", x: 0.12, z: -0.42 }],
+  "bolt4-volley": [{ who: "archer", x: -0.42, z: 0.4 }, { who: "archer", x: 0.4, z: 0.12 }, { who: "archer", x: 0, z: 0 }, { who: "archer", x: -0.38, z: -0.3 }, { who: "archer", x: 0.36, z: -0.44 }],
 };
 
 /** Gunners stand behind the gun and walk around with it. */
@@ -172,10 +173,15 @@ export class TowerArt {
       "mage3-storm": files.model("mage3-storm-glow", sparks, false),
       "mage4-storm": files.model("mage4-storm-glow", sparks, false),
     };
-    for (const name of ["ranger-rest", "ranger-draw", "ranger-loose", "guard-rest", "guard-draw", "guard-loose",
-      "gunner-rest", "gunner-fire",
+    for (const name of ["gunner-rest", "gunner-fire",
       ...["mage", ...Object.values(ROBED)].flatMap((who) => [`${who}-rest`, `${who}-cast`])]) {
       this.people.set(name, files.model(name, cloth, false));
+    }
+    // The archers wear a picture, in the same light as everybody else.
+    const archer = files.wearing("archer");
+    archer.emissiveColor = cloth.emissiveColor;
+    for (const who of ["archer", "archer-longcape"]) {
+      for (const pose of ["rest", "draw", "loose"]) this.people.set(`${who}-${pose}`, files.model(`${who}-${pose}`, archer, false));
     }
     this.guns = levels.map((level) => files.model(`gun${level}`, cloth, true));
     this.ice = files.material("ice");
@@ -261,7 +267,8 @@ export class TowerArt {
       else if (isDrawing && (together || i === (watch.shots + 1) % archers)) pose = "draw";
       // Standing still, they look around a little, each in their own rhythm.
       const turn = facing + (hasTarget ? 0 : Math.sin(time * 0.35 + id * 2.1 + i * 1.7) * 0.7);
-      this.placePerson(`${person.who}-${pose}`, x + person.x * SLIM, deck + Math.sin(time * 1.6 + i * 2 + id) * 0.006, z + person.z * SLIM, turn);
+      const who = person.who === "archer" && path ? "archer-longcape" : person.who;
+      this.placePerson(`${who}-${pose}`, x + person.x * SLIM, deck + Math.sin(time * 1.6 + i * 2 + id) * 0.006, z + person.z * SLIM, turn);
       if (person.who !== "mage") return;
       const [sx, sy, sz] = STAFF[pose === "cast" ? "cast" : "rest"];
       this.glows.push({

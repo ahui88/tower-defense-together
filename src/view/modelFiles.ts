@@ -37,19 +37,24 @@ export class ModelFiles {
   /** A model with its own baked pictures. */
   painted(name: string): Copies {
     const material = this.material(name);
-    const load = (file: string) => again(() => new Promise<Texture>((done, fail) => {
-      const texture: Texture = new Texture(this.picture(file), this.scene, false, true, undefined, () => done(texture), () => {
-        texture.dispose();
-        fail(new Error(`Couldn't load ${file}`));
-      });
-    }));
     this.jobs.push(async () => {
-      const [color, bumps] = await Promise.all([load(`${name}.webp`), load(`${name}-n.webp`)]);
+      const [color, bumps] = await Promise.all([this.texture(`${name}.webp`), this.texture(`${name}-n.webp`)]);
       material.diffuseTexture = color;
       material.bumpTexture = bumps;
       bumps.level = 0.9;
     });
     return this.model(name, material, false);
+  }
+
+  /** A material with one picture that several models share. */
+  wearing(name: string): StandardMaterial {
+    const material = this.material(name);
+    this.jobs.push(async () => {
+      const color = await this.texture(`${name}.webp`);
+      color.level = 1.4; // beside the other people it would look too dark
+      material.diffuseTexture = color;
+    });
+    return material;
   }
 
   /** The same shape in one flat color, drawn only where something else hides it. */
@@ -78,6 +83,15 @@ export class ModelFiles {
       if (!answer.ok) throw new Error(`Couldn't load ${name}`);
       return answer.arrayBuffer();
     });
+  }
+
+  private texture(file: string): Promise<Texture> {
+    return again(() => new Promise<Texture>((done, fail) => {
+      const texture: Texture = new Texture(this.picture(file), this.scene, false, true, undefined, () => done(texture), () => {
+        texture.dispose();
+        fail(new Error(`Couldn't load ${file}`));
+      });
+    }));
   }
 
   private picture(name: string): string {
@@ -115,10 +129,10 @@ function readMesh(buffer: ArrayBuffer): VertexData {
   };
   const data = new VertexData();
   data.positions = Float32Array.from(take(Int16Array, corners * 3), (n) => n * step);
-  if (extra === 2) data.uvs = Float32Array.from(take(Uint16Array, corners * 2), (n) => n / 65535);
+  if (extra === 2 || extra === 5) data.uvs = Float32Array.from(take(Uint16Array, corners * 2), (n) => n / 65535);
   data.indices = take(Uint16Array, indices);
   data.normals = Float32Array.from(take(Int8Array, corners * 3), (n) => n / 127);
-  if (extra === 3) {
+  if (extra === 3 || extra === 5) {
     const colors = new Float32Array(corners * 4).fill(1);
     take(Uint8Array, corners * 3).forEach((n, i) => { colors[Math.floor(i / 3) * 4 + (i % 3)] = n / 255; });
     data.colors = colors;

@@ -1,6 +1,12 @@
 # Credits and licenses
 
-Every third-party asset gets a line here in the same commit that adds it. So far there are none: all shapes and textures are made by code: the ones in `public/models/` by our own Blender scripts in `art/`.
+Every third-party asset gets a line here in the same commit that adds it. All shapes and textures are made by code, the ones in `public/models/` by our own Blender scripts in `art/`, except these:
+
+| Asset | Where it comes from |
+|---|---|
+| The archer: `art/archer/`, `public/models/archer*` | The figure and its picture were generated on 2026-12-27 with [Tripo Studio](https://studio.tripo3d.ai) (an AI model maker) from Jon's own character sheet, on Jon's account. The bow, the arrow, the long cape, the skeleton and the poses are ours, made in Blender |
+
+Libraries:
 
 | Library | License |
 |---|---|
