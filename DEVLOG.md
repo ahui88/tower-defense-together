@@ -4,6 +4,19 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-27: The elf mage
+
+**Asked (Jon):** a young elf mage from Jon's own character sheet, as the extra mage on the Mage towers and on the piercing Bolt tower. Jon chose to put it live without a playtest first. Anthony hasn't reviewed it yet.
+
+**Built**
+- From level 2, every Mage tower has two mages: the bearded one, whose staff the spells leave from, and the elf beside him. Looks only.
+- On the piercing Bolt tower she replaces the rune mage, whose picture is gone.
+
+**Learned (concepts)**
+- *Colors change in the game's light:* her pale blue skin turned white in the game, because it brightens the pictures. The picture has to be darker than what you want to see.
+
+---
+
 ## 2026-12-27: New mages
 
 **Asked (Jon):** a new mage from Jon's own character sheet, live in the game. Anthony hasn't reviewed it yet.
