@@ -1,4 +1,4 @@
-"""Builds the people on the towers, the guns and the floating ice.
+"""Builds the mages and gunners, the guns, the arrows and the floating ice. The archers: build_archer.py.
 
     python3 art/build_people.py [out folder]
 
@@ -9,89 +9,7 @@ Measured in meters here, facing +y; the game scales them down.
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from figures import SKIN, STEEL, Body, V, oval, save
-
-LOOKS = {
-    # A forest ranger in worn wool and leather.
-    "ranger": dict(cloak=(0.13, 0.22, 0.075), hood=(0.17, 0.28, 0.095), tunic=(0.36, 0.25, 0.13), arm=(0.46, 0.38, 0.26), glove=(0.13, 0.08, 0.05),
-                   leg=(0.15, 0.12, 0.09), boot=(0.075, 0.05, 0.035), bow=(0.33, 0.20, 0.10), belt=(0.08, 0.05, 0.03), long=0.72),
-    # A veteran in mail and steel, with a dark red surcoat like the banners.
-    "guard": dict(cloak=(0.24, 0.035, 0.028), hood=None, tunic=(0.25, 0.04, 0.035), arm=(0.24, 0.25, 0.27), glove=(0.17, 0.17, 0.18),
-                  leg=(0.20, 0.21, 0.23), boot=(0.11, 0.10, 0.10), bow=(0.42, 0.29, 0.15), belt=(0.10, 0.07, 0.04), long=0.86),
-}
-STRING, SHAFT, FEATHER = (0.72, 0.67, 0.55), (0.42, 0.29, 0.16), (0.62, 0.58, 0.50)
-
-def archer(kind, pose):
-    k, b = LOOKS[kind], Body()
-    lean = -0.03 if pose == "draw" else 0.0
-    # Legs: a wide, side-on stance.
-    for s, foot, knee in ((1, (0.0, 0.27, 0.06), (0.05, 0.19, 0.5)), (-1, (0.02, -0.25, 0.06), (0.07, -0.15, 0.5))):
-        b.limb([(0, 0.08 * s, 0.95), knee, (foot[0], foot[1], 0.42)], [0.115, 0.09, 0.08], k["leg"])
-        b.limb([(foot[0], foot[1], 0.44), (foot[0], foot[1], 0.1)], [0.092, 0.075], k["boot"])
-        b.ball((foot[0] + 0.06, foot[1], 0.055), 0.12, k["boot"], (1.25, 0.72, 0.5), 7, 4)
-    # Tunic with a skirt, belt, chest.
-    b.loft([oval(0, 0, 0.66, 0.21, 0.27), oval(0, 0, 0.86, 0.18, 0.22), oval(0, 0, 1.0, 0.155, 0.185), oval(0, lean, 1.22, 0.165, 0.21), oval(0, lean, 1.42, 0.14, 0.22), oval(0, lean, 1.52, 0.08, 0.11)], k["tunic"])
-    b.loft([oval(0, 0, 0.965, 0.17, 0.2), oval(0, 0, 1.03, 0.168, 0.198)], k["belt"], cap=(False, False))
-    neck = V((0, lean, 1.52))
-    head = V((0.015, lean + 0.02, 1.68))
-    b.limb([neck, head], [0.06, 0.055], SKIN)
-    b.ball(head, 0.118, SKIN, (0.9, 1.0, 1.15))
-    b.ball(head + V((0, 0.115, -0.01)), 0.03, SKIN, (0.7, 1, 1), 5, 4)
-    if k["hood"]:
-        # A deep hood with a point that falls back.
-        rings = []
-        for i, (y, z, r) in enumerate(((0.10, 1.70, 0.135), (0.03, 1.73, 0.162), (-0.06, 1.735, 0.158), (-0.15, 1.71, 0.11), (-0.23, 1.66, 0.045))):
-            rings.append([V((math.cos(t) * r, lean + y - math.sin(t) * 0.02, z + math.sin(t) * r * 1.12)) for t in [j * math.tau / 10 for j in range(10)]])
-        b.loft(rings, k["hood"], cap=(False, True))
-        b.loft([oval(0, lean, 1.42, 0.2, 0.25), oval(0, lean, 1.52, 0.15, 0.17), oval(0, lean + 0.0, 1.62, 0.12, 0.13)], k["hood"], cap=(False, False))
-    else:
-        # A plain open helmet with a brim, mail at the neck, plates on the shoulders.
-        b.loft([oval(head.x, head.y, 1.69, 0.15, 0.165), oval(head.x, head.y, 1.72, 0.128, 0.143), oval(head.x, head.y, 1.80, 0.118, 0.13), oval(head.x, head.y, 1.875, 0.075, 0.08), oval(head.x, head.y, 1.92, 0.012, 0.012)], STEEL)
-        b.loft([oval(0, lean, 1.42, 0.185, 0.24), oval(0, lean, 1.56, 0.115, 0.125), oval(head.x, head.y - 0.02, 1.66, 0.118, 0.115)], (0.22, 0.23, 0.25), cap=(False, False))
-        for s in (1, -1):
-            b.ball((0, lean + 0.235 * s, 1.45), 0.11, STEEL, (1.05, 0.9, 0.8), 8, 4)
-    # Cloak: open in front (+x is the side the body faces), blowing a little.
-    rings = []
-    for z, r, sway in ((1.5, 0.15, 0), (1.3, 0.25, 0.02), (1.0, 0.30, 0.05), (0.7, 0.36, 0.09), (0.42, 0.42, 0.13)):
-        rings.append([V((-math.cos(a) * r * 0.85 - sway, lean + math.sin(a) * r * 1.02 - sway * 0.4, z + 0.025 * math.sin(a * 5 + z * 9))) for a in [(-1.25 + 2.5 * i / 9) for i in range(10)]])
-    b.loft(rings, k["cloak"], close=False, cap=(False, False))
-    # Quiver on the back, feathers up.
-    b.limb([(-0.24, lean - 0.04, 0.98), (-0.20, lean + 0.12, 1.48)], [0.06, 0.075], k["belt"], 7)
-    for dx, dy in ((-0.02, 0.0), (0.03, 0.02), (0.0, 0.05), (-0.04, 0.04)):
-        b.limb([(-0.2 + dx, lean + 0.12 + dy, 1.46), (-0.185 + dx, lean + 0.16 + dy, 1.62)], [0.02, 0.026], FEATHER, 4)
-
-    ls, rs = V((0.02, lean + 0.21, 1.44)), V((0.02, lean - 0.21, 1.45))
-    if pose == "rest":
-        grip, le = V((0.22, 0.52, 1.02)), V((0.10, 0.40, 1.17))
-        hand, re = V((0.24, 0.02, 1.02)), V((0.13, -0.29, 1.14))
-        tilt = 0.55
-    else:
-        grip, le = V((0.03, lean + 0.84, 1.50)), V((0.05, lean + 0.52, 1.44))
-        hand, re = (V((0.09, lean + 0.06, 1.55)), V((0.12, lean - 0.40, 1.58))) if pose == "draw" else (V((0.13, lean - 0.20, 1.60)), V((0.17, lean - 0.50, 1.50)))
-        tilt = 0.12
-    for shoulder, elbow, end in ((ls, le, grip), (rs, re, hand)):
-        b.limb([shoulder, elbow, elbow.lerp(end, 0.55)], [0.085, 0.066, 0.058], k["arm"])
-        b.limb([elbow.lerp(end, 0.4), end], [0.066, 0.05], k["glove"])
-        b.ball(end, 0.058, k["glove"], sides=6, rows=4)
-    # The bow bends when drawn. Thicker than a real one, or you'd never see it.
-    long, bend = k["long"], 0.36 if pose == "draw" else 0.17
-    along, back = V((math.sin(tilt) * 0.6, -math.sin(tilt) * 0.5, math.cos(tilt))).normalized(), V((0, -1, 0))
-    if pose == "rest":
-        back = V((-0.25, -0.8, -0.35)).normalized()
-    tips = []
-    for s in (1, -1):
-        pts = [grip + along * (s * long * t) + back * (bend * t ** 1.9) for t in (0, 0.3, 0.6, 0.85, 1.0)]
-        b.limb(pts, [0.034, 0.031, 0.026, 0.02, 0.012], k["bow"], 5)
-        tips.append(pts[-1])
-    pull = hand if pose == "draw" else (tips[0] + tips[1]) / 2
-    for t in tips:
-        b.limb([t, pull], [0.0075, 0.0075], STRING, 3)
-    if pose == "draw":
-        aim = (grip - hand).normalized()
-        b.limb([hand - aim * 0.04, grip + aim * 0.12], [0.0125, 0.0125], SHAFT, 4)
-        b.limb([grip + aim * 0.11, grip + aim * 0.2], [0.026, 0.002], STEEL, 4)
-        b.limb([hand - aim * 0.05, hand + aim * 0.09], [0.03, 0.024], FEATHER, 4)
-    return b
+from figures import SKIN, Body, V, oval, save
 
 # robe, trim, beard
 ROBES = {
@@ -297,9 +215,6 @@ def splinter():
     return b
 
 def main():
-    for kind in LOOKS:
-        for pose in ("rest", "draw", "loose"):
-            save(f"{kind}-{pose}", archer(kind, pose))
     for pose, who in [(p, w) for p in ("rest", "cast") for w in ROBES]:
         body, tip = mage(pose, who)
         save(f"{who}-{pose}", body)

@@ -4,6 +4,22 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-27: A new archer
+
+**Asked (Jon):** a new archer from Jon's own character sheet on every Bolt tower: one, two, then three, with long capes once you choose a path at level 4. Jon chose to put it live without a playtest first. Anthony hasn't reviewed it yet.
+
+**Built**
+- The figure was generated with Tripo Studio, then brightened and made lighter. The bow, the long cape and the three poses were made in Blender.
+- `art/build_archer.py` turns it into the game's small model files. The old ranger and guards are gone.
+
+**Learned (concepts)**
+- *Show progress on the figure, not in a number:* a longer cape says "this one is special" from far away.
+- *Detail costs drawing time:* each new archer has four to five times the triangles of the old ones.
+
+**Next:** play it on a phone with many Bolt towers and watch for stutter. If it stutters, a lighter archer for phones is the first thing to try.
+
+---
+
 ## 2026-12-27: The new look goes live
 
 **Decided (Anthony):** publish everything built since the stone keep: towers, mages, warband, light, the Warden, the Warlord, walls, flyers and weather. Someone is joining to help build, so the README now says how to propose changes.
