@@ -1,6 +1,6 @@
 # Hosting the game on Cloudflare too
 
-GitHub Pages stays the main address: https://ahui88.github.io/tower-defense-together/. Cloudflare is an optional second address, in Jon's account, that serves the same build. Neither depends on the other.
+GitHub Pages stays the main address: https://ahui88.github.io/tower-defense-together/. The second address is https://tower-defense-together.semperninjai.workers.dev, in Jon's Cloudflare account. It serves the same build, first published 2026-12-27. Neither depends on the other.
 
 This is only the game's files. The server that connects two players is separate; see [`relay-setup.md`](relay-setup.md).
 
@@ -13,11 +13,11 @@ npm install
 npm run deploy:cloudflare
 ```
 
-The first time, `npx wrangler@4 login` opens the browser to sign in. The command prints the address, like `https://tower-defense-together.YOUR-NAME.workers.dev`.
+The first time, `npx wrangler@4 login` opens the browser to sign in. The command prints the address. In another account it is `https://tower-defense-together.YOUR-NAME.workers.dev`.
 
 ## Publish by itself on every push to `main`
 
-`.github/workflows/deploy-cloudflare.yml` does this once two secrets exist. Until then it skips itself and nothing fails.
+`.github/workflows/deploy-cloudflare.yml` does this once two secrets exist. Until then it skips itself and nothing fails, and the Cloudflare address only changes when someone publishes by hand.
 
 1. In Cloudflare, open **Account API tokens**, choose **Create Token**, and pick the **Edit Cloudflare Workers** permissions. Limit it to the one account.
 2. In this repository on GitHub, open **Settings → Secrets and variables → Actions** and add:
@@ -29,7 +29,7 @@ Never put the token in a file or a chat.
 
 ## When the relay goes online
 
-The relay only answers websites it knows. Add the Cloudflare address to `ALLOWED_ORIGINS` in `relay/wrangler.jsonc`, without a slash at the end, or **Play with a friend** won't connect from there.
+The relay only answers websites it knows. The Cloudflare address is already in `ALLOWED_ORIGINS` in `relay/wrangler.jsonc`. If the address ever changes, change it there too, without a slash at the end, or **Play with a friend** won't connect from it.
 
 ## Turning it off
 
