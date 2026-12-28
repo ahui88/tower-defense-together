@@ -1,4 +1,4 @@
-// THE WARDEN: the knight at the crystal. Eight poses (art/build_warden.py), and the trail his sword leaves.
+// THE WARDEN: the knight in lion armor who guards the crystal. Eight poses (art/build_warden.py), and the trail his sword leaves.
 
 import { Color3, Mesh, VertexData, type Scene, type StandardMaterial } from "../core/babylon";
 import { WARDEN } from "../config/gameData";
@@ -40,8 +40,10 @@ export class WardenArt {
   private risen = 9;
 
   constructor(scene: Scene, files: ModelFiles, cloth: StandardMaterial) {
+    const armor = files.wearing("knight", "knight");
+    armor.emissiveColor = cloth.emissiveColor; // the same light as everybody else
     this.poses = Object.fromEntries(POSES.map((pose) => {
-      const copies = files.model(`warden-${pose}`, cloth, true);
+      const copies = files.model(`knight-${pose}`, armor, true);
       copies.mesh.renderingGroupId = LAYER.enemies; // or the outline of an enemy behind him would show through him
       return [pose, copies];
     })) as Record<Pose, Copies>;
@@ -98,7 +100,7 @@ export class WardenArt {
     for (const mesh of [this.trail, this.ring]) mesh.isVisible = t < 1 && (mesh === this.ring) === this.isSweep;
     if (t < 1) {
       const mesh = this.isSweep ? this.ring : this.trail;
-      const reach = this.isSweep ? (WARDEN.sweep / 1000) * (0.75 + 0.35 * t) : 1.12 + 0.12 * t;
+      const reach = this.isSweep ? (WARDEN.sweep / 1000) * (0.75 + 0.35 * t) : 1.36 + 0.12 * t;
       mesh.position.set(x, Math.max(y + 0.72, 0.18), z); // above the banks of the river
       mesh.rotation.set(this.isSweep ? 0 : 0.22, this.facing + (this.isSweep ? -spin : 0.5 - t * 0.9), this.isSweep ? 0 : 0.18);
       mesh.scaling.set(reach, 1, reach);

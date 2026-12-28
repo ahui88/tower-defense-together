@@ -4,6 +4,19 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: The Warden in lion armor
+
+**Asked (Jon):** the Warden should look like a magnificent knight, made from Jon's own character sheet and greatsword sheet. Anthony hasn't reviewed it yet.
+
+**Built**
+- The figure was generated with Tripo Studio. The greatsword, the royal blue cape and all eight poses were made in Blender.
+- `art/build_warden.py` turns it into the game's model files. The blockier knight it used to build is gone. The trail of a blow is a little wider, to match the longer sword.
+
+**Learned (concepts)**
+- *Hands decide if a sword looks heavy:* the pose starts from where the sword is, and the arms are worked out backward from it. That way both fists always close around the grip.
+
+---
+
 ## 2026-12-28: Folds and seams on the archers and mages
 
 **Asked (Jon):** make the current models more realistic. Jon liked the first try, but wanted it cleaner, so there is no dirt, cloth grain or wear. Anthony hasn't reviewed it yet.
