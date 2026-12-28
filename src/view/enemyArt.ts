@@ -30,6 +30,8 @@ interface Build {
   bar: number;
   /** Seconds to fall over. */
   fall: number;
+  /** Too tall to fall across the river: its height, in cells, and how high its middle lies. It falls along its way. */
+  tall?: [height: number, lies: number];
   /** Where arrows hit: height and thickness of the body, in cells. */
   chest: number;
   girth: number;
@@ -43,7 +45,7 @@ export const BUILDS: Record<EnemyKind, Build> = {
   walker: { size: 0.66, round: 0.86, eyes: [1.11, 0.18], bar: 1.5, fall: 0.4, chest: 0.78, girth: 0.17, shove: 0.1, arrows: 3 },
   runner: { size: 0.8, round: 1.88, eyes: [0.76, 0.64], bar: 1.45, fall: 0.3, chest: 0.6, girth: 0.12, shove: 0.13, arrows: 2 },
   brute: { size: 0.64, round: 0.97, eyes: [1.38, 0.24], bar: 1.75, fall: 0.7, chest: 0.98, girth: 0.28, shove: 0.035, arrows: 5 },
-  boss: { size: 0.88, round: 1.74, eyes: [2.18, 0.37], bar: 3.3, fall: 1.1, chest: 1.6, girth: 0.42, shove: 0.012, arrows: 9 },
+  boss: { size: 0.88, round: 1.74, eyes: [2.18, 0.37], bar: 3.3, fall: 1.1, tall: [3.1, 0.3], chest: 1.6, girth: 0.42, shove: 0.012, arrows: 9 },
   flyer: { size: 0.7, round: 1, eyes: [0.81, 0.72], bar: 1.5, fall: 0.55, chest: 0.66, girth: 0.16, shove: 0.12, arrows: 2 },
 };
 
@@ -67,6 +69,9 @@ interface Track {
   z: number;
   walked: number;
   facing: number;
+  /** The way it has kept since its last bend, and how far that was. */
+  course: number;
+  straight: number;
   seen: number;
 }
 
@@ -130,9 +135,12 @@ export class EnemyArt {
     const build = BUILDS[kind];
     let track = this.tracks.get(id);
     // Each starts somewhere else in its walk, or they'd march like toy soldiers.
-    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, isFrozen, x, y, z, walked: ((id * 0.618) % 1) * build.round, facing, seen: 0 }));
+    if (!track) this.tracks.set(id, (track = { kind, stuck: [], push: 0, hurt: 9, isFrozen, x, y, z, walked: ((id * 0.618) % 1) * build.round, facing, course: facing, straight: 0, seen: 0 }));
     track.isFrozen = isFrozen;
-    track.walked += Math.hypot(x - track.x, z - track.z);
+    const moved = Math.hypot(x - track.x, z - track.z);
+    track.walked += moved;
+    track.straight += moved;
+    if (Math.cos(facing - track.course) < 0.95) [track.course, track.straight] = [facing, 0];
     [track.x, track.y, track.z, track.facing, track.seen] = [x, y, z, facing, this.frame];
     const step = Math.floor((track.walked / build.round) * STEPS) % STEPS;
     const body = this.steps[kind][step]!.next();
@@ -222,13 +230,17 @@ export class EnemyArt {
     for (const track of this.tracks.values()) track.hurt += seconds;
     for (const body of this.fallen) {
       body.age += seconds;
-      const { size, fall, round } = BUILDS[body.kind];
+      const { size, fall, round, tall } = BUILDS[body.kind];
       const t = Math.min(1, body.age / fall);
       const sink = Math.max(0, (body.age - fall - LIES * 0.45) / (LIES * 0.55));
       const copy = this.steps[body.kind][Math.floor((body.walked / round) * STEPS) % STEPS]!.next();
-      const pose = Quaternion.RotationYawPitchRoll(body.facing, 0, body.side * t * t * 1.5);
+      const lean = t * t * 1.5;
+      // Behind it lies the river it came along. Just after a bend there is a bank instead, so it falls forward.
+      const pose = tall
+        ? Quaternion.RotationYawPitchRoll(body.facing, body.straight > tall[0] ? -lean : lean, 0)
+        : Quaternion.RotationYawPitchRoll(body.facing, 0, body.side * lean);
       copy.rotationQuaternion = pose;
-      copy.position.set(body.x, body.y + (body.ground - body.y) * t * t + t * 0.1 - sink * 0.5, body.z); // what flew drops out of the sky
+      copy.position.set(body.x, body.y + (body.ground - body.y) * t * t + t * (tall ? tall[1] : 0.1) - sink * 0.5, body.z); // what flew drops out of the sky
       copy.scaling.setAll(size * (1 - sink * 0.25));
       const { x, y, z } = copy.position;
       for (const { spot, yaw, pitch } of body.stuck) this.arrows.drawStuck(pose, x, y, z, spot, yaw, pitch);
