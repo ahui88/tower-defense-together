@@ -4,6 +4,17 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: Switchback's crystal lines up with the gate
+
+**Asked (Jon):** move the crystal to the same line as the entry gate, and have the river follow. Anthony hasn't reviewed it yet.
+
+**Built**
+- On the map for one player, the last bend now runs the full height of the field. The route is 77 steps; it was 70.
+- Enemy health stays at 70%. The scripted players win 18 of 48 matches, the same as before.
+- The map for two is unchanged: both rivers share one crystal in the middle, so it can't line up with both gates.
+
+---
+
 ## 2026-12-28: New Runners, Brutes, Flyers and Warlord
 
 **Asked (Jon):** the last four enemies, each made from Jon's own character sheet. Anthony hasn't reviewed it yet.

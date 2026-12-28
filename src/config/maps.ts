@@ -62,7 +62,7 @@ interface Plan {
 const FOR_ONE: Record<Exclude<MapId, "open">, Plan> = {
   switchback: {
     width: 20, length: 28,
-    roads: [[[2, 0], [2, 4], [16, 4], [16, 10], [2, 10], [2, 16], [16, 16], [16, 22], [9, 22], [9, 26]]],
+    roads: [[[2, 0], [2, 4], [16, 4], [16, 10], [2, 10], [2, 16], [16, 16], [16, 22], [2, 22], [2, 26]]],
   },
   spiral: {
     width: 20, length: 28,
