@@ -41,7 +41,7 @@ interface Build {
 
 export const BUILDS: Record<EnemyKind, Build> = {
   walker: { size: 0.66, round: 0.86, eyes: [1.11, 0.18], bar: 1.5, fall: 0.4, chest: 0.78, girth: 0.17, shove: 0.1, arrows: 3 },
-  runner: { size: 0.9, round: 2.12, eyes: [0.86, 0.72], bar: 1.4, fall: 0.3, chest: 0.67, girth: 0.12, shove: 0.13, arrows: 2 },
+  runner: { size: 0.8, round: 1.88, eyes: [0.76, 0.64], bar: 1.45, fall: 0.3, chest: 0.6, girth: 0.12, shove: 0.13, arrows: 2 },
   brute: { size: 0.64, round: 0.97, eyes: [1.38, 0.24], bar: 1.75, fall: 0.7, chest: 0.98, girth: 0.28, shove: 0.035, arrows: 5 },
   boss: { size: 0.88, round: 1.74, eyes: [2.18, 0.37], bar: 3.3, fall: 1.1, chest: 1.6, girth: 0.42, shove: 0.012, arrows: 9 },
   flyer: { size: 0.7, round: 1, eyes: [0.81, 0.72], bar: 1.5, fall: 0.55, chest: 0.66, girth: 0.16, shove: 0.12, arrows: 2 },
