@@ -4,6 +4,22 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: Folds and seams on the archers and mages
+
+**Asked (Jon):** make the current models more realistic. Jon liked the first try, but wanted it cleaner, so there is no dirt, cloth grain or wear. Anthony hasn't reviewed it yet.
+
+**Built**
+- The archers and all mages show the folds, straps, seams and braided hair of their detailed originals. The shapes themselves have no extra triangles.
+- The long capes have darker folds to match.
+- `art/surfaces.py` makes the pictures. A new figure needs its original beside it as `original.glb`.
+
+**Learned (concepts)**
+- *Bake the detail before you throw it away:* a light model can still look detailed if a picture remembers which way the detailed surface faced (a "normal map") and where its hollows were.
+
+**Not tested:** speed on a real phone. Each figure now reads two pictures instead of one.
+
+---
+
 ## 2026-12-27: The elf mage
 
 **Asked (Jon):** a young elf mage from Jon's own character sheet, as the extra mage on the Mage towers and on the piercing Bolt tower. Jon chose to put it live without a playtest first. Anthony hasn't reviewed it yet.
