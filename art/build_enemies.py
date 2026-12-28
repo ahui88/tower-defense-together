@@ -2,7 +2,6 @@
 
     python3 art/build_enemies.py [out folder]
 
-  walker: a hunched raider with a round shield and a hooked blade
   runner: a starved hound with a ridge of spines
   brute:  a troll whose back has grown over with stone, dragging a club
   flyer:  a starved carrion bird with torn wings and a hooked bone mask
@@ -37,63 +36,6 @@ def mask(b, at, size, tilt=0.0, tusks=False, long=1.0):
         b.limb([turn(0.08 * s, 0.86, 0.30), turn(0.62 * s, 0.62, 0.44)], [0.07 * size, 0.05 * size], BONE, 4)
         if tusks:
             b.limb([turn(0.36 * s, 0.80, -0.55), turn(0.60 * s, 1.20, -0.42), turn(0.62 * s, 1.35, 0.05)], [0.15 * size, 0.11 * size, 0.01], (0.62, 0.56, 0.42), 5)
-
-def raider(p):
-    b = Body()
-    skin, hide, rag, leather = (0.40, 0.385, 0.33), (0.30, 0.085, 0.05), (0.38, 0.075, 0.04), (0.10, 0.07, 0.05)
-    sway = math.sin(p * math.tau)
-    bob = 0.035 * math.cos(p * 2 * math.tau)
-    hip = 0.82 + bob
-    for s, phase in ((1, p), (-1, p + 0.5)):
-        y, z = stride(phase, 0.72, 0.2)
-        ankle, top = V((0.15 * s, y - 0.02, 0.1 + z)), V((0.11 * s, 0, hip))
-        knee = bend(top, ankle, 0.42, 0.42, (0.15 * s, 1, 0))
-        b.limb([top, knee], [0.12, 0.085], hide)
-        b.limb([knee, ankle], [0.08, 0.06], skin)
-        b.limb([knee.lerp(ankle, 0.35), ankle], [0.092, 0.08], leather)   # wrapped shins
-        b.ball(ankle + V((0, 0.07, -0.04)), 0.115, leather, (0.75, 1.35, 0.5), 7, 4)
-    # Hunched: the spine leans well forward.
-    spine = [V((0, -0.02, hip - 0.12)), V((0, 0.0, hip + 0.08)), V((0.02 * sway, 0.12, hip + 0.32)), V((0.03 * sway, 0.25, hip + 0.50)), V((0.03 * sway, 0.36, hip + 0.56))]
-    b.loft([[c + V((math.cos(t) * w, math.sin(t) * d, -math.sin(t) * k)) for t in [i * math.tau / 10 for i in range(10)]] for c, w, d, k in zip(spine, (0.19, 0.18, 0.235, 0.22, 0.1), (0.15, 0.14, 0.16, 0.14, 0.09), (0, 0.02, 0.08, 0.1, 0.07))], hide)
-    b.loft([[V((math.cos(t) * r, math.sin(t) * r * 0.82 + drag, z + (0.05 * math.sin(i * 2.6) if z < hip - 0.2 else 0))) for i, t in enumerate([j * math.tau / 12 for j in range(12)])] for z, r, drag in ((hip + 0.08, 0.195, 0), (hip - 0.1, 0.23, -0.01), (hip - 0.36, 0.27, -0.05))], rag, cap=(False, False))
-    b.loft([oval(0, 0, hip + 0.03, 0.205, 0.165), oval(0, 0.005, hip + 0.10, 0.2, 0.16)], leather, cap=(False, False))
-    head = spine[-1] + V((0, 0.12, 0.12))
-    b.limb([spine[3], head], [0.1, 0.07], skin)
-    b.ball(head, 0.125, skin, (0.9, 1, 1.1))
-    mask(b, head + V((0, 0.05, 0.01)), 0.205, 0.42)
-    # A dented iron cap with one horn left; the other is a stump.
-    b.loft([[head + V((math.cos(t) * r, math.sin(t) * r * 1.0 - 0.05, z)) for t in [i * math.tau / 9 for i in range(9)]] for z, r in ((0.06, 0.155), (0.11, 0.145), (0.18, 0.095), (0.21, 0.02))], RUST)
-    b.limb([head + V((0.13, -0.02, 0.09)), head + V((0.27, -0.03, 0.17)), head + V((0.29, 0.01, 0.34))], [0.045, 0.035, 0.006], BONE, 6)
-    b.limb([head + V((-0.13, -0.02, 0.09)), head + V((-0.21, -0.03, 0.13))], [0.045, 0.036], BONE, 6)
-    # A fur collar.
-    for i in range(9):
-        t = i * math.tau / 9
-        root = spine[3] + V((math.cos(t) * 0.2, math.sin(t) * 0.12 - 0.02, 0.02))
-        b.limb([root, root + V((math.cos(t) * 0.12, math.sin(t) * 0.1 - 0.07, -0.08))], [0.075, 0.01], leather, 5)
-    swing = 0.12 * sway
-    # Shield on the left, blade on the right.
-    for s, hand, toward in ((-1, V((-0.34, 0.46 - swing, hip + 0.16)), (-1, -0.4, -0.3)), (1, V((0.40, 0.36 + swing, hip + 0.10)), (1, -0.6, -0.2))):
-        shoulder = spine[3] + V((0.21 * s, -0.02, -0.01))
-        elbow = bend(shoulder, hand, 0.3, 0.3, toward)
-        b.limb([shoulder, elbow], [0.09, 0.066], skin)
-        b.limb([elbow, hand], [0.068, 0.05], leather)
-        b.ball(hand, 0.06, skin, sides=6, rows=4)
-        b.ball(shoulder + V((0.03 * s, 0, 0.03)), 0.115, IRON if s > 0 else hide, (1, 1.05, 0.75), 8, 4)
-    c = V((-0.40, 0.55 - swing, hip + 0.12))
-    face = V((-0.45, 0.86, 0.12)).normalized()
-    side = face.cross(V((0, 0, 1))).normalized()
-    up = side.cross(face)
-    disc = lambda r, out: [c + face * out + (side * math.cos(t) + up * math.sin(t)) * r for t in [i * math.tau / 12 for i in range(12)]]
-    b.loft([disc(0.28, -0.015), disc(0.29, 0.02), disc(0.24, 0.035)], (0.25, 0.155, 0.085))
-    b.loft([disc(0.29, 0.0), disc(0.305, 0.022), disc(0.265, 0.04)], RUST, cap=(False, False))
-    b.ball(c + face * 0.045, 0.075, IRON, sides=7, rows=4)
-    hand = V((0.40, 0.36 + swing, hip + 0.10))
-    point = V((0.12, 0.55, 0.62)).normalized()
-    b.limb([hand - point * 0.12, hand + point * 0.14], [0.026, 0.026], leather, 5)
-    across = V((0, -point.z, point.y)).normalized()
-    outline = [(0.12, -0.035), (0.42, -0.055), (0.62, -0.17), (0.60, 0.03), (0.46, 0.075), (0.12, 0.045)]
-    b.loft([[hand + point * a + across * w + V((d, 0, 0)) for a, w in outline] for d in (-0.012, 0.012)], (0.36, 0.35, 0.35))
-    return b
 
 def hound(p):
     b = Body()
@@ -273,7 +215,7 @@ def carrion(p):
     return b
 
 ONLY = sys.argv[2].split(",") if len(sys.argv) > 2 else None
-for kind, make in (("walker", raider), ("runner", hound), ("brute", troll), ("flyer", carrion), ("boss", lambda p: troll(p, True))):
+for kind, make in (("runner", hound), ("brute", troll), ("flyer", carrion), ("boss", lambda p: troll(p, True))):
     if ONLY and kind not in ONLY:
         continue
     for step in range(STEPS):

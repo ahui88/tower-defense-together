@@ -4,6 +4,23 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: New gunners and Walkers
+
+**Asked (Jon):** new gunners for the Cannon towers and a new Walker, each made from Jon's own character sheet and a sheet of their gear. Anthony hasn't reviewed it yet.
+
+**Built**
+- Both figures were generated with Tripo Studio. The dragon-headed lighting pole, the cleaver, the shield and all poses were made in Blender.
+- The gunner who fires now turns to the back of the gun and touches it with the ember, one hand over his ear.
+- The Walker keeps its eight steps and its stride, so its feet still don't slide. It has 2,140 triangles; the old one had 1,306, and the people on the towers have about 4,700.
+- `art/build_gunner.py` and `art/build_walker.py` make the game's model files. The code that built the old ones is gone.
+
+**Learned (concepts)**
+- *Turn a weapon toward the camera:* held the natural way, the cleaver showed only its thin back from above. A quarter turn of the blade makes it readable, and nobody notices the odd grip.
+
+**Not tested:** speed on a real phone.
+
+---
+
 ## 2026-12-28: The Warden in lion armor
 
 **Asked (Jon):** the Warden should look like a magnificent knight, made from Jon's own character sheet and greatsword sheet. Anthony hasn't reviewed it yet.

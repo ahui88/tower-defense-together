@@ -1,47 +1,13 @@
-"""Builds the gunners, the guns, the arrows and the floating ice. Archers and mages have scripts of their own.
+"""Builds the guns, the arrows and the floating ice. The people have scripts of their own.
 
     python3 art/build_people.py [out folder]
 
-Each has a few poses, each pose its own small mesh: resting and firing. At the
-size you see them in the game, switching between good poses reads better than bones,
-and hundreds cost almost nothing. Colors and soft shadow are painted onto the corners.
-Measured in meters here, facing +y; the game scales them down.
+Colors and soft shadow are painted onto the corners. Measured in meters, facing +y;
+the game scales them down.
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from figures import SKIN, Body, V, oval, save
-
-def gunner(pose):
-    """Leather apron, iron cap, soot. Stands behind the gun with a burning match on a pole."""
-    b = Body()
-    shirt, apron, leg, boot, wood = (0.17, 0.25, 0.33), (0.17, 0.095, 0.05), (0.13, 0.12, 0.13), (0.07, 0.05, 0.04), (0.25, 0.17, 0.10)
-    fires = pose == "fire"
-    low = 0.1 if fires else 0.0
-    for s in (1, -1):
-        foot = V((0.17 * s, 0.16 * s if fires else 0.04, 0.06))
-        b.limb([(0.09 * s, -0.02, 0.92 - low), (0.15 * s, foot.y * 0.5 + 0.1, 0.5 - low / 2), (foot.x, foot.y, 0.4)], [0.125, 0.1, 0.085], leg)
-        b.limb([(foot.x, foot.y, 0.42), (foot.x, foot.y, 0.1)], [0.1, 0.085], boot)
-        b.ball((foot.x, foot.y + 0.06, 0.055), 0.125, boot, (0.72, 1.25, 0.5), 7, 4)
-    f = 0.14 if fires else 0.03   # leaning in
-    b.loft([oval(0, 0, 0.82 - low, 0.23, 0.18), oval(0, 0, 0.98 - low, 0.215, 0.165), oval(0, f * 0.6, 1.24 - low, 0.245, 0.175), oval(0, f, 1.42 - low, 0.25, 0.15), oval(0, f, 1.52 - low, 0.11, 0.09)], shirt)
-    b.loft([[V((x, y + f * max(0, z - 0.95), z - low)) for x, y in ((-0.2 * w, 0.12 * d), (-0.1 * w, 0.2 * d), (0.1 * w, 0.2 * d), (0.2 * w, 0.12 * d))] for z, w, d in ((0.5, 1.25, 1.25), (0.95, 1.12, 1.0), (1.36, 0.8, 1.0))], apron, close=False, cap=(False, False))
-    b.loft([oval(0, 0, 0.95 - low, 0.232, 0.19), oval(0, 0, 1.02 - low, 0.232, 0.19)], boot, cap=(False, False))
-    head = V((0, f + 0.05, 1.67 - low))
-    b.limb([(0, f, 1.5 - low), head], [0.07, 0.06], SKIN)
-    b.ball(head, 0.12, SKIN, (0.92, 1, 1.12))
-    b.loft([oval(0, head.y + 0.09, head.z - 0.04, 0.08, 0.05, 7), oval(0, head.y + 0.10, head.z - 0.15, 0.05, 0.035, 7)], (0.12, 0.07, 0.04))
-    b.loft([oval(0, head.y, head.z + 0.03, 0.185, 0.195), oval(0, head.y, head.z + 0.05, 0.13, 0.14), oval(0, head.y, head.z + 0.13, 0.105, 0.115), oval(0, head.y, head.z + 0.18, 0.03, 0.03)], (0.20, 0.19, 0.19))
-    right = V((0.30, 0.52, 1.15 - low)) if fires else V((0.36, 0.2, 1.12))
-    left = V((-0.17, f + 0.1, 1.70 - low)) if fires else V((-0.30, 0.12, 0.98))   # a hand over one ear
-    for s, hand, elbow in ((1, right, V((0.40, 0.18, 1.14 - low))), (-1, left, V((-0.46, f + 0.02, 1.42 - low)) if fires else V((-0.38, -0.04, 1.16)))):
-        shoulder = V((0.24 * s, f, 1.43 - low))
-        b.limb([shoulder, elbow, elbow.lerp(hand, 0.3)], [0.095, 0.08, 0.082], shirt)
-        b.limb([elbow.lerp(hand, 0.25), hand], [0.066, 0.05], SKIN)
-        b.ball(hand, 0.062, SKIN, sides=6, rows=4)
-    a, c = (V((0.37, 0.02, 1.02)), V((0.16, 1.15, 1.16))) if fires else (V((0.36, 0.2, 0.05)), V((0.36, 0.2, 2.0)))
-    b.limb([a, c], [0.022, 0.018], wood, 5)
-    b.ball(c, 0.045, (1.6, 0.55, 0.12), sides=6, rows=4)
-    return b
+from figures import Body, V, save
 
 def gun(level):
     """An iron bombard, forged from staves and hoops, on an oak carriage. Points along +y."""
@@ -172,8 +138,6 @@ def splinter():
     return b
 
 def main():
-    for pose in ("rest", "fire"):
-        save(f"gunner-{pose}", gunner(pose))
     for level in (1, 2, 3):
         save(f"gun{level}", gun(level))
     save("shard", shard(2))

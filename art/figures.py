@@ -63,7 +63,6 @@ def bend(start, end, upper, lower, toward):
     side = V(toward) - way * V(toward).dot(way)
     return V(start) + way * along + side.normalized() * math.sqrt(max(0, upper ** 2 - along ** 2))
 
-SKIN, STEEL = (0.50, 0.32, 0.22), (0.42, 0.44, 0.47)
 
 def save(name, body):
     bpy.ops.wm.read_factory_settings(use_empty=True)

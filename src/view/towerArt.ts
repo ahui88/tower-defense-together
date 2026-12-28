@@ -58,6 +58,10 @@ const GUNNERS: { x: number; z: number }[][] = [
   [{ x: -0.44, z: -0.36 }, { x: 0.44, z: -0.36 }],
   [{ x: -0.48, z: -0.34 }, { x: 0.48, z: -0.34 }],
 ];
+/** Where the gun is lit, behind the middle of the deck. */
+const FUSE = -0.2;
+/** The lighting pole points a little to the gunner's right. */
+const POLE_TURN = 0.21;
 /** The mouth of the gun, from the middle of the deck: forward and up. */
 const MUZZLE: [forward: number, up: number][] = [[0.4, 0.62], [0.53, 0.68], [0.6, 0.72]];
 
@@ -176,7 +180,9 @@ export class TowerArt {
       "mage3-storm": files.model("mage3-storm-glow", sparks, false),
       "mage4-storm": files.model("mage4-storm-glow", sparks, false),
     };
-    for (const name of ["gunner-rest", "gunner-fire"]) this.people.set(name, files.model(name, cloth, false));
+    const jacket = files.wearing("cannoneer", "cannoneer");
+    jacket.emissiveColor = cloth.emissiveColor;
+    for (const pose of ["rest", "fire"]) this.people.set(`cannoneer-${pose}`, files.model(`cannoneer-${pose}`, jacket, false));
     // The bearded mages have one shape and differ in the picture they wear. The elf mage has her own.
     for (const who of ["elf-mage", ...Object.values(ROBED)]) {
       const shape = who === "elf-mage" ? who : "robed";
@@ -307,8 +313,9 @@ export class TowerArt {
     const isFiring = (hasTarget && wait < cooldown * 0.3) || wait > cooldown * 0.72;
     GUNNERS[level - 1]!.forEach(({ x: side, z: back }, i) => {
       const spot = { x: side * SLIM, z: back * SLIM };
-      const looks = facing + (hasTarget ? 0 : Math.sin(time * 0.3 + id + i * 2.4) * 0.5);
-      this.placePerson(`gunner-${isFiring && i === 0 ? "fire" : "rest"}`,
+      const isLighting = isFiring && i === 0;
+      const looks = facing + (isLighting ? Math.atan2(-side, FUSE - back) - POLE_TURN : hasTarget ? 0 : Math.sin(time * 0.3 + id + i * 2.4) * 0.5);
+      this.placePerson(`cannoneer-${isLighting ? "fire" : "rest"}`,
         x + spot.x * cos + spot.z * sin, deck + Math.sin(time * 1.4 + i * 2 + id) * 0.006, z - spot.x * sin + spot.z * cos, looks);
     });
   }
