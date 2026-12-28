@@ -8,7 +8,8 @@ bearded mages share one shape and differ only in their picture. Measured in mete
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from PIL import Image
-from baking import HERE, bake, picture, skin
+from baking import FLAT, HERE, bake, picture, skin
+from surfaces import colors, relief, shape
 
 # The color of the crystal on the staff.
 CRYSTALS = {
@@ -17,9 +18,16 @@ CRYSTALS = {
     "cryo": (190, 240, 255),
     "stormer": (200, 160, 255),
 }
+# The original.glb in each folder is the detailed figure from Tripo.
+known = shape(f"{HERE}/mage/original.glb")
+isSkin = lambda r, g, b, place: (r > 0.62) & (r > g * 1.18) & (g > b) & (b > r * 0.45) & ((place[..., 2] > 1.35) | (abs(place[..., 1]) > 0.45))
 for who, crystal in CRYSTALS.items():
-    picture(Image.open(f"{HERE}/mage/{who}.png"), who, crystal)
+    picture(colors(known, Image.open(f"{HERE}/mage/{who}.png"), isSkin), who, crystal)
+picture(relief(known, f"{HERE}/mage/mage.glb"), "robed-n", below=FLAT)
 bake(f"{HERE}/mage/mage.glb", "robed", ("rest", "cast"), turn=90)
 
-picture(skin(f"{HERE}/elf-mage/elf-mage.glb"), "elf-mage", (214, 190, 255))
+known = shape(f"{HERE}/elf-mage/original.glb")
+isBlue = lambda r, g, b, place: (b > 0.55) & (b > r * 1.15) & (g > r * 1.03)
+picture(colors(known, skin(f"{HERE}/elf-mage/elf-mage.glb"), isBlue), "elf-mage", (214, 190, 255))
+picture(relief(known, f"{HERE}/elf-mage/elf-mage.glb"), "elf-mage-n", below=FLAT)
 bake(f"{HERE}/elf-mage/elf-mage.glb", "elf-mage", ("rest", "cast"), turn=90)

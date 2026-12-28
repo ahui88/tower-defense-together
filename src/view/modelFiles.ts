@@ -12,6 +12,7 @@ declare global {
 
 export class ModelFiles {
   readonly pools: Copies[] = [];
+  private readonly once = new Map<string, Promise<Texture>>();
   private readonly jobs: (() => Promise<void>)[] = [];
   /** To do once everything is in. */
   private readonly after: (() => void)[] = [];
@@ -46,13 +47,15 @@ export class ModelFiles {
     return this.model(name, material, false);
   }
 
-  /** A material with one picture that several models share. */
-  wearing(name: string): StandardMaterial {
+  /** A material with one picture that several models share. @param relief the picture of its folds and seams */
+  wearing(name: string, relief: string): StandardMaterial {
     const material = this.material(name);
     this.jobs.push(async () => {
-      const color = await this.texture(`${name}.webp`);
+      const [color, bumps] = await Promise.all([this.texture(`${name}.webp`), this.shared(`${relief}-n.webp`)]);
       color.level = 1.4; // beside the other people it would look too dark
       material.diffuseTexture = color;
+      material.bumpTexture = bumps;
+      bumps.level = 0.85;
     });
     return material;
   }
@@ -83,6 +86,13 @@ export class ModelFiles {
       if (!answer.ok) throw new Error(`Couldn't load ${name}`);
       return answer.arrayBuffer();
     });
+  }
+
+  /** A picture that several materials wear, loaded once. */
+  private shared(file: string): Promise<Texture> {
+    let texture = this.once.get(file);
+    if (!texture) this.once.set(file, (texture = this.texture(file)));
+    return texture;
   }
 
   private texture(file: string): Promise<Texture> {

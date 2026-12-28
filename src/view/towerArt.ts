@@ -179,13 +179,13 @@ export class TowerArt {
     for (const name of ["gunner-rest", "gunner-fire"]) this.people.set(name, files.model(name, cloth, false));
     // The bearded mages have one shape and differ in the picture they wear. The elf mage has her own.
     for (const who of ["elf-mage", ...Object.values(ROBED)]) {
-      const robe = files.wearing(who);
-      robe.emissiveColor = cloth.emissiveColor;
       const shape = who === "elf-mage" ? who : "robed";
+      const robe = files.wearing(who, shape);
+      robe.emissiveColor = cloth.emissiveColor;
       for (const pose of ["rest", "cast"]) this.people.set(`${who}-${pose}`, files.model(`${shape}-${pose}`, robe, false));
     }
     // The archers wear a picture, in the same light as everybody else.
-    const archer = files.wearing("archer");
+    const archer = files.wearing("archer", "archer");
     archer.emissiveColor = cloth.emissiveColor;
     for (const who of ["archer", "archer-longcape"]) {
       for (const pose of ["rest", "draw", "loose"]) this.people.set(`${who}-${pose}`, files.model(`${who}-${pose}`, archer, false));
