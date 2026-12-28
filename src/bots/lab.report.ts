@@ -1,9 +1,8 @@
 // `npm run balance -- lab`: how much gold each kind of tower needs to hold a wave, in the best spots.
 // The scripted players of the other report spread their gold, so they rarely reach the last level.
 import { test } from "vitest";
-import { CELL, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
+import { maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import { MAPS, MAP_IDS, type MapId } from "../config/maps";
-import { cellX, cellY, traceRoute } from "../sim/paths";
 import { Sim, towerCenter } from "../sim/sim";
 import { wallSpots } from "./bots";
 
@@ -19,11 +18,11 @@ function trial(map: MapId, count: number, mix: Mix, wave: number): number {
   if (map === "open") for (const [x, y] of wallSpots(3)) sim.step([{ type: "build", player: 0, kind: "bolt", x, y }]);
   for (const t of sim.towers) t.wait = 1e6; // only walls, they don't shoot
   const walls = new Set(sim.towers.map((t) => t.id));
-  const route = traceRoute(sim.field, sim.blocked, sim.distance);
+  const route = sim.routeSpots();
   const reach = 5000;
   const spots: { x: number; y: number; seen: number }[] = [];
   for (let y = 0; y < sim.field.length - 1; y++) for (let x = 0; x < sim.field.width - 1; x++) {
-    const seen = route.filter((c) => (cellX(sim.field, c) * CELL + 500 - towerCenter(x)) ** 2 + (cellY(sim.field, c) * CELL + 500 - towerCenter(y)) ** 2 <= reach ** 2).length;
+    const seen = route.filter((p) => (p.x - towerCenter(x)) ** 2 + (p.y - towerCenter(y)) ** 2 <= reach ** 2).length;
     spots.push({ x, y, seen });
   }
   spots.sort((a, b) => b.seen - a.seen);

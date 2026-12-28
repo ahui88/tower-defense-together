@@ -4,7 +4,7 @@
 import { CELL, ENEMIES, costOf, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import { Match } from "../sim/match";
-import { cellX, cellY, traceRoute } from "../sim/paths";
+import { cellAt, cellX, cellY, centerOf, traceRoute, type Spot } from "../sim/paths";
 import { hasChoice, towerCenter, upgradeCost, type Command, type Sim, type Tower } from "../sim/sim";
 
 /** What to do next, or null to wait. Asked again after every purchase. */
@@ -83,21 +83,20 @@ const upgradeOf = (sim: Sim, me: number, tower: Tower, choice: Choice, mix: Item
 
 /** Upgrades the tower that watches the most of the route. */
 function upgradeBest(sim: Sim, me: number, choice: Choice = "both", mix: Item[] = []): Command | null {
-  const route = routeOf(sim, me);
+  const route = sim.routeSpots(me);
   const best = mine(sim, me)
     .filter((t) => t.kind !== "wall" && t.level < maxLevel(t.kind) && !(choice === "never" && t.kind === "bolt" && hasChoice(t)))
-    .map((t) => ({ t, value: watched(sim, route, t.kind, t.x, t.y) / upgradeCost(t) }))
+    .map((t) => ({ t, value: watched(route, t.kind, t.x, t.y) / upgradeCost(t) }))
     .sort((a, b) => b.value - a.value)[0]?.t;
   return best && sim.gold[me]! >= upgradeCost(best) ? upgradeOf(sim, me, best, choice, mix) : null;
 }
 
 /** How many steps of the route a tower here would reach. */
-function watched(sim: Sim, route: number[], kind: TowerKind, x: number, y: number): number {
+function watched(route: Spot[], kind: TowerKind, x: number, y: number): number {
   const reach = statsOf(kind, 1, null).range / 1000;
   const cx = towerCenter(x) / 1000;
   const cy = towerCenter(y) / 1000;
-  return route.filter((c) =>
-    (cellX(sim.field, c) + 0.5 - cx) ** 2 + (cellY(sim.field, c) + 0.5 - cy) ** 2 <= reach * reach).length;
+  return route.filter((p) => (p.x / 1000 - cx) ** 2 + (p.y / 1000 - cy) ** 2 <= reach * reach).length;
 }
 
 /** Repeats a shopping list forever. */
@@ -163,11 +162,11 @@ export function masonry(walls: number, mix: Item[], choice: Choice = "both"): Pl
   return (sim, me) => {
     const left = laneLeft(sim, me);
     const real = mine(sim, me).filter((t) => t.kind !== "wall");
-    const route = routeOf(sim, me);
+    const route = sim.routeSpots(me);
     const raise = (): Command | null => {
       const kind = kindOf(mix[real.length % mix.length]!);
       const best = mine(sim, me).filter((t) => t.kind === "wall")
-        .map((t) => ({ t, seen: watched(sim, route, kind, t.x, t.y) })).sort((a, b) => b.seen - a.seen)[0]?.t;
+        .map((t) => ({ t, seen: watched(route, kind, t.x, t.y) })).sort((a, b) => b.seen - a.seen)[0]?.t;
       return best ? build(sim, me, kind, best.x, best.y) : null;
     };
     const index = spots.findIndex(([x, y]) => !sim.towerAt(x + left, y));
@@ -195,8 +194,9 @@ export function thoughtful(mix: Item[], maze: boolean, choice: Choice = "both", 
   };
   return (sim, me) => {
     const route = routeOf(sim, me);
+    const steps = sim.routeSpots(me);
     const team = mine(sim, me);
-    const reach = team.map((t) => watched(sim, route, t.kind, t.x, t.y));
+    const reach = team.map((t) => watched(steps, t.kind, t.x, t.y));
     const now = team.reduce((sum, t, i) => sum + power(t.kind, t.level, t.path) * reach[i]!, 0);
     let best: Command | null = null;
     let bestRate = 0;
@@ -230,14 +230,15 @@ export function thoughtful(mix: Item[], maze: boolean, choice: Choice = "both", 
       const command = build(sim, me, kind, x, y);
       if (!command) continue;
       if (sim.field.isFixed) {
-        consider(command, (power(kind, 1, null) * watched(sim, route, kind, x, y)) / costOf(kind));
+        consider(command, (power(kind, 1, null) * watched(steps, kind, x, y)) / costOf(kind));
         continue;
       }
       const distance = sim.distancesWith(x, y);
       if (!maze && distance[route[0]!] !== sim.distance[route[0]!]) continue;
       const newRoute = traceRoute(sim.field, sim.blockedWith(x, y), distance, me);
-      const after = team.reduce((sum, t) => sum + power(t.kind, t.level, t.path) * watched(sim, newRoute, t.kind, t.x, t.y), 0)
-        + power(kind, 1, null) * watched(sim, newRoute, kind, x, y);
+      const newSpots = newRoute.map((c) => centerOf(sim.field, c));
+      const after = team.reduce((sum, t) => sum + power(t.kind, t.level, t.path) * watched(newSpots, t.kind, t.x, t.y), 0)
+        + power(kind, 1, null) * watched(newSpots, kind, x, y);
       consider(command, (after - now) / costOf(kind));
     }
     return best;
@@ -270,13 +271,14 @@ const posted = (plan: Plan, spot: (sim: Sim, me: number) => number | undefined):
 /** Keeps him on whoever has come farthest: the most a very busy player could get out of him. */
 export const roaming = (plan: Plan): Plan => posted(plan, (sim) => {
   const walking = sim.enemies.filter((e) => !ENEMIES[e.kind].flies);
-  const first = walking.reduce<typeof walking[0] | undefined>((a, b) => (a && sim.distance[a.to]! <= sim.distance[b.to]! ? a : b), undefined);
-  return first?.to;
+  const cellOf = (e: Spot) => cellAt(sim.field, Math.trunc(e.x / CELL), Math.trunc(e.y / CELL));
+  const first = walking.reduce<typeof walking[0] | undefined>((a, b) => (a && sim.distance[cellOf(a)]! <= sim.distance[cellOf(b)]! ? a : b), undefined);
+  return first && cellOf(first);
 });
 /** Parks him where the most towers can shoot at whoever he holds. */
 export const inTheThick = (plan: Plan): Plan => posted(plan, (sim, me) => {
   if (!sim.isBetweenWaves || sim.towers.length === 0) return undefined;
-  const covered = (cell: number) => sim.towers.reduce((sum, t) => sum + t.level * (t.kind === "wall" ? 0 : watched(sim, [cell], t.kind, t.x, t.y)), 0);
+  const covered = (cell: number) => sim.towers.reduce((sum, t) => sum + t.level * (t.kind === "wall" ? 0 : watched([centerOf(sim.field, cell)], t.kind, t.x, t.y)), 0);
   return routeOf(sim, me).reduce((a, b) => (covered(b) > covered(a) ? b : a));
 });
 

@@ -25,7 +25,7 @@ export interface MapData {
 }
 
 export const MAPS: Record<MapId, MapData> = {
-  switchback: { name: "Switchback", about: "The road is set. Find the best corners.", isFixed: true, health: [70, 70], flyerHealth: [175, 100] },
+  switchback: { name: "Switchback", about: "The road is set. Find the best corners.", isFixed: true, health: [68, 68], flyerHealth: [180, 100] },
   spiral: { name: "Spiral", about: "A long, winding road. The middle sees it all.", isFixed: true, health: [80, 80], flyerHealth: [100, 100] },
   open: { name: "Open field", about: "No road. Your towers are the maze.", isFixed: false, health: [92, 92], flyerHealth: [100, 100] },
 };
@@ -52,12 +52,14 @@ export interface Field {
   /** Per player: the cells their enemies arrive on. */
   gates: number[][];
   core: number[];
+  /** Per player: the line down the middle of the road. None on the open field, where towers decide the way. */
+  walks: (Way | undefined)[];
   /** Per player: the way flyers take through the sky. Without one they fly straight to the core. */
-  flights: (Flight | undefined)[];
+  flights: (Way | undefined)[];
 }
 
-/** A curve through the sky, cut into short straight pieces. */
-export interface Flight {
+/** A line that enemies follow, with its curves cut into short straight pieces. */
+export interface Way {
   /** From the gate to the core, in field units. */
   points: { readonly x: number; readonly y: number }[];
   /** For each point, how far it still is to the core. */
@@ -110,7 +112,7 @@ export function fieldFor(map: MapId, players: number): Field {
 function blank(map: MapId, width: number, length: number): Field {
   return {
     map, isFixed: MAPS[map].isFixed, width, length,
-    ground: new Uint8Array(width * length), lane: new Int8Array(width * length).fill(SHARED), gates: [], core: [], flights: [],
+    ground: new Uint8Array(width * length), lane: new Int8Array(width * length).fill(SHARED), gates: [], core: [], walks: [], flights: [],
   };
 }
 
@@ -154,15 +156,44 @@ function makeForTwo(map: MapId): Field {
 const FLIGHT_PIECES = 32;
 
 /** A Bézier curve in whole numbers, so it is the same on every computer. */
-function flightAlong(curve: Curve): Flight {
+function flightAlong(curve: Curve): Way {
   const n = FLIGHT_PIECES;
   const points = Array.from({ length: n + 1 }, (_, i) => {
     const pulls = [(n - i) ** 3, 3 * (n - i) ** 2 * i, 3 * (n - i) * i ** 2, i ** 3];
     const along = (axis: 0 | 1) => Math.trunc(curve.reduce((sum, p, k) => sum + Math.round(p[axis] * CELL) * pulls[k]!, 0) / n ** 3);
     return { x: along(0), y: along(1) };
   });
+  return measured(points);
+}
+
+/** Corners are rounded off this far before and after the turn, in this many pieces. */
+const BEND = CELL;
+const BEND_PIECES = 5;
+
+/** The middle of a road two cells wide, from the center of its first row of cells to the center of its last. */
+function walkAlong(road: Corner[]): Way {
+  const middle = road.map(([x, y]) => ({ x: (x + 1) * CELL, y: (y + 1) * CELL }));
+  const points = [{ x: middle[0]!.x, y: middle[0]!.y - CELL / 2 }];
+  for (let i = 1; i < middle.length - 1; i++) {
+    const corner = middle[i]!;
+    const toward = (p: { x: number; y: number }) =>
+      ({ x: corner.x + Math.sign(p.x - corner.x) * BEND, y: corner.y + Math.sign(p.y - corner.y) * BEND });
+    const [start, end] = [toward(middle[i - 1]!), toward(middle[i + 1]!)];
+    const n = BEND_PIECES;
+    for (let k = 0; k <= n; k++) {
+      const along = (axis: "x" | "y") =>
+        Math.trunc((start[axis] * (n - k) ** 2 + corner[axis] * 2 * (n - k) * k + end[axis] * k ** 2) / n ** 2);
+      points.push({ x: along("x"), y: along("y") });
+    }
+  }
+  const last = middle.at(-1)!;
+  points.push({ x: last.x, y: last.y + CELL / 2 });
+  return measured(points);
+}
+
+function measured(points: { x: number; y: number }[]): Way {
   const left = points.map(() => 0);
-  for (let i = n - 1; i >= 0; i--) {
+  for (let i = points.length - 2; i >= 0; i--) {
     const [a, b] = [points[i]!, points[i + 1]!];
     left[i] = left[i + 1]! + Math.floor(Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2));
   }
@@ -183,6 +214,7 @@ function layRoads(field: Field, roads: Corner[][]): void {
   for (const road of roads) {
     let [x, y] = road[0]!;
     field.gates.push(stamp(x, y).slice(0, 2));
+    field.walks.push(walkAlong(road));
     for (const [toX, toY] of road) {
       for (;;) {
         for (const cell of stamp(x, y)) field.ground[cell] = ROAD;
