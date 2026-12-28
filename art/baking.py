@@ -98,7 +98,7 @@ def bake(source, name, poses, turn=0):
                     light = openness(tree, point, normal) * (fold[v] if fold else 1)
                     known[key] = len(corners)
                     corners.append(((point.x, point.z, point.y), (normal.x, normal.z, normal.y),
-                                    (*uv, *(min(1, max(0, c)) ** (1 / 2.2) * light for c in color))))
+                                    (*uv, *(min(1, min(1, max(0, c)) ** (1 / 2.2) * light) for c in color))))
                 faces.append(known[key])
         pack(f"{OUT}/{name}-{pose}.bin", corners, faces)
         print(f"{name}-{pose}", len(faces) // 3, "triangles")

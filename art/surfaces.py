@@ -78,10 +78,10 @@ def ridges(points, normals, edges, rounds):
     out = ((points - average(points, edges, rounds)) * normals).sum(1)
     return (out / (np.percentile(abs(out), 92) + 1e-9)).clip(-1.6, 1.6)
 
-def shape(source):
+def shape(source, height=HEIGHT):
     """What the original knows: for each spot its place, direction, openness (far, near) and ridges (fine, broad)."""
     points, layout, _, triangles, pixels = load(source)
-    points = points * HEIGHT + np.array([0, 0, HEIGHT / 2])
+    points = points * height + np.array([0, 0, height / 2])
     # Corners were split where the picture is cut; join them again.
     _, joined = np.unique(points.round(5), axis=0, return_inverse=True)
     joined = joined.ravel()
@@ -98,9 +98,9 @@ def shape(source):
     edges = np.r_[edges, edges[:, ::-1]]
 
     count = 40
-    height = 1 - (np.arange(count) + 0.5) / (count / 2)
+    rise = 1 - (np.arange(count) + 0.5) / (count / 2)
     around = np.arange(count) * 2.39996
-    rays = np.stack([np.sqrt(1 - height ** 2) * np.cos(around), np.sqrt(1 - height ** 2) * np.sin(around), height], 1)
+    rays = np.stack([np.sqrt(1 - rise ** 2) * np.cos(around), np.sqrt(1 - rise ** 2) * np.sin(around), rise], 1)
     arrows = [Vector(r) for r in rays]
     weights = 0.5 + 0.5 * rays[:, 2].clip(0)
     tree = BVHTree.FromPolygons(solid.tolist(), faces.tolist())
