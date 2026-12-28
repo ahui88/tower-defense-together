@@ -3,10 +3,10 @@
 
 import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
-  Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, type InstancedMesh,
+  Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, VertexData, type InstancedMesh,
 } from "../core/babylon";
 import { CELL, ENEMIES, ROAR, TICKS_PER_SECOND, WARDEN, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
-import { ROAD, ROCK, type Field } from "../config/maps";
+import { ROAD, ROCK, type Field, type Flight } from "../config/maps";
 import { cellX, cellY, traceRoute } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { ALWAYS, Fires } from "./fires";
@@ -61,6 +61,8 @@ const [POWDER, SOOT, DUST, MIST] = ["#cfcac0", "#4a443f", "#7d6a50", "#c4e6f5"].
 
 /** How high flyers keep their feet above the grass. */
 const FLIGHT = 1.55;
+/** How strongly the line under their way shows: always a little, and more when they are next. */
+const TRAIL = { calm: 0.3, soon: 0.7 };
 const HEAD_HEIGHT = (level: number) => 0.65 + Math.min(level, 3) * 0.25;
 const GREEN = Color3.FromHexString("#4be07a");
 const RED = Color3.FromHexString("#ff4a4a");
@@ -75,6 +77,8 @@ export class Stage {
   private low = 0;
   private coreHeight = 1.9;
   private water: DynamicTexture | null = null;
+  /** The line that shows where flyers fly. */
+  private trail: StandardMaterial | null = null;
   private readonly shadows: ShadowGenerator;
   private readonly towers: TowerArt;
   private readonly enemies: EnemyArt;
@@ -253,6 +257,14 @@ export class Stage {
       buildMeadow(scene, field, this.shadows, keep);
     }
     this.placeRocks(field, stone, keep);
+    this.trail = null;
+    if (field.flights.some((flight) => flight)) {
+      const trail = (this.trail = paint("trail", "#000000"));
+      trail.emissiveColor = Color3.FromHexString("#dff1ff");
+      trail.backFaceCulling = false;
+      trail.alpha = TRAIL.calm;
+      for (const flight of field.flights) if (flight) this.drawTrail(flight, trail, keep);
+    }
     const { low } = this;
     this.spells.groundAt = (x, z) => {
       const [cx, cy] = [Math.floor(x + width / 2), Math.floor(length / 2 - z)];
@@ -295,6 +307,37 @@ export class Stage {
     const glow = paint("core", "#36c9ff");
     glow.emissiveColor = Color3.FromHexString("#1a7fb0");
     this.core.material = glow;
+  }
+
+  /** Dashes on the ground right under the flight, where the reach of a tower counts. */
+  private drawTrail({ points, left }: Flight, paint: StandardMaterial, keep: (mesh: Mesh) => Mesh): void {
+    const [dash, gap, half, high] = [0.62, 0.42, 0.07, 0.08];
+    const whole = left[0]! / CELL;
+    const spotAt = (along: number) => {
+      const rest = (whole - along) * CELL;
+      const i = Math.max(1, left.findIndex((l) => l <= rest));
+      const [a, b] = [points[i - 1]!, points[i]!];
+      const part = (left[i - 1]! - rest) / (left[i - 1]! - left[i]!);
+      return { x: worldX(this.field, a.x + (b.x - a.x) * part), z: worldZ(this.field, a.y + (b.y - a.y) * part) };
+    };
+    const data = new VertexData();
+    const [positions, indices, normals]: number[][] = [[], [], []];
+    // It starts outside the gate and ends before the shrine.
+    for (let along = 1; along + dash < whole - 1.6; along += dash + gap) {
+      const [a, b] = [spotAt(along), spotAt(along + dash)];
+      const long = Math.hypot(b.x - a.x, b.z - a.z);
+      const [sideX, sideZ] = [(-(b.z - a.z) / long) * half, ((b.x - a.x) / long) * half];
+      const first = positions!.length / 3;
+      for (const [p, side] of [[a, 1], [a, -1], [b, -1], [b, 1]] as const) {
+        positions!.push(p.x + sideX * side, high, p.z + sideZ * side);
+        normals!.push(0, 1, 0);
+      }
+      indices!.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+    Object.assign(data, { positions, indices, normals });
+    const mesh = keep(new Mesh("trail", this.scene));
+    data.applyToMesh(mesh);
+    mesh.material = paint;
   }
 
   /** The ridge between two lanes. */
@@ -524,6 +567,7 @@ export class Stage {
     this.smoke.draw(seconds, view.yaw);
     this.fires.draw(this.towers.glows, this.mood.fire, this.time, view.yaw);
     this.gatherClouds(sim, seconds);
+    if (this.trail) this.trail.alpha = TRAIL.calm + (TRAIL.soon - TRAIL.calm) * this.frost;
     if (this.frost > 0) this.drawSnow(view, this.frost);
     if (this.mood.isRaining || this.gloom > 0) this.drawRain(view, (this.mood.isRaining ? 1 : 0) + this.gloom);
 
@@ -622,7 +666,7 @@ export class Stage {
     const along = [Math.cos(yaw), -Math.sin(yaw)] as const;
     for (const enemy of sim.enemies) {
       let { x, z } = this.enemySpot(enemy, alpha);
-      let heading = Math.atan2(this.stepX(enemy), this.stepZ(enemy));
+      let heading = this.headingOf(sim, enemy);
       if (enemy.held > 0) {
         // Face to face with the Warden it lunges, just when the rules let it hit.
         const { x: hx, z: hz } = this.warden.spot;
@@ -677,12 +721,13 @@ export class Stage {
     return wade * (1 - near) + near * (FLIGHT + bob);
   }
 
-  private stepX(enemy: Enemy): number {
-    return cellX(this.field, enemy.to) - cellX(this.field, enemy.from);
-  }
-
-  private stepZ(enemy: Enemy): number {
-    return cellY(this.field, enemy.from) - cellY(this.field, enemy.to);
+  private headingOf(sim: Sim, enemy: Enemy): number {
+    const points = sim.flightOf(enemy)?.points;
+    if (points) {
+      const leg = Math.min(enemy.leg, points.length - 2);
+      return Math.atan2(points[leg + 1]!.x - points[leg]!.x, points[leg]!.y - points[leg + 1]!.y);
+    }
+    return Math.atan2(cellX(this.field, enemy.to) - cellX(this.field, enemy.from), cellY(this.field, enemy.from) - cellY(this.field, enemy.to));
   }
 
   private placeBar(bar: InstancedMesh, x: number, y: number, z: number, width: number, height: number, turn: Quaternion): void {
