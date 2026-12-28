@@ -8,6 +8,8 @@ Every third-party asset gets a line here in the same commit that adds it. All sh
 | The mages: `art/mage/`, `public/models/robed*`, and the pictures `novice`, `pyro`, `cryo` and `stormer` | The figure and its picture were generated on 2026-12-27 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The staff, the skeleton, the poses and the four color versions are ours |
 | The elf mage: `art/elf-mage/`, `public/models/elf-mage*` | The figure and its picture were generated on 2026-12-27 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The staff, the skeleton, the poses and the skin color are ours |
 | The Warden: `art/warden/`, `public/models/knight*` | The figure and its picture were generated on 2026-12-28 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The greatsword, the cape, the skeleton and the poses are ours, made in Blender |
+| The gunner: `art/gunner/`, `public/models/cannoneer*` | The figure and its picture were generated on 2026-12-28 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The lighting pole, the skeleton and the poses are ours, made in Blender |
+| The Walker: `art/walker/`, `public/models/raider*` | The figure and its picture were generated on 2026-12-28 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The cleaver, the shield, the skeleton and the walk are ours, made in Blender |
 
 Libraries:
 
