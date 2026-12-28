@@ -19,7 +19,7 @@ const SIZE = 0.8;
 /** Cells per full round of his run. */
 const ROUND = 1.1;
 /** Where the health bar floats. */
-export const WARDEN_BAR = 1.95;
+export const WARDEN_BAR = 2.15;
 /** Seconds the trail of a blow hangs in the air. */
 const TRAIL = 0.24;
 
