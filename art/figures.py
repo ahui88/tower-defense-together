@@ -51,19 +51,6 @@ class Body:
             rings.append([at + V((math.cos(e) * math.cos(t) * r * squash[0], math.cos(e) * math.sin(t) * r * squash[1], math.sin(e) * r * squash[2])) for t in [j * math.tau / sides for j in range(sides)]])
         self.loft(rings, color)
 
-def oval(x, y, z, rx, ry, n=10, turn=0.0):
-    return [V((x + math.cos(t + turn) * rx, y + math.sin(t + turn) * ry, z)) for t in [i * math.tau / n for i in range(n)]]
-
-def bend(start, end, upper, lower, toward):
-    """Where the knee or elbow goes, for a limb of two parts that reaches from start to end."""
-    way = V(end) - V(start)
-    far = min(way.length, (upper + lower) * 0.999)
-    way.normalize()
-    along = (upper ** 2 - lower ** 2 + far ** 2) / (2 * far)
-    side = V(toward) - way * V(toward).dot(way)
-    return V(start) + way * along + side.normalized() * math.sqrt(max(0, upper ** 2 - along ** 2))
-
-
 def save(name, body):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     me = bpy.data.meshes.new(name)

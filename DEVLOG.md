@@ -4,6 +4,24 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: New Runners, Brutes, Flyers and Warlord
+
+**Asked (Jon):** the last four enemies, each made from Jon's own character sheet. Anthony hasn't reviewed it yet.
+
+**Built**
+- All four figures were generated with Tripo Studio. The Brute's club, the Warlord's mace and banners, and all movement were made in Blender.
+- The Runner gallops: its back folds and stretches with every stride. The Flyer beats its wings with the tips a little behind the arms.
+- Each round of the walk now covers more ground for the Runner, the Brute and the Warlord, to fit their longer legs, so their feet don't slide. Their speed in the rules is the same.
+- Triangles, new and old: Runner 1,800 (1,216), Brute 2,496 (1,592), Flyer 1,500 (1,036), Warlord 3,941 (2,476).
+- `art/build_warband.py` makes the game's model files. `art/build_enemies.py`, which built the old ones from simple shapes, is gone.
+
+**Learned (concepts)**
+- *Pose for the camera:* from above you mostly see the top of a head. Every mask is tilted up a little more than is natural, so that you see a face.
+
+**Not tested:** speed on a real phone.
+
+---
+
 ## 2026-12-28: New gunners and Walkers
 
 **Asked (Jon):** new gunners for the Cannon towers and a new Walker, each made from Jon's own character sheet and a sheet of their gear. Anthony hasn't reviewed it yet.

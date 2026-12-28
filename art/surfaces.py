@@ -78,10 +78,13 @@ def ridges(points, normals, edges, rounds):
     out = ((points - average(points, edges, rounds)) * normals).sum(1)
     return (out / (np.percentile(abs(out), 92) + 1e-9)).clip(-1.6, 1.6)
 
-def shape(source, height=HEIGHT):
-    """What the original knows: for each spot its place, direction, openness (far, near) and ridges (fine, broad)."""
+def shape(source, height=HEIGHT, middle=0.5):
+    """What the original knows: for each spot its place, direction, openness (far, near) and ridges (fine, broad).
+
+    height: meters for each unit of the original. middle: how many units its middle is above the ground.
+    """
     points, layout, _, triangles, pixels = load(source)
-    points = points * height + np.array([0, 0, height / 2])
+    points = points * height + np.array([0, 0, height * middle])
     # Corners were split where the picture is cut; join them again.
     _, joined = np.unique(points.round(5), axis=0, return_inverse=True)
     joined = joined.ravel()
