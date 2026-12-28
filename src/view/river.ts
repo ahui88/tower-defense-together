@@ -10,6 +10,9 @@ import { ROAD, ROCK, SHARED, type Field } from "../config/maps";
 /** How far the water lies below the grass. */
 export const WATER = -0.8;
 
+/** Meters of bank that one copy of the rock picture covers. */
+const ROCK_TILE = 2;
+
 type Keep = <T extends { dispose(): void }>(thing: T) => T;
 
 /** A repeatable "random" number from 0 to 1 for a place, so a map always looks the same. */
@@ -19,7 +22,7 @@ function chance(x: number, y: number, salt = 0): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator, keep: Keep): { water: DynamicTexture } {
+export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator, keep: Keep, rock: StandardMaterial): { water: DynamicTexture } {
   const { width, length } = field;
   const isRiver = (x: number, y: number) =>
     x >= 0 && y >= 0 && x < width && y < length && field.ground[y * width + x] === ROAD;
@@ -46,7 +49,10 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   // ── Banks: three bands of rock from the grass down into the water ──────────
   const banks = new Sheet();
   const bands = [[0, 0], [-0.22, 0.1], [-0.6, 0.02], [-1.25, 0.22]] as const;
-  const stones = ["#a8987d", "#948268", "#7a6a56", "#62564a"];
+  /** How far down the rock each edge of a band is, in meters along its surface. */
+  const down = [0, 0.24, 0.63, 1.31] as const;
+  // The rock picture has the browns. This only darkens it toward the water.
+  const shades = ["#ffffff", "#f0ece6", "#d8d0c6", "#b4aaa0"];
   // One cell beyond the edge too: where the river enters, it needs a bank behind it.
   for (let y = -1; y <= length; y++) {
     for (let x = -1; x <= width; x++) {
@@ -62,8 +68,12 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
             const bump = k === 0 ? 0 : (chance(Math.round(px * 9), Math.round(pz * 9), k) - 0.35) * 0.16;
             return [px + ox * (out + bump), height, pz + oz * (out + bump)];
           };
-          const color = stones[Math.min(3, i + Math.floor(chance(x * 3 + nx, y * 3 + ny, i) * 2))]!;
-          banks.quad([at(from, bands[i]!, i), at(from, bands[i + 1]!, i + 1), at(to, bands[i + 1]!, i + 1), at(to, bands[i]!, i)], color);
+          const spot = (p: readonly [number, number], k: number) => [(oz ? p[0] : p[1]) / ROCK_TILE, -down[k]! / ROCK_TILE];
+          const shade = shades[Math.min(3, i + Math.floor(chance(x * 3 + nx, y * 3 + ny, i) * 2))]!;
+          banks.quad(
+            [at(from, bands[i]!, i), at(from, bands[i + 1]!, i + 1), at(to, bands[i + 1]!, i + 1), at(to, bands[i]!, i)],
+            shade, [spot(from, i), spot(from, i + 1), spot(to, i + 1), spot(to, i)],
+          );
         }
       }
     }
@@ -76,7 +86,7 @@ export function buildRiver(scene: Scene, field: Field, shadows: ShadowGenerator,
   meadow.material = grass;
   meadow.receiveShadows = true;
   const cliff = keep(banks.mesh("banks", scene));
-  cliff.material = paint("banks", "#ffffff");
+  cliff.material = rock;
   cliff.receiveShadows = true;
 
   layLand(scene, field, keep, paint);

@@ -14,6 +14,7 @@ Every third-party asset gets a line here in the same commit that adds it. All sh
 | The Brute: `art/brute/`, `public/models/brute*` | The figure and its picture were generated on 2026-12-28 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The club, the skeleton and the walk are ours, made in Blender |
 | The Flyer: `art/flyer/`, `public/models/flyer*` | The figure and its picture were generated on 2026-12-28 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The skeleton and the flight are ours, made in Blender |
 | The Warlord: `art/warlord/`, `public/models/warlord*` | The figure and its picture were generated on 2026-12-28 with Tripo Studio from Jon's own character sheet, on Jon's account. `original.glb` is the detailed figure as Tripo made it. The mace, the banners, the skeleton and the walk are ours, made in Blender |
+| The rock of the riverbanks: `art/ground/`, `public/models/riverbank*` | Our own recipe, written on 2026-12-27 for [Patina](https://github.com/Kim2091/patina-toolset) (Apache-2.0), which makes textures from formulas, without photos or an image generator. What it makes belongs to whoever makes it, and nothing of Patina itself is in the game |
 
 Libraries:
 

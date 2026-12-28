@@ -60,6 +60,22 @@ export class ModelFiles {
     return material;
   }
 
+  /** Ground with a repeating picture from art/ground/. Until the picture is in, it is one plain color. */
+  ground(name: string, plain: string): StandardMaterial {
+    const material = this.material(name);
+    material.diffuseColor = Color3.FromHexString(plain);
+    this.jobs.push(async () => {
+      const [color, bumps] = await Promise.all([this.texture(`${name}.webp`), this.texture(`${name}-n.webp`)]);
+      color.anisotropicFilteringLevel = bumps.anisotropicFilteringLevel = 8;
+      material.diffuseColor = Color3.White();
+      material.diffuseTexture = color;
+      material.bumpTexture = bumps;
+      // Without this, the bumps in Patina's pictures would look like dents.
+      material.invertNormalMapX = material.invertNormalMapY = true;
+    });
+    return material;
+  }
+
   /** The same shape in one flat color, drawn only where something else hides it. */
   ghostOf(model: Copies, material: StandardMaterial): Copies {
     const mesh = new Mesh(`${model.mesh.name}-hidden`, this.scene);

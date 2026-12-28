@@ -4,6 +4,19 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: The riverbanks are layered rock
+
+**Asked (Jon):** try Patina, a tool that makes textures from short recipes, on the riverbanks. Anthony hasn't reviewed the look yet.
+
+**Built**
+- The banks show beds of stone in the browns they had before, on every river map. The two pictures are 86 KB together.
+- The recipe is `art/ground/riverbank.pat`. Changing a number there and exporting again gives a different rock.
+
+**Learned (concepts)**
+- *Normal map:* a picture that tells the light which way each spot of a flat wall faces, so it looks bumpy. Programs disagree about which way is up. Get it wrong and every bump turns into a dent.
+
+---
+
 ## 2026-12-28: Enemies walk down the middle of the river
 
 **Asked (Jon):** the path seemed to favor one side of the river. It did. Anthony hasn't reviewed it yet.
