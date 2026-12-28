@@ -123,8 +123,11 @@ def shape(source):
         "fine": picture[..., 8], "broad": picture[..., 9], "inside": inside, "picture": pixels,
     }
 
-def relief(known, game):
-    """The original's surface as seen from the light model's: straight up (128, 128, 255) where they agree."""
+def relief(known, game, skin):
+    """The original's surface as seen from the light model's: straight up (128, 128, 255) where they agree.
+
+    Weaker on skin, or faces look harsh.
+    """
     points, layout, normals, triangles, _ = load(game)
     along, up = np.zeros((2, len(layout), 3))
     for t in triangles:
@@ -144,25 +147,34 @@ def relief(known, game):
     # New parts, such as the closed fists, are nowhere near the original: leave those smooth.
     isNew = np.linalg.norm(flat[..., 6:9] - known["place"], axis=-1) > 0.05
     seen[isNew | (seen[..., 2] < 0.2)] = (0, 0, 1)
+    seen[..., :2] *= 1 - 0.7 * skin[..., None]
+    seen = unit(seen)
     return Image.fromarray(((seen * 0.5 + 0.5) * 255).round().astype("uint8"))
 
 def smooth(v, low, high):
     t = np.clip((v - low) / (high - low), 0, 1)
     return t * t * (3 - 2 * t)
 
-def colors(known, plain, isSkin):
+def enlarge(plain):
+    return np.asarray(plain.convert("RGB").resize((SIZE, SIZE), Image.LANCZOS), np.float32) / 255
+
+def skinOf(known, plain, isSkin):
+    """Where faces and hands are, 0 to 1. isSkin(red, green, blue, place) decides by color."""
+    base = enlarge(plain)
+    soft = [gaussian_filter(base[..., k], 1.5) for k in range(3)]
+    return gaussian_filter(isSkin(*soft, known["place"]).astype(np.float32), 1.2)
+
+def colors(known, plain, skin):
     """Clean colors with the shape in them. No dirt and no grain (Jon, 2026-12-28).
 
-    plain: the picture without shape. isSkin(red, green, blue, place): where faces and hands are; they stay softer.
+    plain: the picture without shape. skin: where faces and hands are; they stay softer.
     """
-    base = np.asarray(plain.convert("RGB").resize((SIZE, SIZE), Image.LANCZOS), np.float32) / 255
+    base = enlarge(plain)
     # The original's picture is sharper; borrow its fine lines, whatever colors ours has.
     big = known["picture"]
     step = big.shape[0] // SIZE
     lines = big.reshape(SIZE, step, SIZE, step, 3).mean((1, 3, 4))
     base = base * np.clip((lines + 0.02) / (gaussian_filter(lines, 2.2) + 0.02), 0.8, 1.25)[..., None]
-    soft = np.stack([gaussian_filter(base[..., k], 1.5) for k in range(3)], -1)
-    skin = gaussian_filter(isSkin(*np.moveaxis(soft, -1, 0), known["place"]).astype(np.float32), 1.2)
     firm = 1 - 0.6 * skin
     light = (0.62 + 0.38 * smooth(known["far"], 0.15, 0.95)) ** firm * (0.50 + 0.50 * smooth(known["near"], 0.25, 1)) ** firm
     light *= 1 + firm * (0.10 * known["fine"] + 0.09 * known["broad"])
