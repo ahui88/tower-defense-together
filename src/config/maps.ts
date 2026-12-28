@@ -6,6 +6,8 @@
 // the maze. Every map also has a version for two, with a lane each and a shared end.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { CELL } from "./gameData";
+
 export type MapId = "switchback" | "spiral" | "open";
 export const MAP_IDS: MapId[] = ["switchback", "spiral", "open"];
 
@@ -18,12 +20,14 @@ export interface MapData {
   isFixed: boolean;
   /** Enemy health in percent, for one and for two players. Each map is balanced on its own. */
   health: number[];
+  /** Flyer health in percent, on top of that: a longer flight gives your towers more time. */
+  flyerHealth: number[];
 }
 
 export const MAPS: Record<MapId, MapData> = {
-  switchback: { name: "Switchback", about: "The road is set. Find the best corners.", isFixed: true, health: [70, 70] },
-  spiral: { name: "Spiral", about: "A long, winding road. The middle sees it all.", isFixed: true, health: [80, 80] },
-  open: { name: "Open field", about: "No road. Your towers are the maze.", isFixed: false, health: [92, 92] },
+  switchback: { name: "Switchback", about: "The road is set. Find the best corners.", isFixed: true, health: [70, 70], flyerHealth: [175, 100] },
+  spiral: { name: "Spiral", about: "A long, winding road. The middle sees it all.", isFixed: true, health: [80, 80], flyerHealth: [100, 100] },
+  open: { name: "Open field", about: "No road. Your towers are the maze.", isFixed: false, health: [92, 92], flyerHealth: [100, 100] },
 };
 
 export const isMapId = (value: unknown): value is MapId => typeof value === "string" && Object.hasOwn(MAPS, value);
@@ -48,6 +52,16 @@ export interface Field {
   /** Per player: the cells their enemies arrive on. */
   gates: number[][];
   core: number[];
+  /** Per player: the way flyers take through the sky. Without one they fly straight to the core. */
+  flights: (Flight | undefined)[];
+}
+
+/** A curve through the sky, cut into short straight pieces. */
+export interface Flight {
+  /** From the gate to the core, in field units. */
+  points: { readonly x: number; readonly y: number }[];
+  /** For each point, how far it still is to the core. */
+  left: number[];
 }
 
 type Corner = readonly [x: number, y: number];
@@ -57,12 +71,18 @@ interface Plan {
   length: number;
   /** One per player. Each road is two cells wide; a corner names its top left cell. */
   roads: Corner[][];
+  /** Per player, in cells: where the flight starts, two points that pull it aside, and where it ends. */
+  flights?: Curve[];
 }
+
+type Curve = readonly [from: Corner, pull: Corner, pullBack: Corner, to: Corner];
 
 const FOR_ONE: Record<Exclude<MapId, "open">, Plan> = {
   switchback: {
     width: 20, length: 28,
     roads: [[[2, 0], [2, 4], [16, 4], [16, 10], [2, 10], [2, 16], [16, 16], [16, 22], [2, 22], [2, 26]]],
+    // Out over the far bends and back, so flyers pass towers all over the map.
+    flights: [[[3, 0.5], [21.5, 3], [21.5, 24], [3, 27.5]]],
   },
   spiral: {
     width: 20, length: 28,
@@ -90,7 +110,7 @@ export function fieldFor(map: MapId, players: number): Field {
 function blank(map: MapId, width: number, length: number): Field {
   return {
     map, isFixed: MAPS[map].isFixed, width, length,
-    ground: new Uint8Array(width * length), lane: new Int8Array(width * length).fill(SHARED), gates: [], core: [],
+    ground: new Uint8Array(width * length), lane: new Int8Array(width * length).fill(SHARED), gates: [], core: [], flights: [],
   };
 }
 
@@ -105,6 +125,7 @@ function makeForOne(map: MapId): Field {
   const plan = FOR_ONE[map];
   const field = blank(map, plan.width, plan.length);
   layRoads(field, plan.roads);
+  field.flights = (plan.flights ?? []).map(flightAlong);
   return field;
 }
 
@@ -128,6 +149,24 @@ function makeForTwo(map: MapId): Field {
   const left = FOR_TWO[map];
   layRoads(field, [left, left.map(([x, y]): Corner => [width - 2 - x, y])]);
   return field;
+}
+
+const FLIGHT_PIECES = 32;
+
+/** A Bézier curve in whole numbers, so it is the same on every computer. */
+function flightAlong(curve: Curve): Flight {
+  const n = FLIGHT_PIECES;
+  const points = Array.from({ length: n + 1 }, (_, i) => {
+    const pulls = [(n - i) ** 3, 3 * (n - i) ** 2 * i, 3 * (n - i) * i ** 2, i ** 3];
+    const along = (axis: 0 | 1) => Math.trunc(curve.reduce((sum, p, k) => sum + Math.round(p[axis] * CELL) * pulls[k]!, 0) / n ** 3);
+    return { x: along(0), y: along(1) };
+  });
+  const left = points.map(() => 0);
+  for (let i = n - 1; i >= 0; i--) {
+    const [a, b] = [points[i]!, points[i + 1]!];
+    left[i] = left[i + 1]! + Math.floor(Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2));
+  }
+  return { points, left };
 }
 
 /** Two rows at each end of the open field stay free, so nobody can wall in the gate or the core. */

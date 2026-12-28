@@ -555,7 +555,7 @@ describe("walls and flyers", { timeout: 30_000 }, () => {
     return sim;
   }
 
-  it("flyers go straight to the core on every map, whatever the maze", () => {
+  it("flyers reach the core on every map, whatever the maze", () => {
     for (const map of MAP_IDS) for (const players of [1, 2]) {
       const sim = flight(map, players);
       sim.warden.down = 1e6;
@@ -568,6 +568,26 @@ describe("walls and flyers", { timeout: 30_000 }, () => {
       expect(isThrough, `${map} ${players}`).toBe(true);
       expect(sim.tick - start, `${map} ${players}`).toBeLessThan(700);
     }
+  });
+
+  it("sweep out over Switchback and back, and never leave the field", () => {
+    const sim = flight("switchback");
+    sim.warden.down = 1e6;
+    const flyer = sim.enemies[0]!;
+    const { points, left } = sim.flightOf(flyer)!;
+    expect(points.at(-1)!.y).toBeGreaterThan(27 * CELL);
+    expect(left[0]!).toBeGreaterThan(38 * CELL); // straight there it's 27
+    let farthest = 0;
+    let before = { x: flyer.x, y: flyer.y };
+    while (sim.enemy(flyer.id)) {
+      sim.step();
+      expect(flyer.x >= 0 && flyer.x < 20 * CELL && flyer.y >= 0 && flyer.y < 28 * CELL).toBe(true);
+      expect(Math.abs(flyer.x - before.x) + Math.abs(flyer.y - before.y)).toBeLessThan(CELL);
+      before = { x: flyer.x, y: flyer.y };
+      farthest = Math.max(farthest, flyer.x);
+    }
+    expect(farthest).toBeGreaterThan(16 * CELL);
+    expect(sim.lives).toBe(sim.startLives - 1);
   });
 
   it("Cannons ignore flyers, Bolts and Mages don't", () => {

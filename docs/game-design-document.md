@@ -36,6 +36,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Live** since 2026-12-27 |
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal) |
 | The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Live** since 2026-12-27 |
+| Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | **Live** since 2026-12-27 |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
@@ -146,6 +147,7 @@ _Claude's proposal of 2026-12-26, from the recordings Anthony sent._
 
 - **Walls** cost 5 gold and exist only on the open field. A real tower can take a wall's exact place for the difference in price, by clicking the wall or dragging a tower along a row. The ground stays closed the whole time.
 - **Flyers** go in a straight line from the gate to the core, over any maze. Bolts and Mages hit them, Cannons and burning ground don't. The Warden fights them when they come down to the crystal.
+- **On Switchback for one player they fly a long curve** (asked by Jon on 2026-12-28; the numbers are Claude's proposal): out over the far bends and back to the crystal, so they pass towers all over the map. Faint dashes on the ground show the way, and they brighten when flyers are next. A tower reaches them if its circle covers the dashes. Because towers get more time to shoot, these flyers have 75% more health. Spiral, the open field and the map for two keep the straight line.
 - **Snow** starts before flyers, as rain does before a Warlord. The board says how many waves away each is.
 - The open field now has the same painted meadow and forest as the rivers.
 - With scripted players, big stone mazes with a good mix win and small ones don't, and Cannons alone no longer win anywhere.

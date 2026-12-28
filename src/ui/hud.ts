@@ -135,7 +135,7 @@ export class Hud {
             <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
             <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
-            <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them.</li>
+            <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them. Where they fly in a curve, a faint line shows the way.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
             <li>The Warden fights whoever comes close to the spot he guards. Select him, then pick a spot on the map to send him there. He starts at your crystal, and that's where he stands up again if he falls.</li>
             <li>Train him to stop more enemies at once. Everyone who gets past him and your towers costs lives.</li>

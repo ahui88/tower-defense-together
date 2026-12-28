@@ -4,6 +4,21 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: Flyers sweep across Switchback
+
+**Asked (Jon):** Flyers should take a longer route. Jon chose a big arc over a straight line. Anthony hasn't reviewed it yet.
+
+**Built**
+- On Switchback for one player, Flyers curve out over the far bends and back to the crystal: 42 cells instead of 27, about 26 seconds instead of 17.
+- Faint dashes on the ground show the way from the start. They brighten when Flyers are next.
+- These Flyers have 75% more health. With the old health, the scripted players let half as many through (86 instead of 171 in 48 matches). Now it is 173, and they win 17 matches instead of 18.
+- Spiral, the open field and Switchback for two keep the straight line.
+
+**Learned (concepts)**
+- *Bézier curve:* two end points and two points that pull the line aside. Moving one of the pulling points reshapes the whole flight, so each map can get its own in one line of `src/config/maps.ts`.
+
+---
+
 ## 2026-12-28: Switchback's crystal lines up with the gate
 
 **Asked (Jon):** move the crystal to the same line as the entry gate, and have the river follow. Anthony hasn't reviewed it yet.
