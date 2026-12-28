@@ -9,7 +9,7 @@ import { FixedTickLoop } from "./core/gameLoop";
 import { CODE_LENGTH, CODE_LETTERS, cleanName, isCode, type ToRelay } from "./net/protocol";
 import { Session, type Socket } from "./net/session";
 import { Match } from "./sim/match";
-import { cellX, cellY, traceRoute } from "./sim/paths";
+import { centerOf, traceRoute, type Spot as Place } from "./sim/paths";
 import { hasChoice, towerCenter, type Command } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
 import { WATER } from "./view/river";
@@ -669,7 +669,7 @@ function updateGhost(): void {
   const key = [picked, spot.x, spot.y, refusal, sim.towers.length, sim.routeLength(me)].join();
   if (key !== ghostKey) {
     ghostKey = key;
-    let newRoute: number[] | null = null;
+    let newRoute: Place[] | null = null;
     let lane = me;
     hintText = refusal ? REFUSALS[refusal] : null;
     if (field.isFixed && !refusal) {
@@ -682,7 +682,7 @@ function updateGhost(): void {
       // In the shared part, a tower can lengthen a friend's path and not yours.
       lane = longer[me]! > 0 ? me : longer.findIndex((steps) => steps > 0);
       if (lane >= 0) {
-        newRoute = traceRoute(field, sim.blockedWith(spot.x, spot.y), distance, lane);
+        newRoute = traceRoute(field, sim.blockedWith(spot.x, spot.y), distance, lane).map((cell) => centerOf(field, cell));
         if (!refusal) hintText = `Path +${longer[lane]}`;
       }
     }
@@ -694,13 +694,13 @@ function updateGhost(): void {
 
 /** How much of all roads a tower here would reach. */
 function stepsInReach(kind: TowerKind, at: Spot): number {
-  const { field, blocked, distance } = match.sim;
-  const seen = new Set<number>();
-  field.gates.forEach((_, i) => {
-    for (const cell of traceRoute(field, blocked, distance, i)) {
-      const dx = (cellX(field, cell) + 0.5) * CELL - towerCenter(at.x);
-      const dy = (cellY(field, cell) + 0.5) * CELL - towerCenter(at.y);
-      if (dx * dx + dy * dy <= statsOf(kind, 1, null).range ** 2) seen.add(cell);
+  const { sim } = match;
+  const seen = new Set<string>();
+  sim.field.gates.forEach((_, i) => {
+    for (const { x, y } of sim.routeSpots(i)) {
+      const dx = x - towerCenter(at.x);
+      const dy = y - towerCenter(at.y);
+      if (dx * dx + dy * dy <= statsOf(kind, 1, null).range ** 2) seen.add(`${x},${y}`);
     }
   });
   return seen.size;

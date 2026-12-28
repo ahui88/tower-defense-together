@@ -7,7 +7,8 @@
 // hundreds of enemies, and it's only redone when a tower comes or goes.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import type { Field } from "../config/maps";
+import { CELL } from "../config/gameData";
+import type { Field, Way } from "../config/maps";
 
 export const UNREACHABLE = 0x7fffffff;
 
@@ -18,6 +19,24 @@ export const DIAGONAL = 14;
 export const cellAt = (field: Field, x: number, y: number) => y * field.width + x;
 export const cellX = (field: Field, cell: number) => cell % field.width;
 export const cellY = (field: Field, cell: number) => Math.trunc(cell / field.width);
+
+/** A place on the field, in field units. */
+export interface Spot {
+  x: number;
+  y: number;
+}
+
+export const centerOf = (field: Field, cell: number): Spot =>
+  ({ x: cellX(field, cell) * CELL + CELL / 2, y: cellY(field, cell) * CELL + CELL / 2 });
+
+/** The place on a way from where it is still `rest` to the core. */
+export function spotOn({ points, left }: Way, rest: number): Spot {
+  const next = Math.max(1, left.findIndex((l) => l <= rest));
+  const [a, b] = [points[next - 1]!, points[next]!];
+  const long = left[next - 1]! - left[next]!;
+  const walked = left[next - 1]! - rest;
+  return { x: a.x + Math.trunc(((b.x - a.x) * walked) / long), y: a.y + Math.trunc(((b.y - a.y) * walked) / long) };
+}
 
 /** Order matters: when two ways are equally short, the first one wins, on every computer. */
 const STEPS = [

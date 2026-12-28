@@ -439,6 +439,36 @@ describe("fixed roads", () => {
     }
   });
 
+  it("enemies walk down the middle, as far from one bank as from the other", () => {
+    for (const map of ["switchback", "spiral"] as const) for (const players of [1, 2]) {
+      const sim = new Sim({ map, players });
+      const { field } = sim;
+      sim.warden.down = 1e6;
+      sim.step(Array.from({ length: players }, (_, player): Command => ({ type: "callWave", player })));
+      const isRoad = (x: number, y: number) => field.ground[cellAt(field, Math.trunc(x / CELL), Math.trunc(y / CELL))] === ROAD;
+      let straight = 0;
+      let ticks = 0;
+      while (sim.lives === sim.startLives) {
+        sim.step();
+        ticks += 1;
+        for (const e of sim.enemies) {
+          expect(isRoad(e.x, e.y)).toBe(true);
+          // Between bends the road is exactly two cells wide, so both banks are one cell away.
+          const { points } = sim.wayOf(e)!;
+          const [a, b] = [points[e.leg]!, points[e.leg + 1]!];
+          if (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) < 1.5 * CELL) continue;
+          const [sx, sy] = a.x === b.x ? [CELL - 1, 0] : [0, CELL - 1];
+          expect(isRoad(e.x + sx, e.y + sy) && isRoad(e.x - sx, e.y - sy)).toBe(true);
+          straight += 1;
+        }
+        // Those in the lanes of two players stay level with each other.
+        const [left, right] = sim.enemies;
+        if (players === 2 && left && right && left.lane !== right.lane) expect([left.x + right.x, left.y]).toEqual([field.width * CELL, right.y]);
+      }
+      expect(straight).toBeGreaterThan(ticks / 2);
+    }
+  });
+
   it("stay the same whatever you build", () => {
     const sim = rich({ map: "spiral", players: 1 });
     const before = sim.distance.slice();
@@ -574,7 +604,7 @@ describe("walls and flyers", { timeout: 30_000 }, () => {
     const sim = flight("switchback");
     sim.warden.down = 1e6;
     const flyer = sim.enemies[0]!;
-    const { points, left } = sim.flightOf(flyer)!;
+    const { points, left } = sim.wayOf(flyer)!;
     expect(points.at(-1)!.y).toBeGreaterThan(27 * CELL);
     expect(left[0]!).toBeGreaterThan(38 * CELL); // straight there it's 27
     let farthest = 0;
@@ -616,8 +646,9 @@ describe("the Warden", { timeout: 30_000 }, () => {
     sim.step([{ type: "callWave", player: 0 }]);
     for (let i = 0; i < 300 && sim.enemies.length < count; i++) sim.step();
     sim.enemies.length = count;
-    const cell = (sim.post.y / CELL - 0.5) * sim.field.width + (sim.post.x / CELL - 1);
-    for (const e of sim.enemies) Object.assign(e, { kind, health, maxHealth: health, from: Math.trunc(cell), to: Math.trunc(cell) + sim.field.width, walked: 0, stepLength: CELL });
+    const { points } = sim.field.walks[0]!;
+    const leg = points.length - 2;
+    for (const e of sim.enemies) Object.assign(e, { kind, health, maxHealth: health, leg, walked: sim.post.y - points[leg]!.y });
     return sim;
   }
 

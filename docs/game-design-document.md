@@ -66,6 +66,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Open field | Your towers are the maze | How long can you make the walk? |
 
 - On fixed roads you build on the grass and never on the road. The preview counts the steps of road a tower covers.
+- On fixed roads enemies walk down the exact middle, with rounded bends (asked by Jon on 2026-12-28).
 - Every map has a version for two. Enemy health is balanced per map, in `src/config/maps.ts`.
 
 ### 4.1b Mazing rules (open field)

@@ -11,8 +11,8 @@ import {
   BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WARDEN, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
   type EnemyKind, type PathId, type TowerKind, type TowerStats,
 } from "../config/gameData";
-import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type Flight, type MapId } from "../config/maps";
-import { UNREACHABLE, cellAt, cellX, cellY, measureDistances, nextCell, traceRoute } from "./paths";
+import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type Way, type MapId } from "../config/maps";
+import { UNREACHABLE, cellAt, cellX, cellY, centerOf, measureDistances, nextCell, spotOn, traceRoute, type Spot } from "./paths";
 
 /** Everything that has to be agreed on before the first tick. */
 export interface MatchSetup {
@@ -70,7 +70,7 @@ export interface Enemy {
   to: number;
   walked: number;
   stepLength: number;
-  /** On a flight through the sky: the point it left last. */
+  /** On a way with points (a road or a flight): the point it left last. Then it doesn't use the cells above. */
   leg: number;
   /** Where it is now, and where it was a tick ago (for smooth drawing). */
   x: number;
@@ -268,7 +268,19 @@ export class Sim {
 
   /** Steps from a player's gate to the core, in cells. */
   routeLength(player = 0): number {
+    const walk = this.field.walks[player];
+    if (walk) return Math.round(walk.left[0]! / CELL);
     return Math.round(this.distance[this.field.gates[player]![0]!]! / 10);
+  }
+
+  /** The way from a player's gate, as spots one step apart. */
+  routeSpots(player = 0): Spot[] {
+    const { field } = this;
+    const walk = field.walks[player];
+    if (!walk) return traceRoute(field, this.blocked, this.distance, player).map((cell) => centerOf(field, cell));
+    // Counted from the core, so roads that join share their spots.
+    const steps = Math.trunc(walk.left[0]! / CELL);
+    return Array.from({ length: steps + 1 }, (_, i) => spotOn(walk, (steps - i) * CELL));
   }
 
   enemy(id: number): Enemy | undefined {
@@ -578,7 +590,7 @@ export class Sim {
     const map = MAPS[this.field.map];
     const percent = map.health[this.players - 1]! * (ENEMIES[kind].flies ? map.flyerHealth[this.players - 1]! : 100);
     const health = Math.trunc((healthInWave(kind, wave) * percent) / 10_000);
-    const start = ENEMIES[kind].flies ? this.field.flights[lane]?.points[0] : undefined;
+    const start = this.wayFor(kind, lane)?.points[0];
     const x = start?.x ?? this.centerX(cell);
     const y = start?.y ?? this.centerY(cell);
     const enemy: Enemy = {
@@ -609,9 +621,9 @@ export class Sim {
       if (enemy.frozen > 0 || enemy.stunned > 0 || enemy.held > 0) walk = 0;
       if (enemy.held > 0) enemy.held -= 1;
       enemy.walked += walk;
-      const flight = this.flightOf(enemy);
-      if (flight) {
-        if (this.fly(enemy, flight)) through.push(enemy);
+      const way = this.wayOf(enemy);
+      if (way) {
+        if (this.follow(enemy, way)) through.push(enemy);
         continue;
       }
       while (enemy.walked >= enemy.stepLength) {
@@ -639,13 +651,17 @@ export class Sim {
     }
   }
 
-  /** The curve this enemy follows, if it flies and the map has one. */
-  flightOf(enemy: Enemy): Flight | undefined {
-    return ENEMIES[enemy.kind].flies ? this.field.flights[enemy.lane] : undefined;
+  /** The line this enemy follows, if the map has one for it. Otherwise it walks from cell to cell. */
+  wayOf(enemy: Enemy): Way | undefined {
+    return this.wayFor(enemy.kind, enemy.lane);
   }
 
-  /** Moves it along the curve. True when it reaches the core. */
-  private fly(enemy: Enemy, { points, left }: Flight): boolean {
+  private wayFor(kind: EnemyKind, lane: number): Way | undefined {
+    return (ENEMIES[kind].flies ? this.field.flights : this.field.walks)[lane];
+  }
+
+  /** Moves it along its way. True when it reaches the core. */
+  private follow(enemy: Enemy, { points, left }: Way): boolean {
     const last = points.length - 1;
     const lengthOf = (leg: number) => left[leg]! - left[leg + 1]!;
     while (enemy.leg < last && enemy.walked >= lengthOf(enemy.leg)) {
@@ -1033,8 +1049,8 @@ export class Sim {
   }
 
   private wayLeft(enemy: Enemy): number {
-    const flight = this.flightOf(enemy);
-    if (flight) return flight.left[enemy.leg]! - enemy.walked;
+    const way = this.wayOf(enemy);
+    if (way) return way.left[enemy.leg]! - enemy.walked;
     return (ENEMIES[enemy.kind].flies ? this.airDistance : this.distance)[enemy.to]! * (CELL / 10) + enemy.stepLength - enemy.walked;
   }
 

@@ -4,6 +4,23 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: Enemies walk down the middle of the river
+
+**Asked (Jon):** the path seemed to favor one side of the river. It did. Anthony hasn't reviewed it yet.
+
+**Why it happened:** the river is two cells wide and enemies walked from cell center to cell center, so there was no middle to walk on. They took whichever of the two lanes was shorter, which hugs the inside of every bend.
+
+**Built**
+- On Switchback and Spiral, for one and for two players, every road now has a line down its exact middle with rounded bends. Enemies, the dots and the "Covers … steps" hint all use it.
+- The open field works as before, because there your towers decide the way.
+- The routes got a little longer: Switchback 80 steps instead of 77, Spiral 97 instead of 93.
+- Towers on the inside of a bend lost half a cell of closeness, so Switchback got slightly harder for the scripted players. Enemy health there went from 70% to 68%. They now win 17 of 48 matches alone (17 before) and 17 of 48 as two (16 before). On Spiral it is 15 (16 before) and 18 (18 before), with nothing changed. Flyers on Switchback for one keep the health they had.
+
+**Learned (concepts)**
+- *Grid and path are two things:* the grid decides where you can build. On a road that never changes, the walk doesn't have to follow the grid at all.
+
+---
+
 ## 2026-12-28: Flyers sweep across Switchback
 
 **Asked (Jon):** Flyers should take a longer route. Jon chose a big arc over a straight line. Anthony hasn't reviewed it yet.

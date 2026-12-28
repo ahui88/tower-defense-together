@@ -6,8 +6,8 @@ import {
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, VertexData, type InstancedMesh,
 } from "../core/babylon";
 import { CELL, ENEMIES, ROAR, TICKS_PER_SECOND, WARDEN, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
-import { ROAD, ROCK, type Field, type Flight } from "../config/maps";
-import { cellX, cellY, traceRoute } from "../sim/paths";
+import { ROAD, ROCK, type Field, type Way } from "../config/maps";
+import { cellX, cellY, spotOn, type Spot } from "../sim/paths";
 import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { ALWAYS, Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
@@ -30,7 +30,7 @@ export interface Ghost {
   isAllowed: boolean;
   /** The route enemies of this lane would take, if it changes. */
   lane: number;
-  newRoute: number[] | null;
+  newRoute: Spot[] | null;
 }
 
 /** A tower on its way through the network: shown at once, real a moment later. */
@@ -114,7 +114,7 @@ export class Stage {
   private effects: Effect[] = [];
   /** Which way things face, so they turn instead of snapping. */
   private readonly facing = new Map<number, number>();
-  private routes: number[][] = [];
+  private routes: Spot[][] = [];
   private routeSource: Int32Array | null = null;
   private time = 0;
   /** Whether this frame leaves a puff behind what flies: about 25 a second, however fast the computer is. */
@@ -310,15 +310,12 @@ export class Stage {
   }
 
   /** Dashes on the ground right under the flight, where the reach of a tower counts. */
-  private drawTrail({ points, left }: Flight, paint: StandardMaterial, keep: (mesh: Mesh) => Mesh): void {
+  private drawTrail(flight: Way, paint: StandardMaterial, keep: (mesh: Mesh) => Mesh): void {
     const [dash, gap, half, high] = [0.62, 0.42, 0.07, 0.08];
-    const whole = left[0]! / CELL;
+    const whole = flight.left[0]! / CELL;
     const spotAt = (along: number) => {
-      const rest = (whole - along) * CELL;
-      const i = Math.max(1, left.findIndex((l) => l <= rest));
-      const [a, b] = [points[i - 1]!, points[i]!];
-      const part = (left[i - 1]! - rest) / (left[i - 1]! - left[i]!);
-      return { x: worldX(this.field, a.x + (b.x - a.x) * part), z: worldZ(this.field, a.y + (b.y - a.y) * part) };
+      const { x, y } = spotOn(flight, (whole - along) * CELL);
+      return { x: worldX(this.field, x), z: worldZ(this.field, y) };
     };
     const data = new VertexData();
     const [positions, indices, normals]: number[][] = [[], [], []];
@@ -578,16 +575,16 @@ export class Stage {
   private drawRoute(sim: Sim, ghost: Ghost | null): void {
     if (this.routeSource !== sim.distance) {
       this.routeSource = sim.distance;
-      this.routes = sim.field.gates.map((_, player) => traceRoute(sim.field, sim.blocked, sim.distance, player));
+      this.routes = sim.field.gates.map((_, player) => sim.routeSpots(player));
     }
     const { field } = sim;
     const close = Math.min(1, Math.max(0.4, this.camera.position.y / 26)); // smaller up close
     this.routes.forEach((usual, player) => {
       const isNew = ghost?.newRoute && ghost.lane === player;
       const pool = isNew ? this.models.newDot : this.models.dot;
-      (isNew ? ghost.newRoute! : usual).forEach((cell, i) => {
+      (isNew ? ghost.newRoute! : usual).forEach((spot, i) => {
         const dot = pool.next();
-        dot.position.set(cellX(field, cell) + 0.5 - field.width / 2, this.low + 0.04, field.length / 2 - cellY(field, cell) - 0.5);
+        dot.position.set(worldX(field, spot.x), this.low + 0.04, worldZ(field, spot.y));
         // A ripple that runs from the gate to the core.
         const phase = (((i - this.time * 9) % 9) + 9) % 9;
         dot.scaling.setAll((1 + Math.max(0, phase - 6) * 0.45) * (field.isFixed ? 0.55 : 0.85) * close);
@@ -722,7 +719,7 @@ export class Stage {
   }
 
   private headingOf(sim: Sim, enemy: Enemy): number {
-    const points = sim.flightOf(enemy)?.points;
+    const points = sim.wayOf(enemy)?.points;
     if (points) {
       const leg = Math.min(enemy.leg, points.length - 2);
       return Math.atan2(points[leg + 1]!.x - points[leg]!.x, points[leg]!.y - points[leg + 1]!.y);
