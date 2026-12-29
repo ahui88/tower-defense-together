@@ -1,6 +1,7 @@
 // MODEL FILES: loads what the scripts in art/ made.
 
-import { Color3, Mesh, StandardMaterial, Texture, VertexData, type Scene, type ShadowGenerator } from "../core/babylon";
+import { Color3, Color4, Mesh, MeshBuilder, StandardMaterial, Texture, VertexBuffer, VertexData, type Scene, type ShadowGenerator } from "../core/babylon";
+import { ADD } from "./fires";
 import { Copies } from "./models";
 
 declare global {
@@ -58,6 +59,24 @@ export class ModelFiles {
       bumps.level = 0.85;
     });
     return material;
+  }
+
+  /** A flat picture made of light, added to what's behind it. Upright, one unit wide and high; each copy has its own brightness. */
+  light(name: string): Copies {
+    const material = this.material(name);
+    material.disableLighting = true;
+    material.alphaMode = ADD;
+    material.alpha = 0.99; // anything below 1 makes it mix at all
+    material.disableDepthWrite = true;
+    const plane = MeshBuilder.CreatePlane(name, { size: 1 }, this.scene);
+    plane.material = material;
+    plane.registerInstancedBuffer(VertexBuffer.ColorKind, 4);
+    plane.instancedBuffers.color = new Color4(1, 1, 1, 1);
+    this.jobs.push(async () => {
+      material.emissiveTexture = await this.texture(`${name}.webp`);
+      material.emissiveTexture.anisotropicFilteringLevel = 8;
+    });
+    return this.plain(plane);
   }
 
   /** Ground with a repeating picture from art/ground/. Until the picture is in, it is one plain color. */

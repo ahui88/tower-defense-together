@@ -133,6 +133,22 @@ def boulders(h, rng, r, low=0.18, high=0.3):
         h.slab((math.cos(a) * r, math.sin(a) * r, tall / 2 - 0.04), (w, 0.28, tall), "stone", rng.uniform(0.1, 0.45), 0.2, a + math.pi / 2 + rng.uniform(-0.1, 0.1), rng.uniform(-0.05, 0.12))
         t += w * 0.95 / r
 
+def write_colored(path, parts):
+    """Closed shapes with a color per corner instead of a picture, as (corners, faces, colors)."""
+    verts, faces, colors = [], [], []
+    for v, f, c in parts:
+        faces += [[len(verts) + i for i in face] for face in f]
+        verts += v
+        colors += c
+    ob, me = mesh_from(type("Shape", (), {"verts": [tuple(v) for v in verts], "faces": faces}), "colored")
+    fix_normals(ob)
+    paint = me.color_attributes.new("paint", "FLOAT_COLOR", "CORNER")
+    for loop in me.loops:
+        paint.data[loop.index].color = (*colors[loop.vertex_index], 1)
+    size = write_mesh(path, me, uv=False, color="paint")
+    bpy.data.objects.remove(ob)
+    return size
+
 # ── What things are made of ──────────────────────────────────────────────────
 
 def material(name, image, normal, style=None):

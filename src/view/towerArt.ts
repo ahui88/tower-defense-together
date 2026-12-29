@@ -8,7 +8,7 @@
 //   Mage:   a slim round tower, open at the top. Fire, ice or lightning slowly takes it over.
 //           From level 2 an elf mage helps. She is only for show: the damage is the same
 
-import { Color3, Vector3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
+import { Color3, Color4, Vector3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
 import { TOWERS, TOWER_KINDS, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import type { ModelFiles } from "./modelFiles";
 import { Copies } from "./models";
@@ -65,6 +65,11 @@ const POLE_TURN = 0.21;
 /** The mouth of the gun, from the middle of the deck: forward and up. */
 const MUZZLE: [forward: number, up: number][] = [[0.4, 0.62], [0.53, 0.68], [0.6, 0.72]];
 
+/** The size of the rune, with its glow. Higher than it looks, because you see it from above. */
+const RUNE = { wide: 1.3, high: 1.26 };
+/** Seconds it takes to sway there and back. */
+const SWAY = 4;
+
 /** Where the crystal on the mage's staff is, resting and casting, in meters like the models. */
 const STAFF: Record<"rest" | "cast", [number, number, number]> = { rest: [0.35, 2.05, 0.32], cast: [0.33, 2.36, 0.7] };
 
@@ -78,6 +83,8 @@ export interface Glow {
   seed: number;
   /** How big the light is; 1 if left out. */
   size?: number;
+  /** Dimmer and slower, for a small torch that shouldn't draw the eye. */
+  isCalm?: boolean;
   /** How much a flame lights up around it; 1 if left out. Many flames together need less each. */
   glare?: number;
   /** It lies on the ground. */
@@ -100,6 +107,9 @@ interface Watch {
   seen: number;
   /** When it last fired. */
   at: number;
+  path: PathId | null;
+  /** When its rune appeared. */
+  runeAt: number;
 }
 
 export interface TowerLook {
@@ -132,6 +142,12 @@ export class TowerArt {
   /** By look: "bolt1", "bolt4-volley", … */
   private readonly walls: Record<string, Copies>;
   private readonly runes: Record<string, Copies>;
+  private readonly torch: Copies;
+  /** The rune that hovers before the piercing tower, and its light on the wall behind it. */
+  private readonly rune: Copies;
+  private readonly pool: Copies;
+  /** The camera is turned a quarter on wide screens. */
+  private isWide = false;
   /** Plain blocks hidden inside each tower. They throw the shadow, which saves thousands of triangles. */
   private readonly shades: Record<string, Copies>;
   private readonly people = new Map<string, Copies>();
@@ -172,8 +188,10 @@ export class TowerArt {
     const runes = glowing("runes", "#7fd8ff");
     const embers = glowing("embers", "#ff7a1f");
     const sparks = glowing("sparks", "#a9b8ff");
+    this.torch = files.model("torch", cloth, true);
+    this.rune = files.light("rune");
+    this.pool = files.light("rune-pool");
     this.runes = {
-      "bolt4-pierce": files.model("keep4-pierce-glow", runes, false),
       cannon3: files.model("cannon3-glow", embers, false),
       ...Object.fromEntries([2, 3, 4].map((level) => [`mage${level}-fire`, files.model(`mage${level}-fire-glow`, embers, false)])),
       "mage4-ice": files.model("mage4-ice-glow", runes, false),
@@ -215,7 +233,8 @@ export class TowerArt {
     this.origins.clear();
   }
 
-  beginFrame(): void {
+  beginFrame(yaw: number): void {
+    this.isWide = Math.sin(yaw) > 0.5;
     this.glows.length = 0;
     this.blasts.length = 0;
     this.arcs.length = 0;
@@ -243,7 +262,7 @@ export class TowerArt {
 
     if (kind === "wall") return;
     let watch = this.watches.get(id);
-    if (!watch) this.watches.set(id, (watch = { wait, shots: 0, at: -9, seen: 0 }));
+    if (!watch) this.watches.set(id, (watch = { wait, shots: 0, at: -9, seen: 0, path, runeAt: -9 }));
     watch.seen = this.frame;
     const hasFired = wait > watch.wait; // the rules just started the countdown again
     if (hasFired) {
@@ -251,10 +270,47 @@ export class TowerArt {
       watch.at = time;
     }
     watch.wait = wait;
+    // Only an upgrade you see happen makes it flare, not a match you come back to.
+    if (path !== watch.path) [watch.path, watch.runeAt] = [path, time];
+    if (path === "pierce") this.drawRune(tower, time, time - watch.runeAt);
     const deck = y + info.deck * LOW[kind];
+    if (kind === "bolt") this.drawTorch(tower, y + (info.deck + 0.175) * LOW.bolt);
     if (kind === "bolt") this.drawArchers(tower, CREW[kind + look]!, deck, watch, hasFired, time);
     else if (kind === "cannon") this.drawGun(tower, deck, watch, hasFired, time);
     else this.drawMage(tower, deck, hasFired, time);
+  }
+
+  /**
+   * It hovers before the wall that faces you and sways like something in the wind.
+   * @param age seconds since the upgrade that brought it: it flares up once, then shines steadily
+   */
+  private drawRune({ id, x, y, z }: TowerLook, time: number, age: number): void {
+    const yaw = this.isWide ? Math.PI / 2 : 0;
+    const turn = (time / SWAY + id * 0.37) * Math.PI * 2;
+    const grown = Math.min(1, age / 0.45) ** 2;
+    const surge = grown * Math.exp(-Math.max(0, age - 0.45) * 2);
+    const put = (copies: Copies, out: number, up: number, lean: number, size: number, light: number) => {
+      const copy = copies.next();
+      copy.position.set(x - Math.sin(yaw) * out, y + up, z - Math.cos(yaw) * out);
+      copy.rotation.set(lean, yaw, Math.sin(turn) * 0.045);
+      copy.scaling.set(RUNE.wide * size, RUNE.high * size, 1);
+      copy.instancedBuffers.color = new Color4(light, light, light, 1);
+    };
+    put(this.pool, 0.655, 0.78, 0.03, 1 + surge * 0.15, grown + surge * 1.3);
+    put(this.rune, 0.83 + surge * 0.02, 0.87 + Math.cos(turn) * 0.025, 0.22, 0.85 + grown * 0.15 + surge * 0.06, grown + surge * 0.8);
+  }
+
+  /** On the back right corner as you see it, behind the archers. Where the stair turret stands there, back left. */
+  private drawTorch({ id, level, path, x, z }: TowerLook, top: number): void {
+    const hasTurret = level >= 3 && path !== "volley";
+    const [side, back] = this.isWide ? [1, -1] : [hasTurret ? -1 : 1, 1];
+    const at = { x: x + side * 0.76 * SLIM, z: z + back * 0.76 * SLIM };
+    const torch = this.torch.next();
+    torch.position.set(at.x, top, at.z);
+    torch.scaling.setAll(SLIM);
+    // Fires are drawn a bit toward the camera. This one has to stay in its bowl.
+    const [backX, backZ] = this.isWide ? [0.1, 0] : [0, 0.1];
+    this.glows.push({ x: at.x + backX, z: at.z + backZ, y: top + 0.27, isMagic: false, isFlame: true, isCalm: true, seed: id * 7, size: 0.62, glare: 0.4 });
   }
 
   private drawArchers({ id, path, x, z, facing, hasTarget, wait }: TowerLook, team: (typeof CREW)[string], deck: number, watch: Watch, hasFired: boolean, time: number): void {

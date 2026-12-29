@@ -7,7 +7,7 @@ import type { Glow } from "./towerArt";
 import { Copies } from "./models";
 
 /** Babylon's number for "add this light to what's behind it". */
-const ADD = 1;
+export const ADD = 1;
 /** And for "draw it even behind something". */
 export const ALWAYS = 519;
 /** Half the height of a picture that leans back toward the camera. */
@@ -18,6 +18,7 @@ export class Fires {
   /** A few pictures of the same fire, shown in turns. */
   private readonly flames: Copies[];
   private readonly blueFlames: Copies[];
+  private readonly calmFlames: Copies[];
   private readonly halo: Copies;
   private readonly magic: Copies;
 
@@ -77,17 +78,20 @@ export class Fires {
     });
     this.flames = [0, 1, 2, 3].map((i) => burning("flame", i, ["#2c0801", "#3a1503", "#3c280e"]));
     this.blueFlames = [0, 1, 2].map((i) => burning("blueFlame", i, ["#031626", "#0a2c3e", "#2c4a52"]));
+    this.calmFlames = [0, 1, 2, 3].map((i) => burning("calmFlame", i, ["#1c0601", "#260e02", "#241809"]));
     this.halo = glow("halo", (pen) => soft(pen, 64, 64, 64, [[0, "#c8752a"], [0.25, "#6b3510"], [0.6, "#200e04"], [1, "#000"]]));
     this.magic = glow("magic", (pen) => soft(pen, 64, 64, 64, [[0, "#dce8ff"], [0.08, "#5c92e6"], [0.3, "#112a58"], [0.65, "#050d20"], [1, "#000"]]));
     // Light spills over what is near it. Hidden behind the ground, a big one would end in a hard edge.
     for (const light of [this.halo, this.magic]) light.mesh.material!.depthFunction = ALWAYS;
-    this.pools = [...this.flames, ...this.blueFlames, this.halo, this.magic];
+    this.pools = [...this.flames, ...this.blueFlames, ...this.calmFlames, this.halo, this.magic];
   }
 
   /** @param power how much the surroundings light up: little by day, a lot at night */
   draw(glows: readonly Glow[], power: number, time: number, yaw: number): void {
-    for (const { x, y, z, isMagic, isFlame, seed, size: scale = 1, glare = 1, isLow } of glows) {
-      const flicker = 0.86 + Math.sin(time * 9 + seed * 3.1) * 0.08 + Math.sin(time * 23 + seed) * 0.06;
+    for (const { x, y, z, isMagic, isFlame, seed, size: scale = 1, glare = 1, isLow, isCalm } of glows) {
+      const flicker = isCalm
+        ? 0.92 + Math.sin(time * 5 + seed * 3.1) * 0.05
+        : 0.86 + Math.sin(time * 9 + seed * 3.1) * 0.08 + Math.sin(time * 23 + seed) * 0.06;
       const near = (copies: Copies, size: number, up = 0) => {
         const copy = copies.next();
         // A touch toward the camera, so walls right behind don't cut it off.
@@ -98,8 +102,8 @@ export class Fires {
         return copy;
       };
       if (isFlame) {
-        const all = isMagic ? this.blueFlames : this.flames;
-        const beat = Math.floor(time * 13 + seed * 5.3);
+        const all = isMagic ? this.blueFlames : isCalm ? this.calmFlames : this.flames;
+        const beat = Math.floor(time * (isCalm ? 8 : 13) + seed * 5.3);
         const flame = near(all[beat % all.length]!, 0.5 * flicker * scale, 0.12 * scale);
         if (beat % 2) flame.scaling.x *= -1;
       }
