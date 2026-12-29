@@ -49,7 +49,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Platform | Desktop browser first; phones playable with touch | **Decided** 2026-12-25 |
 | Camera | Tilted top-down, with pan and zoom | **Decided** 2026-12-25 |
 | Technology | Babylon.js, TypeScript, Vite, GitHub Pages. No physics engine | **Decided** 2026-12-25 |
-| Hosting | GitHub Pages stays the main address. Cloudflare serves the same build at a second one (`docs/cloudflare-hosting.md`) | **Requested** by Jon 2026-12-27, Anthony to approve |
+| Hosting | GitHub Pages stays the main address. Cloudflare serves the same build at a second one (`docs/cloudflare-hosting.md`) | **Live** since 2026-12-27, asked by Jon |
 
 ## 4. How a match works
 

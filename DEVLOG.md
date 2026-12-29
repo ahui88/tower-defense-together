@@ -4,6 +4,12 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-28: Jon's changes don't need Anthony's OK
+
+**Decided (Anthony):** he is happy with Jon's pace, and Jon can put his own changes live without his OK. `CLAUDE.md` says so now. Older notes that say "Anthony hasn't reviewed it yet" stay as history and aren't waiting on anything.
+
+---
+
 ## 2026-12-29: A wind rune on the piercing tower
 
 **Asked (Jon):** a rune that glows more, floats just off the wall and looks less rigid. Jon chose this one, Gust, from three painted designs and approved a clip of it before it was built in. Anthony hasn't reviewed it yet.

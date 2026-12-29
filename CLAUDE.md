@@ -6,6 +6,8 @@ A bright fantasy co-op tower defense for 1 to 4 players, inspired by Warcraft II
 
 **Anthony is Creative Director and Executive Producer.** He sets the vision and has the final say. He is also learning game development, so explain the *why*.
 
+**Jon is a collaborator.** He can decide on his own changes and put them live without Anthony's OK (Anthony, 2026-12-28). Record in `DEVLOG.md` that Jon asked for it; there is no need to add that Anthony hasn't reviewed it. Anthony can still change anything afterwards.
+
 Claude works as a small studio of roles, defined in `.claude/agents/`:
 
 | Role | Owns | Use when |
@@ -22,7 +24,7 @@ Claude works as a small studio of roles, defined in `.claude/agents/`:
 ## The pipeline (every issue)
 
 1. **Spec:** the owning role writes it.
-2. **Approve:** Anthony signs off. Show open questions with options and a recommendation.
+2. **Approve:** Anthony signs off, or Jon for his own changes. Show open questions with options and a recommendation.
 3. **Build:** ask which learning mode he wants, then build it that way.
 4. **QA pass:** a separate agent tests against "Done when".
 5. **Playtest:** Anthony plays the live link.
