@@ -133,9 +133,12 @@ export class TowerArt {
   /** By look: "bolt1", "bolt4-volley", … */
   private readonly walls: Record<string, Copies>;
   private readonly runes: Record<string, Copies>;
-  /** Light that carved runes throw on their own wall. */
+  /** Light that hovering runes throw around them. */
   private readonly spills: Record<string, Copies>;
   private readonly spill: StandardMaterial;
+  private readonly torch: Copies;
+  /** The camera is turned a quarter on wide screens. */
+  private isWide = false;
   /** Plain blocks hidden inside each tower. They throw the shadow, which saves thousands of triangles. */
   private readonly shades: Record<string, Copies>;
   private readonly people = new Map<string, Copies>();
@@ -176,16 +179,16 @@ export class TowerArt {
     const runes = glowing("runes", "#7fd8ff");
     const embers = glowing("embers", "#ff7a1f");
     const sparks = glowing("sparks", "#a9b8ff");
-    // Runes cut into stone: bright at the bottom of the cut, and their light lies on the stone around it.
-    const cuts = glowing("cuts", "#ffffff");
+    // Runes that hover off the wall carry their own colors, and their light is added to what's behind them.
+    const floating = glowing("floating", "#ffffff");
     this.spill = glowing("spill", "#ffffff");
     this.spill.alphaMode = ADD;
     this.spill.alpha = 0.99; // anything below 1 makes it mix at all
     this.spill.disableDepthWrite = true;
-    this.spill.zOffset = -2; // it lies right on the stone
     this.spills = { "bolt4-pierce": files.model("keep4-pierce-spill", this.spill, false) };
+    this.torch = files.model("torch", cloth, true);
     this.runes = {
-      "bolt4-pierce": files.model("keep4-pierce-glow", cuts, false),
+      "bolt4-pierce": files.model("keep4-pierce-glow", floating, false),
       cannon3: files.model("cannon3-glow", embers, false),
       ...Object.fromEntries([2, 3, 4].map((level) => [`mage${level}-fire`, files.model(`mage${level}-fire-glow`, embers, false)])),
       "mage4-ice": files.model("mage4-ice-glow", runes, false),
@@ -219,7 +222,7 @@ export class TowerArt {
 
   /** Ice shines a little by itself, more so in the dark. */
   setMood(fire: number): void {
-    this.spill.emissiveColor.setAll(Math.min(1, 0.55 + fire * 0.4));
+    this.spill.emissiveColor.setAll(Math.min(1, 0.7 + fire * 0.3));
     this.ice.emissiveColor.set(0.18 + fire * 0.2, 0.26 + fire * 0.24, 0.34 + fire * 0.26);
   }
 
@@ -228,7 +231,8 @@ export class TowerArt {
     this.origins.clear();
   }
 
-  beginFrame(): void {
+  beginFrame(yaw: number): void {
+    this.isWide = Math.sin(yaw) > 0.5;
     this.glows.length = 0;
     this.blasts.length = 0;
     this.arcs.length = 0;
@@ -245,13 +249,15 @@ export class TowerArt {
     this.plots[kind === "mage" && path ? (path as Ground) : kind].next().position.set(x, 0.03, z);
     for (const copies of [this.walls, this.shades, this.runes, this.spills]) {
       const part = copies[kind + look]?.next();
-      part?.position.set(x, y, z);
+      const isFloating = look === "4-pierce" && (copies === this.runes || copies === this.spills);
+      part?.position.set(x, y + (isFloating ? Math.sin(time * 1.3 + id) * 0.02 : 0), z);
       part?.scaling.set(slimOf(kind), LOW[kind], slimOf(kind));
+      if (isFloating && part) part.rotation.y = this.isWide ? Math.PI / 2 : 0; // it always faces you
       // Turned one of four ways by where it stands, so a long wall doesn't repeat.
       if (kind === "wall" && part) part.rotation.y = (Math.abs(Math.round(x * 3 + z * 7)) % 4) * (Math.PI / 2);
     }
     info.flames.forEach(([fx, fy, fz], i) => {
-      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: false, isFlame: true, seed: id * 7 + i, size: kind === "bolt" ? 0.8 : path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: kind === "bolt" ? 0.5 : path === "fire" ? 1.1 - level * 0.2 : 1 });
+      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: false, isFlame: true, seed: id * 7 + i, size: path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: path === "fire" ? 1.1 - level * 0.2 : 1 });
     });
 
     if (kind === "wall") return;
@@ -265,9 +271,23 @@ export class TowerArt {
     }
     watch.wait = wait;
     const deck = y + info.deck * LOW[kind];
+    if (kind === "bolt") this.drawTorch(tower, y + (info.deck + 0.175) * LOW.bolt);
     if (kind === "bolt") this.drawArchers(tower, CREW[kind + look]!, deck, watch, hasFired, time);
     else if (kind === "cannon") this.drawGun(tower, deck, watch, hasFired, time);
     else this.drawMage(tower, deck, hasFired, time);
+  }
+
+  /** On the back right corner as you see it, behind the archers. Where the stair turret stands there, back left. */
+  private drawTorch({ id, level, path, x, z }: TowerLook, top: number): void {
+    const hasTurret = level >= 3 && path !== "volley";
+    const [side, back] = this.isWide ? [1, -1] : [hasTurret ? -1 : 1, 1];
+    const at = { x: x + side * 0.76 * SLIM, z: z + back * 0.76 * SLIM };
+    const torch = this.torch.next();
+    torch.position.set(at.x, top, at.z);
+    torch.scaling.setAll(SLIM);
+    // Fires are drawn a bit toward the camera. This one has to stay in its bowl.
+    const [backX, backZ] = this.isWide ? [0.1, 0] : [0, 0.1];
+    this.glows.push({ x: at.x + backX, z: at.z + backZ, y: top + 0.29, isMagic: false, isFlame: true, seed: id * 7, size: 0.85, glare: 0.5 });
   }
 
   private drawArchers({ id, path, x, z, facing, hasTarget, wait }: TowerLook, team: (typeof CREW)[string], deck: number, watch: Watch, hasFired: boolean, time: number): void {

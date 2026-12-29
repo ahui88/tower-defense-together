@@ -538,7 +538,7 @@ export class Stage {
     this.camera.position.set(ex, ey, ez);
     this.camera.setTarget(new Vector3(view.x, 0, view.z));
     for (const pool of this.models.pools) pool.reset();
-    this.towers.beginFrame();
+    this.towers.beginFrame(view.yaw);
     this.arrows.beginFrame(view.distance);
     this.spells.beginFrame(this.time, view.distance, view.yaw, this.isPuffing);
 

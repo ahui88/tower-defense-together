@@ -64,10 +64,8 @@ class Heap:
             faces += [list(range(sides))[::-1], list(range(sides, 2 * sides))]
         self.add(ring(a, ra) + ring(b, rb), faces, mat, tint)
 
-def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0, widths=(0.17, 0.34), corners=(0.36, 0.2), chamfer=0.09, inset=0):
-    """Four walls of uneven courses, with big cornerstones laid crosswise, in turn.
-
-    `inset`: half the width left free in the middle, for one big stone."""
+def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0, widths=(0.17, 0.34), corners=(0.36, 0.2), chamfer=0.09):
+    """Four walls of uneven courses, with big cornerstones laid crosswise, in turn."""
     big, small = corners
     z, row = z0, 0
     while z < z1 - 0.02:
@@ -88,9 +86,6 @@ def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0, widths=(0.17,
                 stones.append((u + w / 2, w))
                 u += w
             stones.append(((half + end) / 2, half - end))
-            if inset:
-                parts = [part for c, w in stones for part in ((c - w / 2, min(c + w / 2, -inset)), (max(c - w / 2, inset), c + w / 2))]
-                stones = [((a + b) / 2, b - a) for a, b in parts if b - a > 0.05]
             for i, (c, w) in enumerate(stones):
                 if any(abs(c) < hw + w / 2 - 0.03 and lo < z + ch / 2 < hi and s in (side, None) for hw, lo, hi, s in holes):
                     continue
@@ -138,54 +133,31 @@ def boulders(h, rng, r, low=0.18, high=0.3):
         h.slab((math.cos(a) * r, math.sin(a) * r, tall / 2 - 0.04), (w, 0.28, tall), "stone", rng.uniform(0.1, 0.45), 0.2, a + math.pi / 2 + rng.uniform(-0.1, 0.1), rng.uniform(-0.05, 0.12))
         t += w * 0.95 / r
 
-def carve(h, rng, strokes, half, depth, wide, thick, place):
-    """Cuts strokes into the face of one big stone, as a chisel would: slanted walls and a narrow floor.
+def floating_rune(strokes, wide, half, place):
+    """A rune that hovers in front of a wall, and the light around it.
 
-    Lays the stone in the heap. Returns what shines, the floor of the cuts, and the light it throws
-    on their walls and on the stone around them. Both as lists of (corners, faces, colors). `place` turns (along, deep, up) into a spot in the tower.
+    Returns what shines and the light it throws, as lists of (corners, faces, colors).
+    `place` turns (along, up, how far off the wall) into a spot in the tower.
     """
-    def solid(name, verts, faces):
-        me = bpy.data.meshes.new(name)
-        me.from_pydata(verts, [], faces)
-        ob = bpy.data.objects.new(name, me)
-        bpy.context.scene.collection.objects.link(ob)
-        bpy.context.view_layer.objects.active = ob
-        bpy.ops.object.select_all(action="DESELECT")
-        ob.select_set(True)
-        fix_normals(ob)
-        return ob
-    block = Heap()
-    block.slab((0, thick / 2, 0), (half[0] * 2, thick, half[1] * 2), "stone", 0.5, 0.1)
-    stone = solid("stone", block.verts, block.faces)
-    over = 0.02  # the chisel starts above the surface
-    for n, (x0, z0, x1, z1) in enumerate(strokes):
-        a, b = Vector((x0, 0, z0)), Vector((x1, 0, z1))
+    core, rim = (0.86, 0.99, 1.0), (0.16, 0.66, 1.0)
+    bars = []
+    for x0, z0, x1, z1 in strokes:
+        a, b = Vector((x0, z0)), Vector((x1, z1))
         along = (b - a).normalized()
-        side = Vector((-along.z, 0, along.x))
-        a, b = a - along * wide * 0.3, b + along * wide * 0.3
-        deep = depth * (1 - n * 0.04)  # never two floors at one height
-        lip, floor = wide / 2 * (1 + 0.45 * over / depth), wide / 2 * 0.42
-        verts = [end + side * w * s + along * back * w * 0.6 + Vector((0, y, 0))
-                 for w, y in ((lip, -over), (floor, deep)) for end, back in ((a, 1), (b, -1)) for s in (1, -1)]
-        faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6]]
-        chisel = solid("chisel", verts, faces)
-        cut = stone.modifiers.new("cut", "BOOLEAN")
-        cut.operation, cut.solver, cut.object = "DIFFERENCE", "EXACT", chisel
-        bpy.context.view_layer.objects.active = stone
-        bpy.ops.object.modifier_apply(modifier="cut")
-        bpy.data.objects.remove(chisel)
-    me = stone.data
-    inside = lambda f: all(abs(me.vertices[i].co.x) < half[0] * 0.95 and abs(me.vertices[i].co.z) < half[1] * 0.95 and me.vertices[i].co.y < depth * 1.1 for i in f.vertices) and f.center.y > 0.0005
-    floor = lambda f: inside(f) and all(me.vertices[i].co.y > depth * 0.8 for i in f.vertices)
-    spots = [place(*v.co) for v in me.vertices]
-    # The cut walls are stone like the rest. Only the floor shines, and the walls catch its light.
-    h.add(spots, [list(f.vertices) for f in me.polygons if not floor(f)], "stone", 0.62)
-    glow = (spots, [list(f.vertices) for f in me.polygons if floor(f)], [(0.55, 0.93, 1.0)] * len(spots))
-    def lit(deep):
-        t = min(1, max(0, deep / depth))
-        return (0.02 * t, 0.02 + 0.24 * t * t, 0.04 + 0.42 * t * t)
-    walls = (spots,
-             [list(f.vertices) for f in me.polygons if inside(f) and not floor(f)], [lit(v.co.y) for v in me.vertices])
+        side = Vector((-along.y, along.x))
+        verts, colors = [], []
+        # Front to back: a bright narrow face, a wide blue rim, and a back that lights the wall.
+        for out, w, color in ((0.02, 0.55, core), (0.0, 1.0, rim), (-0.02, 0.55, rim)):
+            for end, back in ((a, -1), (b, 1)):
+                tip = end + along * back * wide / 2 * w
+                for s in (1, -1):
+                    spot = tip + side * s * wide / 2 * w
+                    verts.append(place(spot.x, spot.y, HOVER + out))
+                    colors.append(color)
+        faces = [[0, 1, 3, 2], [8, 10, 11, 9]]
+        for k in (0, 4):
+            faces += [[k + p, k + q, k + 4 + q, k + 4 + p] for p, q in ((0, 2), (2, 3), (3, 1), (1, 0))]
+        bars.append((verts, faces, colors))
     def away(x, z):
         best = 9
         for x0, z0, x1, z1 in strokes:
@@ -193,32 +165,39 @@ def carve(h, rng, strokes, half, depth, wide, thick, place):
             t = min(1, max(0, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)))
             best = min(best, math.hypot(x - x0 - dx * t, z - z0 - dz * t))
         return best
-    nx, nz = 14, 20
-    corners, colors = [], []
-    for i in range(nx + 1):
-        for j in range(nz + 1):
-            x, z = (i / nx * 2 - 1) * half[0] * 0.93, (j / nz * 2 - 1) * half[1] * 0.95
-            t = max(0, 1 - away(x, z) / 0.17) ** 2 * (0 if i in (0, nx) or j in (0, nz) else 1)
-            corners.append(place(x, -0.01, z))
-            colors.append((0.05 * t, 0.34 * t, 0.55 * t))
-    row = nz + 1
-    spill = (corners, [[i * row + j, i * row + row + j, i * row + row + j + 1, i * row + j + 1] for i in range(nx) for j in range(nz)], colors)
-    bpy.data.objects.remove(stone)
-    return [glow], [walls, spill]
+    def sheet(out, reach, power, tint):
+        nx, nz = 18, 22
+        verts, colors = [], []
+        for i in range(nx + 1):
+            for j in range(nz + 1):
+                x, z = (i / nx * 2 - 1) * half[0], (j / nz * 2 - 1) * half[1]
+                edge = min(1, 5 * (1 - abs(x) / half[0])) * min(1, 5 * (1 - abs(z) / half[1]))
+                t = max(0, 1 - away(x, z) / reach) ** 2 * power * edge
+                verts.append(place(x, z, out))
+                colors.append(tuple(c * t for c in tint))
+        row = nz + 1
+        return verts, [[i * row + j, i * row + row + j, i * row + row + j + 1, i * row + j + 1] for i in range(nx) for j in range(nz)], colors
+    # A halo in the air right behind the rune, and a wider pool of light on the wall.
+    return bars, [sheet(HOVER - 0.025, 0.2, 1.0, (0.10, 0.62, 1.0)), sheet(0.045, 0.34, 0.8, (0.05, 0.42, 0.85))]
 
-def write_light(path, parts):
-    """Shapes that only shine, with a color per corner."""
+HOVER = 0.13
+
+def write_colored(path, parts, solid=False):
+    """Shapes with a color per corner instead of a picture. `solid`: closed shapes, so sort out what's outside."""
     verts, faces, colors = [], [], []
     for v, f, c in parts:
         faces += [[len(verts) + i for i in face] for face in f]
         verts += v
         colors += c
-    me = bpy.data.meshes.new("light")
-    me.from_pydata([tuple(v) for v in verts], [], faces)
-    paint = me.color_attributes.new("light", "FLOAT_COLOR", "CORNER")
+    ob, me = mesh_from(type("Shape", (), {"verts": [tuple(v) for v in verts], "faces": faces}), "colored")
+    if solid:
+        fix_normals(ob)
+    paint = me.color_attributes.new("paint", "FLOAT_COLOR", "CORNER")
     for loop in me.loops:
         paint.data[loop.index].color = (*colors[loop.vertex_index], 1)
-    return write_mesh(path, me, uv=False, color="light")
+    size = write_mesh(path, me, uv=False, color="paint")
+    bpy.data.objects.remove(ob)
+    return size
 
 # ── What things are made of ──────────────────────────────────────────────────
 
