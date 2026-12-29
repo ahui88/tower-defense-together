@@ -195,7 +195,7 @@ def material(name, image, normal, style=None):
     strength = 0.35
     if name in ("stone", "mortar"):
         c = ramp(tint.outputs["Fac"], (0, (0.11, 0.10, 0.09)), (0.45, (0.23, 0.215, 0.19)), (0.75, (0.33, 0.30, 0.255)), (1, (0.40, 0.37, 0.32))) if name == "stone" else ramp(height, (0, (0.05, 0.045, 0.04)), (1, (0.12, 0.11, 0.095)))
-        calm = style == "calm"  # the keep: whole blocks of color, no moss, lichen or cracks
+        calm = (style or "").startswith("calm")  # the towers: whole blocks of color, no moss, lichen or cracks
         if calm and name == "stone":
             c = ramp(tint.outputs["Fac"], (0, (0.14, 0.128, 0.108)), (0.5, (0.205, 0.188, 0.16)), (1, (0.285, 0.262, 0.222)))
         c = mix("MULTIPLY", 0.18 if calm else 0.75, c, ramp(noise(14, 9, 0.72), (0.32, 0.42), (0.68, 1.0)))
@@ -209,15 +209,13 @@ def material(name, image, normal, style=None):
         lift = N("ShaderNodeMath", operation="MAXIMUM"); L(low, lift.inputs[0])
         flat = N("ShaderNodeMath", operation="MULTIPLY"); L(up.outputs["Z"], flat.inputs[0]); flat.inputs[1].default_value = 0.55
         L(flat.outputs[0], lift.inputs[1]); L(lift.outputs[0], moss.inputs[1])
-        if style == "burnt":  # soot, thickest where the fire licks upward
-            c = mix("MULTIPLY", 1.0, c, (0.52, 0.44, 0.40))
-            c = mix("MULTIPLY", 0.9, c, ramp(noise(3.6, 7, 0.7, (1, 1, 0.5)), (0.40, 0.22), (0.64, 1.0)))
-        elif style == "cold":  # snow lies on whatever faces up, and frost creeps over the rest
-            c = mix("MULTIPLY", 1.0, c, (0.80, 0.93, 1.10))
-            c = mix("MIX", ramp(noise(6, 7, 0.7), (0.50, 0.0), (0.66, 0.5)), c, (0.34, 0.42, 0.50))
-            lies = N("ShaderNodeMath", operation="MULTIPLY")  # in drifts, not everywhere
-            L(ramp(up.outputs["Z"], (0.45, 0.0), (0.8, 0.92)), lies.inputs[0]); L(ramp(noise(3.4, 6, 0.65), (0.42, 0.0), (0.52, 1.0)), lies.inputs[1])
-            c = mix("MIX", lies.outputs[0], c, ramp(noise(18), (0.3, (0.29, 0.34, 0.41)), (0.6, (0.37, 0.42, 0.47))))
+        if style == "calm burnt":
+            c = mix("MULTIPLY", 1.0, c, (0.36, 0.31, 0.30))
+        elif style == "calm wet":
+            c = mix("MULTIPLY", 1.0, c, (0.56, 0.66, 0.86))
+        elif style == "calm cold":  # snow lies on whatever faces up
+            c = mix("MULTIPLY", 1.0, c, (1.0, 1.18, 1.42))
+            c = mix("MIX", ramp(up.outputs["Z"], (0.6, 0.0), (0.8, 0.95)), c, (0.40, 0.45, 0.50))
         elif not calm:
             c = mix("MIX", moss.outputs[0], c, ramp(noise(30), (0.3, (0.035, 0.06, 0.018)), (0.7, (0.12, 0.16, 0.05))))
         strength = 0.2 if calm else 0.9
@@ -241,7 +239,7 @@ def material(name, image, normal, style=None):
     c = mix("MULTIPLY", 0.9, c, ramp(ao.outputs["AO"], (0.0, 0.12), (0.85, 1.0)))
     c = mix("MULTIPLY", 0.8, c, ramp(deep.outputs["AO"], (0.15, 0.15), (0.75, 1.0)))
     emit, out = N("ShaderNodeEmission"), N("ShaderNodeOutputMaterial")
-    emit.inputs["Strength"].default_value = {"stone": 2.0, "wood": 1.05, "slate": 1.7, "cloth": 1.7, "ice": 1.6}.get(name, 1.5)
+    emit.inputs["Strength"].default_value = {"stone": 2.0, "wood": 1.05, "slate": 1.7, "cloth": 1.7, "ice": 2.3}.get(name, 1.5)
     L(c, emit.inputs[0]); L(emit.outputs[0], out.inputs[0])
     bsdf, bump = N("ShaderNodeBsdfDiffuse"), N("ShaderNodeBump")
     bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = strength, 0.02
@@ -346,7 +344,9 @@ def build(name, h, glow, style=None, size=None):
     # The hidden faces come back as a second object that only throws shadow.
     shade = bpy.data.objects.new("shade", whole)
     sc.collection.objects.link(shade)
-    shade.scale = (0.9995, 0.9995, 0.9995)
+    # Each stone is a hair thinner than the real one, or it would paint the sides that face the middle black.
+    for v, n in zip(whole.vertices, [v.normal.copy() for v in whole.vertices]):
+        v.co -= n * 0.0008
     # A floor, so the foot of the tower gets its shadow too.
     bpy.ops.mesh.primitive_plane_add(size=8, location=(0, 0, 0))
     bpy.context.view_layer.objects.active = ob
