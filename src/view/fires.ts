@@ -7,7 +7,7 @@ import type { Glow } from "./towerArt";
 import { Copies } from "./models";
 
 /** Babylon's number for "add this light to what's behind it". */
-export const ADD = 1;
+const ADD = 1;
 /** And for "draw it even behind something". */
 export const ALWAYS = 519;
 /** Half the height of a picture that leans back toward the camera. */

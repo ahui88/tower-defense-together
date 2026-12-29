@@ -133,65 +133,15 @@ def boulders(h, rng, r, low=0.18, high=0.3):
         h.slab((math.cos(a) * r, math.sin(a) * r, tall / 2 - 0.04), (w, 0.28, tall), "stone", rng.uniform(0.1, 0.45), 0.2, a + math.pi / 2 + rng.uniform(-0.1, 0.1), rng.uniform(-0.05, 0.12))
         t += w * 0.95 / r
 
-def floating_rune(strokes, wide, half, place):
-    """A rune that hovers in front of a wall, and the light around it.
-
-    Returns what shines and the light it throws, as lists of (corners, faces, colors).
-    `place` turns (along, up, how far off the wall) into a spot in the tower.
-    """
-    core, rim = (0.86, 0.99, 1.0), (0.16, 0.66, 1.0)
-    bars = []
-    for x0, z0, x1, z1 in strokes:
-        a, b = Vector((x0, z0)), Vector((x1, z1))
-        along = (b - a).normalized()
-        side = Vector((-along.y, along.x))
-        verts, colors = [], []
-        # Front to back: a bright narrow face, a wide blue rim, and a back that lights the wall.
-        for out, w, color in ((0.02, 0.55, core), (0.0, 1.0, rim), (-0.02, 0.55, rim)):
-            for end, back in ((a, -1), (b, 1)):
-                tip = end + along * back * wide / 2 * w
-                for s in (1, -1):
-                    spot = tip + side * s * wide / 2 * w
-                    verts.append(place(spot.x, spot.y, HOVER + out))
-                    colors.append(color)
-        faces = [[0, 1, 3, 2], [8, 10, 11, 9]]
-        for k in (0, 4):
-            faces += [[k + p, k + q, k + 4 + q, k + 4 + p] for p, q in ((0, 2), (2, 3), (3, 1), (1, 0))]
-        bars.append((verts, faces, colors))
-    def away(x, z):
-        best = 9
-        for x0, z0, x1, z1 in strokes:
-            dx, dz = x1 - x0, z1 - z0
-            t = min(1, max(0, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)))
-            best = min(best, math.hypot(x - x0 - dx * t, z - z0 - dz * t))
-        return best
-    def sheet(out, reach, power, tint):
-        nx, nz = 18, 22
-        verts, colors = [], []
-        for i in range(nx + 1):
-            for j in range(nz + 1):
-                x, z = (i / nx * 2 - 1) * half[0], (j / nz * 2 - 1) * half[1]
-                edge = min(1, 5 * (1 - abs(x) / half[0])) * min(1, 5 * (1 - abs(z) / half[1]))
-                t = max(0, 1 - away(x, z) / reach) ** 2 * power * edge
-                verts.append(place(x, z, out))
-                colors.append(tuple(c * t for c in tint))
-        row = nz + 1
-        return verts, [[i * row + j, i * row + row + j, i * row + row + j + 1, i * row + j + 1] for i in range(nx) for j in range(nz)], colors
-    # A halo in the air right behind the rune, and a wider pool of light on the wall.
-    return bars, [sheet(HOVER - 0.025, 0.2, 1.0, (0.10, 0.62, 1.0)), sheet(0.045, 0.34, 0.8, (0.05, 0.42, 0.85))]
-
-HOVER = 0.13
-
-def write_colored(path, parts, solid=False):
-    """Shapes with a color per corner instead of a picture. `solid`: closed shapes, so sort out what's outside."""
+def write_colored(path, parts):
+    """Closed shapes with a color per corner instead of a picture, as (corners, faces, colors)."""
     verts, faces, colors = [], [], []
     for v, f, c in parts:
         faces += [[len(verts) + i for i in face] for face in f]
         verts += v
         colors += c
     ob, me = mesh_from(type("Shape", (), {"verts": [tuple(v) for v in verts], "faces": faces}), "colored")
-    if solid:
-        fix_normals(ob)
+    fix_normals(ob)
     paint = me.color_attributes.new("paint", "FLOAT_COLOR", "CORNER")
     for loop in me.loops:
         paint.data[loop.index].color = (*colors[loop.vertex_index], 1)
