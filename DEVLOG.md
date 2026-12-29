@@ -10,9 +10,9 @@ Newest entries at the top.
 
 **Built**
 - Few big stones instead of many small ones. No moss, cracks, iron bands, arrow barrels or loose boulders.
-- One fire at levels 1 and 2 and two from level 3; it was four from level 2.
+- No fires at any level (Jon, after seeing the first version); it was four from level 2. The elf mage's staff still glows, and so do the runes.
 - One large rune per side on the rune tower. Height, crew and what tells the levels apart are the same.
-- Triangles, new and old: level 1 2,429 (6,153), level 2 2,824 (8,205), level 3 3,200 (11,527), piercing 3,567 (12,879), volley 4,021 (12,567). The keep's files went from 3.4 to 0.8 MB.
+- Triangles, new and old: level 1 2,413 (6,153), level 2 2,808 (8,205), level 3 3,168 (11,527), piercing 3,535 (12,879), volley 3,989 (12,567). The keep's files went from 3.4 to 0.8 MB.
 - The Cannon, the Mage's tower and the walls keep their weathered stone.
 
 **Learned (concepts)**

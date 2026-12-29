@@ -238,7 +238,7 @@ export class TowerArt {
       if (kind === "wall" && part) part.rotation.y = (Math.abs(Math.round(x * 3 + z * 7)) % 4) * (Math.PI / 2);
     }
     info.flames.forEach(([fx, fy, fz], i) => {
-      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: path === "pierce" && i < 2, isFlame: true, seed: id * 7 + i, size: path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: path === "fire" ? 1.1 - level * 0.2 : 1 });
+      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: false, isFlame: true, seed: id * 7 + i, size: path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: path === "fire" ? 1.1 - level * 0.2 : 1 });
     });
 
     if (kind === "wall") return;

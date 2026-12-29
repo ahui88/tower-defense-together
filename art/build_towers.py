@@ -18,10 +18,10 @@ def keep(level, path=None):
     """The Bolt. At level 4 it becomes a rune tower (pierce) or a spiked archers' fort (volley).
 
     Kept plain on purpose: few, big stones and one new thing per level, so the outline and the
-    archers are what you see from the normal camera.
+    archers are what you see from the normal camera. No fires either: they outshone the archers.
     """
     rng = random.Random(40 + level + (10 if path == "volley" else 0))
-    h, glow, flames = Heap(), Heap(), []
+    h, glow = Heap(), Heap()
     top = 2.0 if path == "volley" else [1.2, 1.55, 1.95, 2.3][level - 1]
     turns = [side * math.pi / 2 for side in range(4)]
     # A spot on one of the four sides: along the wall, out from the middle, and up.
@@ -52,23 +52,11 @@ def keep(level, path=None):
     for i in range(4):
         h.slab((-0.375 + i * 0.25, 0, wall_top + 0.15), (0.235, 1.0, 0.13), "wood", (0.5, 0.7, 0.55, 0.75)[i], 0.08)
 
-    def brazier(x, y):
-        h.tube((x, y, wall_top + 0.08), (x, y, wall_top + 0.38), 0.05, 0.11, "iron", 0.5, 8)
-        flames.append([x, wall_top + 0.39, y])
     def banner(turn, z, tall, wide):
         rows, half = 4, wide / 2
         verts = [at(turn, c, 0.99 - 0.13 * min(1, r / rows * 2.2), z - tall * r / rows - (0.1 if r == rows and c == 0 else 0)) for r in range(rows + 1) for c in (-half, 0, half)]
         h.add(verts, [[a, a + 3, a + 4, a + 1] for r in range(rows) for a in (r * 3, r * 3 + 1)], "cloth", 0.5)
         h.tube(at(turn, -half - 0.05, 0.99, z), at(turn, half + 0.05, 0.99, z), 0.022, 0.022, "wood", 0.3, 6)
-    # One fire at first, two once it matters more.
-    if level >= 2:
-        brazier(0.66, -0.66)
-    if level >= 3:
-        brazier(-0.66, 0.66)
-    if level == 1:
-        a, b = at(0, 0.38, 0.76, 0.62), at(0, 0.38, 0.9, 0.8)
-        h.tube(a, b, 0.025, 0.045, "wood", 0.3, 6)
-        flames.append([b[0], b[2] + 0.02, b[1]])
     if level in (2, 3) or path == "volley":
         for turn in turns if level > 2 else (turns[0], turns[3]):
             banner(turn, wall_top + 0.02, 0.62 if level == 2 else 0.8, 0.36)
@@ -94,7 +82,7 @@ def keep(level, path=None):
             for c in (-0.56, 0.56):  # the banner hangs between them
                 h.slab(at(turn, c, 0.985, wall_top + 0.21), (0.58, 0.06, 0.46), "wood", rng.uniform(0.4, 0.7), 0.1, turn, 0.18)
                 h.tube(at(turn, c, 0.74, top - 0.56), at(turn, c, 1.18, top - 0.16), 0.06, 0.004, "wood", 0.8, 6)
-    return h, glow, {"deck": wall_top + 0.215, "flames": flames}
+    return h, glow, {"deck": wall_top + 0.215, "flames": []}
 
 def cannon(level):
     """A low round bastion, so it never looks like the keep: the gun is what you see."""
