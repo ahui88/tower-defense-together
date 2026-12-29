@@ -64,8 +64,9 @@ class Heap:
             faces += [list(range(sides))[::-1], list(range(sides, 2 * sides))]
         self.add(ring(a, ra) + ring(b, rb), faces, mat, tint)
 
-def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0):
+def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0, widths=(0.17, 0.34), corners=(0.36, 0.2), chamfer=0.09):
     """Four walls of uneven courses, with big cornerstones laid crosswise, in turn."""
+    big, small = corners
     z, row = z0, 0
     while z < z1 - 0.02:
         ch = min(course * rng.uniform(0.82, 1.18), z1 - z)
@@ -75,12 +76,12 @@ def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0):
         for side in range(4):
             turn = side * math.pi / 2
             put = lambda u, w, out: (math.cos(turn) * u - math.sin(turn) * -(half + out), math.sin(turn) * u + math.cos(turn) * -(half + out))
-            long = 0.36 if (row + side) % 2 else 0.2
+            long = big if (row + side) % 2 else small
             stones = [(-half + long / 2, long)]
-            u, end = -half + long, half - (0.2 if (row + side) % 2 else 0.36)
+            u, end = -half + long, half - (small if (row + side) % 2 else big)
             while u < end - 0.02:
-                w = rng.uniform(0.17, 0.34)
-                if end - u - w < 0.12:
+                w = rng.uniform(*widths)
+                if end - u - w < widths[0] * 0.7:
                     w = end - u
                 stones.append((u + w / 2, w))
                 u += w
@@ -94,7 +95,7 @@ def wall(h, rng, half0, half1, z0, z1, course, holes=(), wear=0.0):
                     out -= 0.045
                 x, y = put(c, w, out - 0.09)
                 h.slab((x, y, z + ch / 2), (w - 0.012, 0.18, ch - 0.012), "stone",
-                       min(1, max(0, rng.gauss(0.5, 0.2) + (0.1 if corner else 0))), 0.09, turn + rng.uniform(-0.02, 0.02))
+                       min(1, max(0, rng.gauss(0.5, 0.2) + (0.1 if corner else 0))), chamfer, turn + rng.uniform(-0.02, 0.02))
         z += ch
         row += 1
     core = half1 - 0.05
@@ -178,10 +179,13 @@ def material(name, image, normal, style=None):
     strength = 0.35
     if name in ("stone", "mortar"):
         c = ramp(tint.outputs["Fac"], (0, (0.11, 0.10, 0.09)), (0.45, (0.23, 0.215, 0.19)), (0.75, (0.33, 0.30, 0.255)), (1, (0.40, 0.37, 0.32))) if name == "stone" else ramp(height, (0, (0.05, 0.045, 0.04)), (1, (0.12, 0.11, 0.095)))
-        c = mix("MULTIPLY", 0.75, c, ramp(noise(14, 9, 0.72), (0.32, 0.42), (0.68, 1.0)))
-        c = mix("MULTIPLY", 0.8, c, ramp(height, (0.38, 0.35), (0.55, 1.0)))
-        c = mix("MULTIPLY", 0.65, c, ramp(noise(7, 5, 0.6, (1.6, 1.6, 0.16)), (0.4, 0.3), (0.62, 1.0)))   # rain streaks
-        c = mix("MIX", ramp(noise(5.5, 6, 0.65), (0.60, 0.0), (0.70, 0.6)), c, (0.30, 0.29, 0.20))          # lichen
+        calm = style == "calm"  # the keep: whole blocks of color, no moss, lichen or cracks
+        if calm and name == "stone":
+            c = ramp(tint.outputs["Fac"], (0, (0.14, 0.128, 0.108)), (0.5, (0.205, 0.188, 0.16)), (1, (0.285, 0.262, 0.222)))
+        c = mix("MULTIPLY", 0.18 if calm else 0.75, c, ramp(noise(14, 9, 0.72), (0.32, 0.42), (0.68, 1.0)))
+        c = mix("MULTIPLY", 0.0 if calm else 0.8, c, ramp(height, (0.38, 0.35), (0.55, 1.0)))
+        c = mix("MULTIPLY", 0.25 if calm else 0.65, c, ramp(noise(7, 5, 0.6, (1.6, 1.6, 0.16)), (0.4, 0.3), (0.62, 1.0)))   # rain streaks
+        c = mix("MIX", ramp(noise(5.5, 6, 0.65), (0.60, 0.0), (0.70, 0.0 if calm else 0.6)), c, (0.30, 0.29, 0.20))          # lichen
         sep = N("ShaderNodeSeparateXYZ"); L(pos.outputs["Position"], sep.inputs[0])
         low = ramp(sep.outputs["Z"], (0.05, 1.0), (0.75, 0.12))
         up = N("ShaderNodeSeparateXYZ"); L(pos.outputs["Normal"], up.inputs[0])
@@ -198,9 +202,9 @@ def material(name, image, normal, style=None):
             lies = N("ShaderNodeMath", operation="MULTIPLY")  # in drifts, not everywhere
             L(ramp(up.outputs["Z"], (0.45, 0.0), (0.8, 0.92)), lies.inputs[0]); L(ramp(noise(3.4, 6, 0.65), (0.42, 0.0), (0.52, 1.0)), lies.inputs[1])
             c = mix("MIX", lies.outputs[0], c, ramp(noise(18), (0.3, (0.29, 0.34, 0.41)), (0.6, (0.37, 0.42, 0.47))))
-        else:
+        elif not calm:
             c = mix("MIX", moss.outputs[0], c, ramp(noise(30), (0.3, (0.035, 0.06, 0.018)), (0.7, (0.12, 0.16, 0.05))))
-        strength = 0.9
+        strength = 0.2 if calm else 0.9
     elif name == "wood":
         grain = noise(16, 6, 0.65, (1, 0.12, 1))
         c = mix("MULTIPLY", 0.8, ramp(tint.outputs["Fac"], (0, (0.07, 0.045, 0.028)), (1, (0.24, 0.165, 0.105))), ramp(grain, (0.35, 0.3), (0.65, 1.0)))
