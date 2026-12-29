@@ -78,6 +78,8 @@ export interface Glow {
   seed: number;
   /** How big the light is; 1 if left out. */
   size?: number;
+  /** Dimmer and slower, for a small torch that shouldn't draw the eye. */
+  isCalm?: boolean;
   /** How much a flame lights up around it; 1 if left out. Many flames together need less each. */
   glare?: number;
   /** It lies on the ground. */
@@ -273,7 +275,7 @@ export class TowerArt {
     torch.scaling.setAll(SLIM);
     // Fires are drawn a bit toward the camera. This one has to stay in its bowl.
     const [backX, backZ] = this.isWide ? [0.1, 0] : [0, 0.1];
-    this.glows.push({ x: at.x + backX, z: at.z + backZ, y: top + 0.29, isMagic: false, isFlame: true, seed: id * 7, size: 0.85, glare: 0.5 });
+    this.glows.push({ x: at.x + backX, z: at.z + backZ, y: top + 0.27, isMagic: false, isFlame: true, isCalm: true, seed: id * 7, size: 0.62, glare: 0.4 });
   }
 
   private drawArchers({ id, path, x, z, facing, hasTarget, wait }: TowerLook, team: (typeof CREW)[string], deck: number, watch: Watch, hasFired: boolean, time: number): void {

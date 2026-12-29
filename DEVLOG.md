@@ -11,6 +11,7 @@ Newest entries at the top.
 **Built**
 - One torch per Bolt tower, at every level, on the back right corner as you see it. On a phone held upright the stair turret stands in that corner at level 3 and on the rune tower, so there the torch is back left.
 - The rune tower lost its three iron thorns, which stood where the torch goes.
+- Jon then asked for a more subtle flame, so this torch burns about a quarter smaller, dimmer and slower than other fires, with less glow at night.
 
 **Learned (concepts)**
 - *Place for the camera:* "back right" depends on where you look from, and the camera is turned a quarter on wide screens. So the torch is its own model, and the game picks the corner.
