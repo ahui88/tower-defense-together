@@ -4,9 +4,27 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-29: A simpler archer tower
+
+**Asked (Jon):** the archer tower is a little too detailed. Jon chose to put it live before Anthony saw it. It moves the keep away from the weathered stone Anthony decided on 2026-12-26, so he may want to change it back.
+
+**Built**
+- Few big stones instead of many small ones. No moss, cracks, iron bands, arrow barrels or loose boulders.
+- No fires at any level (Jon, after seeing the first version); it was four from level 2. The elf mage's staff still glows, and so do the runes.
+- One large rune per side on the rune tower. Height, crew and what tells the levels apart are the same.
+- Triangles, new and old: level 1 2,413 (6,153), level 2 2,808 (8,205), level 3 3,168 (11,527), piercing 3,535 (12,879), volley 3,989 (12,567). The keep's files went from 3.4 to 0.8 MB.
+- The Cannon, the Mage's tower and the walls keep their weathered stone.
+
+**Learned (concepts)**
+- *Height is only a picture:* the rules measure distance on flat ground. A taller tower doesn't shoot farther; only the numbers in `src/config/gameData.ts` decide that.
+
+**Not tested:** a real phone.
+
+---
+
 ## 2026-12-28: The riverbanks are layered rock
 
-**Asked (Jon):** try Patina, a tool that makes textures from short recipes, on the riverbanks. Anthony hasn't reviewed the look yet.
+**Asked (Jon):** try Patina, a tool that makes textures from short recipes, on the riverbanks. Jon chose to put it live before Anthony reviewed the look.
 
 **Built**
 - The banks show beds of stone in the browns they had before, on every river map. The two pictures are 86 KB together.

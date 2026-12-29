@@ -4,7 +4,7 @@
     python3 art/build_towers.py [out folder] [texture size] [which, like cannon1,mage3-ice]
 
 Every stone is its own block, cut and laid by numbers, then dirt, moss, cracks and soft
-shadow are baked into one picture per level. The game only loads the result. One Blender
+shadow (only soft shadow on the keep) are baked into one picture per level. The game only loads the result. One Blender
 unit is one cell of the field. All of it is our own design; nothing is taken from a film or game.
 What moves (people, guns, the floating ice) comes from build_people.py.
 """
@@ -15,180 +15,74 @@ from stonework import OUT, Heap, boulders, build, drum, wall
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else None
 
 def keep(level, path=None):
-    """The Bolt. At level 4 it becomes a rune tower (pierce) or a spiked archers' fort (volley)."""
-    rng = random.Random(40 + level + (10 if path == "volley" else 0))
-    h = Heap()
-    top = 2.0 if path == "volley" else [1.2, 1.55, 1.95, 2.3][level - 1]
-    # Footing: rough boulders the rest stands on.
-    for side in range(4):
-        turn = side * math.pi / 2
-        u = -0.93
-        while u < 0.9:
-            w = rng.uniform(0.24, 0.42)
-            c = u + w / 2
-            x, y = math.cos(turn) * c + math.sin(turn) * 0.82, math.sin(turn) * c - math.cos(turn) * 0.82
-            tall = rng.uniform(0.2, 0.32)
-            h.slab((x, y, tall / 2 - 0.04), (w, 0.3, tall), "stone", rng.uniform(0.1, 0.45), 0.2, turn + rng.uniform(-0.1, 0.1), rng.uniform(-0.12, 0.05))
-            u += w * 0.95
-    slit = lambda lo, hi, s=None: (0.07, lo, hi, s)
-    door = (0.17, 0.0, 0.62, 0)
-    holes = [door, slit(top - 0.72, top - 0.32, 1), slit(top - 0.72, top - 0.32, 2), slit(top - 0.72, top - 0.32, 3)]
-    if level > 1:
-        holes.append(slit(top - 0.62, top - 0.24, 0))
-    wall(h, rng, 0.8, 0.72, 0.1, top, 0.165, holes, wear=0.14 if level == 1 else 0.06)
-    # Door and slits: dark, set back, framed.
-    h.slab((0, -0.7, 0.33), (0.36, 0.06, 0.62), "wood", 0.25, 0.05)
-    for z in (0.18, 0.48):
-        h.slab((0, -0.735, z), (0.36, 0.02, 0.05), "iron", 0.4, 0.1)
-    h.slab((0, -0.79, 0.69), (0.52, 0.2, 0.13), "stone", 0.7, 0.12)
-    # Corbels carry a wider fighting deck.
-    deck = 0.88
-    for side in range(4):
-        turn = side * math.pi / 2
-        for i in range(6):
-            c = -0.7 + i * 0.28
-            at = lambda out: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out)
-            x, y = at(0.77)
-            h.slab((x, y, top - 0.03), (0.12, 0.18, 0.13), "stone", rng.uniform(0.3, 0.7), 0.16, turn)
-    wall_top = top + 0.07
-    for side in range(4):
-        turn = side * math.pi / 2
-        u = -deck
-        while u < deck - 0.02:
-            w = min(rng.uniform(0.3, 0.5), deck - u)
-            if deck - u - w < 0.15:
-                w = deck - u
-            c = u + w / 2
-            x, y = math.cos(turn) * c + math.sin(turn) * (deck - 0.07), math.sin(turn) * c - math.cos(turn) * (deck - 0.07)
-            h.slab((x, y, wall_top + 0.06), (w - 0.01, 0.17, 0.17), "stone", rng.uniform(0.3, 0.75), 0.1, turn)
-            u += w
-        # Merlons. On the oldest keep some have fallen.
-        for i in range(4):
-            c = -deck + 0.11 + i * (2 * deck - 0.22) / 3
-            if i == 3:
-                continue  # the next side lays this corner
-            broken = level == 1 and (side, i) in ((0, 2), (1, 1), (3, 2))
-            tall = 0.09 if broken else rng.uniform(0.2, 0.24)
-            x, y = math.cos(turn) * c + math.sin(turn) * (deck - 0.08), math.sin(turn) * c - math.cos(turn) * (deck - 0.08)
-            h.slab((x, y, wall_top + 0.145 + tall / 2), (0.24, 0.19, tall), "stone", rng.uniform(0.35, 0.8), 0.12, turn + rng.uniform(-0.03, 0.03), 0.12 if broken else 0)
-            if not broken:
-                h.slab((x, y, wall_top + 0.16 + tall), (0.27, 0.22, 0.045), "stone", rng.uniform(0.2, 0.5), 0.2, turn)
-    # Planks, raised in the middle so the archers stand clear of the wall.
-    for i in range(8):
-        c = -0.7 + i * 0.2
-        h.slab((c, 0, wall_top + 0.06), (0.19, 1.6, 0.05), "wood", rng.uniform(0.3, 0.7), 0.06, 0, rng.uniform(-0.004, 0.004))
-    for i in range(5):
-        c = -0.36 + i * 0.18
-        h.slab((c, 0, wall_top + 0.15), (0.17, 0.98, 0.13), "wood", rng.uniform(0.35, 0.8), 0.06)
+    """The Bolt. At level 4 it becomes a rune tower (pierce) or a spiked archers' fort (volley).
 
-    flames, glow = [], Heap()
-    def brazier(x, y, z):
-        for a in range(3):
-            t = a * math.tau / 3
-            h.tube((x + math.cos(t) * 0.08, y + math.sin(t) * 0.08, z), (x - math.cos(t) * 0.015, y - math.sin(t) * 0.015, z + 0.22), 0.012, 0.012, "iron", 0.4, 5)
-        h.tube((x, y, z + 0.2), (x, y, z + 0.3), 0.05, 0.1, "iron", 0.5, 8)
-        flames.append([x, z + 0.31, y])
-    def torch(side, out, z, c):
-        turn = side * math.pi / 2
-        at = lambda o: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o)
-        a, b = at(out), at(out + 0.12)
-        h.tube((*a, z), (*b, z + 0.17), 0.018, 0.028, "wood", 0.3, 6)
-        h.tube((*b, z + 0.15), (*b, z + 0.21), 0.04, 0.045, "iron", 0.4, 6)
-        flames.append([b[0], z + 0.22, b[1]])
-    def banner(side, z, tall, wide):
-        turn = side * math.pi / 2
-        at = lambda c, o: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o)
-        rows = 6
-        verts, faces = [], []
-        for r in range(rows + 1):
-            t = r / rows
-            for k, c in enumerate((-wide / 2, -wide / 6, wide / 6, wide / 2)):
-                drop = tall * t + (0.09 if r == rows and k in (1, 2) else 0)
-                x, y = at(c, 0.99 - 0.13 * min(1, t * 2.2) + 0.014 * math.sin(k * 2 + r))
-                verts.append((x, y, z - drop))
-        for r in range(rows):
-            for k in range(3):
-                a = r * 4 + k
-                faces.append([a, a + 4, a + 5, a + 1])
-        h.add(verts, faces, "cloth", 0.5)
-        x0, y0 = at(-wide / 2 - 0.05, 0.99); x1, y1 = at(wide / 2 + 0.05, 0.99)
-        h.tube((x0, y0, z), (x1, y1, z), 0.018, 0.018, "wood", 0.3, 6)
-    if level == 1:
-        torch(0, 0.78, 0.62, 0.36)
-        # Old timber props where the wall has sunk.
-        for c in (-0.5, 0.5):
-            h.tube((-0.98, c, 0.0), (-0.76, c * 0.95, 0.82), 0.045, 0.04, "wood", 0.3, 6)
-    if level >= 2:
-        brazier(0.66, -0.66, wall_top + 0.08)
-        brazier(-0.66, 0.66, wall_top + 0.08)
-        torch(0, 0.77, 0.66, 0.36)
-        torch(3, 0.77, 0.9, 0.36)
-        for side in ((0, 3) if level == 2 else () if path == "pierce" else (0, 1, 2, 3)):
-            banner(side, wall_top + 0.02, 0.62 if level == 2 else 0.8, 0.3)
-        # Iron bands hold the old walls together.
-        for z in ((0.98,) if level == 2 else (0.92, 1.36)):
-            half = 0.8 - 0.08 * (z - 0.1) / (top - 0.1) + 0.02
-            for side in range(4):
-                turn = side * math.pi / 2
-                h.slab((math.sin(turn) * half, -math.cos(turn) * half, z), (half * 2 + 0.03, 0.03, 0.055), "iron", 0.4, 0.2, turn)
-                for c in (-0.6, -0.2, 0.2, 0.6):
-                    h.slab((math.cos(turn) * c + math.sin(turn) * (half + 0.02), math.sin(turn) * c - math.cos(turn) * (half + 0.02), z), (0.035, 0.03, 0.035), "iron", 0.8, 0.3, turn)
+    Kept plain on purpose: few, big stones and one new thing per level, so the outline and the
+    archers are what you see from the normal camera. No fires either: they outshone the archers.
+    """
+    rng = random.Random(40 + level + (10 if path == "volley" else 0))
+    h, glow = Heap(), Heap()
+    top = 2.0 if path == "volley" else [1.2, 1.55, 1.95, 2.3][level - 1]
+    turns = [side * math.pi / 2 for side in range(4)]
+    # A spot on one of the four sides: along the wall, out from the middle, and up.
+    at = lambda turn, c, out, z: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out, z)
+    face = lambda z: 0.8 - 0.08 * (z - 0.1) / (top - 0.1)  # how far out the wall is at this height
+
+    # A foot of big stones, then the walls.
+    h.slab((0, 0, 0.09), (1.84, 1.84, 0.2), "stone", 0.2, 0.2)
+    for turn in turns:
+        for c, w in ((-0.62, 0.6), (0.0, 0.62), (0.62, 0.6)):
+            h.slab(at(turn, c, 0.8, 0.09), (w, 0.3, 0.26), "stone", rng.uniform(0.15, 0.4), 0.2, turn)
+    wall(h, rng, 0.8, 0.72, 0.1, top, 0.29, widths=(0.36, 0.56), corners=(0.5, 0.3), chamfer=0.14)
+    # A door in front, a window on the other sides.
+    h.slab((0, -0.77, 0.33), (0.36, 0.12, 0.62), "wood", 0.3, 0.05)
+    h.slab((0, -0.81, 0.69), (0.54, 0.2, 0.15), "stone", 0.8, 0.12)
+    for turn in turns[1:]:
+        z = top - 0.5
+        h.slab(at(turn, 0, face(z) - 0.04, z), (0.1, 0.12, 0.4), "iron", 0.2, 0.05, turn)
+    # The wider top: a ledge and three teeth a side.
+    deck, wall_top = 0.88, top + 0.07
+    for turn in turns:
+        for c in (-0.44, 0.44):
+            h.slab(at(turn, c, deck - 0.09, wall_top + 0.02), (0.87, 0.22, 0.26), "stone", rng.uniform(0.4, 0.65), 0.12, turn)
+        for i in range(2):  # the next side lays the last corner
+            h.slab(at(turn, -deck + 0.16 + i * (deck - 0.16), deck - 0.12, wall_top + 0.26), (0.36, 0.26, 0.26), "stone", rng.uniform(0.55, 0.85), 0.14, turn)
+    # Broad planks, raised in the middle so the archers stand clear of the wall.
+    h.slab((0, 0, wall_top + 0.06), (1.56, 1.56, 0.05), "wood", 0.35, 0.06)
+    for i in range(4):
+        h.slab((-0.375 + i * 0.25, 0, wall_top + 0.15), (0.235, 1.0, 0.13), "wood", (0.5, 0.7, 0.55, 0.75)[i], 0.08)
+
+    def banner(turn, z, tall, wide):
+        rows, half = 4, wide / 2
+        verts = [at(turn, c, 0.99 - 0.13 * min(1, r / rows * 2.2), z - tall * r / rows - (0.1 if r == rows and c == 0 else 0)) for r in range(rows + 1) for c in (-half, 0, half)]
+        h.add(verts, [[a, a + 3, a + 4, a + 1] for r in range(rows) for a in (r * 3, r * 3 + 1)], "cloth", 0.5)
+        h.tube(at(turn, -half - 0.05, 0.99, z), at(turn, half + 0.05, 0.99, z), 0.022, 0.022, "wood", 0.3, 6)
+    if level in (2, 3) or path == "volley":
+        for turn in turns if level > 2 else (turns[0], turns[3]):
+            banner(turn, wall_top + 0.02, 0.62 if level == 2 else 0.8, 0.36)
     if level >= 3 and path != "volley":
         # A stair turret with a slate cap, on the corner away from the camera.
-        cx, cy, r = 0.62, 0.62, 0.27
-        z = wall_top
-        while z < wall_top + 0.78:
-            for i in range(9):
-                t = (i + (0.5 if int(z * 100) % 2 else 0)) * math.tau / 9 + rng.uniform(-0.03, 0.03)
-                h.slab((cx + math.cos(t) * r, cy + math.sin(t) * r, z + 0.065), (0.12, 0.19, 0.125), "stone", rng.gauss(0.5, 0.18), 0.12, t)
-            z += 0.13
-        h.tube((cx, cy, wall_top), (cx, cy, wall_top + 0.8), r - 0.02, r - 0.02, "mortar", 0.3, 10)
-        for ring in range(5):
-            z0, z1 = wall_top + 0.78 + ring * 0.15, wall_top + 0.98 + ring * 0.15
-            r0, r1 = 0.42 * (1 - ring / 5.4), 0.42 * (1 - (ring + 1.25) / 5.4)
-            h.tube((cx, cy, z0), (cx, cy, z1), r0, max(0.02, r1), "slate", 0.35 + 0.1 * (ring % 2), 12)
-        h.tube((cx, cy, wall_top + 1.6), (cx, cy, wall_top + 1.86), 0.015, 0.006, "iron", 0.6, 5)
+        x, y = 0.62, 0.62
+        h.tube((x, y, wall_top), (x, y, wall_top + 0.8), 0.32, 0.30, "stone", 0.55, 10)
+        h.tube((x, y, wall_top + 0.74), (x, y, wall_top + 1.6), 0.44, 0.02, "slate", 0.6, 10)
     if path == "pierce":
-        # Carved runes: straight strokes of our own, cut into the walls above the lower band.
+        # Carved runes: straight strokes of our own, one to each side of the wall.
         strokes = [[(0, 0, 0, 1), (0, 0.9, 0.45, 0.6), (0, 0.45, 0.45, 0.15)], [(0, 0, 0, 1), (0.5, 0, 0.5, 1), (0, 0.65, 0.5, 0.35)],
                    [(0.25, 0, 0.25, 1), (0, 0.7, 0.25, 1), (0.5, 0.7, 0.25, 1), (0, 0.25, 0.5, 0.25)], [(0, 0, 0.5, 0.5), (0.5, 0.5, 0, 1), (0.5, 0, 0.5, 1)]]
-        for side in range(4):
-            turn = side * math.pi / 2
-            for n, c0 in enumerate((-0.58, 0.32)):
-                for x0, z0, x1, z1 in strokes[(side + n * 2) % 4]:
-                    out = 0.775
-                    at = lambda c, z: (math.cos(turn) * c + math.sin(turn) * out, math.sin(turn) * c - math.cos(turn) * out, z)
-                    glow.tube(at(c0 + x0 * 0.4, 1.02 + z0 * 0.27), at(c0 + x1 * 0.4, 1.02 + z1 * 0.27), 0.016, 0.016, "glow", 0.5, 4)
+        for side, turn in enumerate(turns):
+            for x0, z0, x1, z1 in strokes[side]:
+                spot = lambda x, z: at(turn, (x - 0.25) * 0.8, face(z) + 0.02, z)
+                glow.tube(spot(x0, 1.0 + z0 * 0.5), spot(x1, 1.0 + z1 * 0.5), 0.026, 0.026, "glow", 0.5, 4)
         # Iron thorns on the corners, the first sign that something else moved in.
-        for x, y in ((-0.82, -0.82), (0.82, -0.82), (-0.82, 0.82)):
-            h.tube((x, y, wall_top + 0.3), (x * 1.06, y * 1.06, wall_top + 0.62), 0.05, 0.035, "iron", 0.5, 6)
-            h.tube((x * 1.06, y * 1.06, wall_top + 0.62), (x * 0.92, y * 0.92, wall_top + 0.98), 0.035, 0.004, "iron", 0.5, 6)
+        for x, y in ((-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8)):
+            h.tube((x, y, wall_top + 0.3), (x * 0.96, y * 0.96, wall_top + 0.95), 0.075, 0.004, "iron", 0.5, 6)
     if path == "volley":
-        # Slanted timber shields over the walls, sharpened stakes below them, arrows by the barrel.
-        for side in range(4):
-            turn = side * math.pi / 2
-            at = lambda c, o, z: (math.cos(turn) * c + math.sin(turn) * o, math.sin(turn) * c - math.cos(turn) * o, z)
-            for i in range(9):
-                c = -0.76 + i * 0.19
-                if 3 <= i <= 5:
-                    continue  # the banner hangs here
-                tall = rng.uniform(0.40, 0.48)
-                h.slab(at(c, 0.985, wall_top - 0.02 + tall / 2), (0.175, 0.045, tall), "wood", rng.uniform(0.25, 0.8), 0.08, turn, 0.18)
-            for c in (-0.57, 0.57):
-                h.slab(at(c, 1.0, wall_top + 0.10), (0.6, 0.03, 0.05), "iron", 0.4, 0.2, turn, 0.18)
-            for c in (-0.72, -0.44, 0.44, 0.72):
-                h.tube(at(c, 0.76, top - 0.52), at(c, 1.08, top - 0.24), 0.038, 0.034, "wood", 0.6, 6)
-                h.tube(at(c, 1.08, top - 0.24), at(c, 1.16, top - 0.17), 0.034, 0.003, "wood", 0.9, 6)
-        for x, y in ((0.62, 0.62), (-0.66, -0.66)):
-            h.tube((x, y, wall_top + 0.08), (x, y, wall_top + 0.34), 0.10, 0.115, "wood", 0.35, 9)
-            h.tube((x, y, wall_top + 0.26), (x, y, wall_top + 0.30), 0.119, 0.119, "iron", 0.5, 9)
-            for i in range(9):
-                t = i * 2.4
-                d = 0.075 * math.sqrt(i / 9)
-                px, py = x + math.cos(t) * d, y + math.sin(t) * d
-                h.tube((px, py, wall_top + 0.3), (px + math.cos(t) * 0.05, py + math.sin(t) * 0.05, wall_top + 0.6 + rng.uniform(-0.04, 0.04)), 0.011, 0.011, "wood", 0.9, 4)
-                h.tube((px + math.cos(t) * 0.035, py + math.sin(t) * 0.035, wall_top + 0.51), (px + math.cos(t) * 0.05, py + math.sin(t) * 0.05, wall_top + 0.6), 0.026, 0.026, "cloth", 0.5, 4)
-    return h, glow, {"deck": wall_top + 0.215, "flames": flames}
+        # Slanted timber shields over the walls, sharpened stakes below them.
+        for turn in turns:
+            for c in (-0.56, 0.56):  # the banner hangs between them
+                h.slab(at(turn, c, 0.985, wall_top + 0.21), (0.58, 0.06, 0.46), "wood", rng.uniform(0.4, 0.7), 0.1, turn, 0.18)
+                h.tube(at(turn, c, 0.74, top - 0.56), at(turn, c, 1.18, top - 0.16), 0.06, 0.004, "wood", 0.8, 6)
+    return h, glow, {"deck": wall_top + 0.215, "flames": []}
 
 def cannon(level):
     """A low round bastion, so it never looks like the keep: the gun is what you see."""
@@ -532,7 +426,7 @@ def main():
                 continue
             level, _, element = str(look).partition("-")
             h, glow, data = make(int(level), element) if element else make(int(level))
-            build(name, h, glow, {"fire": "burnt", "ice": "cold"}.get(element), {"mage": 768, "block": 512}.get(kind))
+            build(name, h, glow, "calm" if kind == "keep" else {"fire": "burnt", "ice": "cold"}.get(element), {"mage": 768, "block": 512, "keep": 512}.get(kind))
             info.setdefault(kind, {})[str(look)] = data
     info.pop("frost", None)
     if not ONLY or "debris" in ONLY:
