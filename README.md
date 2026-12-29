@@ -52,7 +52,7 @@ git push -u origin my-change
 | `src/sim/` | The rules, without a picture. Must give the same result on every computer |
 | `src/bots/` | Scripted players |
 | `src/net/`, `relay/` | Playing together: turns, reconnecting, and the server that connects friends |
-| `art/` | Python scripts that model the towers, people and enemies in Blender (`pip install bpy`) and write them to `public/models/` |
+| `art/` | Python scripts that model the towers, people and enemies in Blender (`pip install bpy`) and write them to `public/models/`. `art/ground/` holds texture recipes for [Patina](https://github.com/Kim2091/patina-toolset) |
 | `src/view/` | Camera, models and drawing |
 | `src/ui/` | Buttons, numbers and placing towers |
 

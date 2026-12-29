@@ -95,6 +95,8 @@ export class Stage {
   private standIns: Mesh[] = [];
   /** People and creatures: painted corners instead of pictures. */
   private readonly cloth: StandardMaterial;
+  /** The banks of the river. */
+  private readonly rock: StandardMaterial;
   private readonly smoke: Smoke;
   private readonly spells: Spells;
   /** Whether the detailed models are in. Until then the simple shapes stand in. */
@@ -149,6 +151,7 @@ export class Stage {
     this.models = new Models(scene, shadows);
     const files = new ModelFiles(scene, shadows, "./models/");
     this.cloth = files.material("people");
+    this.rock = files.ground("riverbank", "#a8987d");
     this.towers = new TowerArt(files, this.cloth);
     this.enemies = new EnemyArt(files, this.cloth);
     this.arrows = this.enemies.arrows = new Arrows(files, this.cloth, scene);
@@ -252,7 +255,7 @@ export class Stage {
     this.low = 0;
     if (field.isFixed) {
       this.low = WATER;
-      this.water = buildRiver(scene, field, this.shadows, keep).water;
+      this.water = buildRiver(scene, field, this.shadows, keep, this.rock).water;
     } else {
       buildMeadow(scene, field, this.shadows, keep);
     }
