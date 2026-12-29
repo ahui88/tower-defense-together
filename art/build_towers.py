@@ -3,10 +3,11 @@
     pip install bpy          # Blender as a Python package
     python3 art/build_towers.py [out folder] [texture size] [which, like cannon1,mage3-ice]
 
-Every stone is its own block, cut and laid by numbers, then dirt, moss, cracks and soft
-shadow (only soft shadow on the keep) are baked into one picture per level. The game only loads the result. One Blender
-unit is one cell of the field. All of it is our own design; nothing is taken from a film or game.
-What moves (people, guns, the floating ice) comes from build_people.py.
+Every stone is its own block, cut and laid by numbers, then soft shadow is baked into one picture
+per level. The towers are plain and clean ("calm"); the gate and the shrine also get dirt, moss and
+cracks. The game only loads the result. One Blender unit is one cell of the field. All of it is
+our own design; nothing is taken from a film or game.
+What moves (people, guns) comes from build_people.py.
 """
 import json, math, os, random, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -83,279 +84,149 @@ def torch():
     parts = [(h.verts, [f for f, m in zip(h.faces, h.mats) if m == kind], [color] * len(h.verts)) for kind, color in paint.items()]
     write_colored(f"{OUT}/torch.bin", parts)
 
-def cannon(level):
-    """A low round bastion, so it never looks like the keep: the gun is what you see."""
-    rng = random.Random(70 + level)
-    h, glow, flames = Heap(), Heap(), []
-    top, r = [0.62, 0.82, 1.02][level - 1], 0.84
-    boulders(h, rng, 0.86)
-    doorway = lambda t, z: abs(t - math.pi * 1.5) < 0.2 and z < 0.46
-    drum(h, rng, r, r - 0.05, 0.08, top, 0.15, 0.12 if level == 1 else 0.05, 0.3, gap=doorway)
-    h.slab((0, -0.70, 0.24), (0.34, 0.06, 0.46), "wood", 0.25, 0.05)
-    h.slab((0, -0.735, 0.3), (0.34, 0.02, 0.05), "iron", 0.4, 0.1)
-    h.slab((0, -0.79, 0.52), (0.5, 0.2, 0.12), "stone", 0.7, 0.12)
-    # A flared rim, and a low parapet the gun can shoot over in every direction.
-    n = 18
-    for i in range(n):
-        t = i * math.tau / n + 0.05
-        at = lambda d: (math.cos(t) * d, math.sin(t) * d)
-        h.slab((*at(0.82), top + 0.04), (0.3, 0.2, 0.12), "stone", rng.uniform(0.3, 0.75), 0.1, t + math.pi / 2)
-        if level == 1 and i in (3, 4, 11):
-            continue  # fallen long ago
-        if i % 2 == 0:
-            h.slab((*at(0.83), top + 0.17), (0.25, 0.17, 0.15), "stone", rng.uniform(0.35, 0.8), 0.13, t + math.pi / 2, rng.uniform(-0.04, 0.04))
-    # Planks, cut to a circle, and the iron-bound turntable the gun stands on.
-    for i in range(8):
-        c = -0.66 + i * 0.19
-        h.slab((c, 0, top + 0.06), (0.18, 2 * math.sqrt(0.76 ** 2 - c * c), 0.05), "wood", rng.uniform(0.3, 0.7), 0.06)
-    h.tube((0, 0, top + 0.08), (0, 0, top + 0.13), 0.5, 0.5, "iron", 0.4, 18)
-    for i in range(5):
-        c = -0.36 + i * 0.18
-        h.slab((c, 0, top + 0.135), (0.17, 2 * math.sqrt(0.46 ** 2 - c * c), 0.03), "wood", rng.uniform(0.35, 0.8), 0.06)
+def ring(h, rng, r, z, count, size, tints=(0.4, 0.7), shift=0.0, skip=lambda t: False, chamfer=0.14):
+    """Equal stones in a circle. `size` is (how thick, how high); together they close the circle."""
+    for i in range(count):
+        t = (i + shift) * math.tau / count
+        if not skip(t):
+            wide = 2 * (r + size[0] / 2) * math.tan(math.pi / count) - 0.012
+            h.slab((math.cos(t) * r, math.sin(t) * r, z), (wide, *size), "stone", rng.uniform(*tints), chamfer, t + math.pi / 2)
 
-    def barrel(x, y, z=0.0, size=1.0):
-        rings = ((0, 0.085), (0.09, 0.105), (0.19, 0.105), (0.28, 0.085))
-        for (a, ra), (b, rb) in zip(rings, rings[1:]):
-            h.tube((x, y, z + a * size), (x, y, z + b * size), ra * size, rb * size, "wood", rng.uniform(0.3, 0.6), 9)
-        for a in (0.05, 0.215):
-            h.tube((x, y, z + a * size), (x, y, z + (a + 0.025) * size), 0.108 * size, 0.108 * size, "iron", 0.5, 9)
-    def shot_pile(x, y):
-        for a in range(3):
-            t = a * math.tau / 3 + 0.4
-            ball(x + math.cos(t) * 0.085, y + math.sin(t) * 0.085, 0.07, 0.075)
-        ball(x, y, 0.19, 0.075)
-    def ball(x, y, z, size):
-        steps = [(-0.9, 0.44), (-0.5, 0.87), (0, 1.0), (0.5, 0.87), (0.9, 0.44)]
-        for (a, ra), (b, rb) in zip(steps, steps[1:]):
-            h.tube((x, y, z + a * size), (x, y, z + b * size), ra * size, rb * size, "iron", 0.5, 8)
-    def brazier(x, y, z):
-        h.tube((x, y, z), (x, y, z + 0.06), 0.05, 0.1, "iron", 0.5, 8)
-        flames.append([x, z + 0.07, y])
-    corner = lambda i, d: (math.cos(math.pi / 4 + i * math.pi / 2) * d, math.sin(math.pi / 4 + i * math.pi / 2) * d)
-    # A round tower leaves the corners of its plot free. Powder and shot go there.
-    if level == 1:
-        x, y = corner(3, 1.17); barrel(x, y); barrel(x - 0.2, y - 0.05, 0, 0.85)
-        x, y = corner(2, 1.17); shot_pile(x, y)
-        for t in (0.5, 2.5):
-            h.tube((math.cos(t) * 1.0, math.sin(t) * 1.0, 0), (math.cos(t) * 0.8, math.sin(t) * 0.8, top - 0.05), 0.045, 0.04, "wood", 0.3, 6)
-        h.tube((0.3, -0.8, 0.42), (0.3, -0.93, 0.56), 0.018, 0.028, "wood", 0.3, 6)
-        h.tube((0.3, -0.92, 0.54), (0.3, -0.92, 0.6), 0.04, 0.045, "iron", 0.4, 6)
-        flames.append([0.3, 0.61, -0.92])
-    else:
-        # Heavy corner towers take the kick of the bigger gun.
+def cannon(level):
+    """A low round bastion, so it never looks like the keep: the gun is what you see.
+
+    Plain like the keep, with one new thing per level: four corner towers, then slate caps and
+    the furnace inside. The only fire is on the gunner's pole.
+    """
+    rng = random.Random(70 + level)
+    h, glow = Heap(), Heap()
+    top, r = [0.62, 0.82, 1.02][level - 1], 0.84
+    front = lambda t: abs((t - math.pi * 1.5 + math.pi) % math.tau - math.pi) < 0.2
+    ring(h, rng, 0.86, 0.1, 14, (0.24, 0.24), (0.15, 0.4), 0.5, front, 0.2)
+    drum(h, rng, r - 0.02, r - 0.06, 0.08, top, 0.24, 0, 0.48, gap=lambda t, z: front(t) and z < 0.46)
+    h.slab((0, -0.83, 0.24), (0.4, 0.12, 0.48), "wood", 0.3, 0.05)
+    h.slab((0, -0.85, 0.52), (0.54, 0.22, 0.12), "stone", 0.8, 0.12)
+    # A flared rim, and low teeth the gun can shoot over in every direction.
+    # The teeth stand far out, so the crew can walk around with the gun, and leave the corners free.
+    ring(h, rng, 0.92, top + 0.04, 16, (0.24, 0.16))
+    for i in range(8):
+        t = (i + 0.5) * math.tau / 8
+        h.slab((math.cos(t) * 0.975, math.sin(t) * 0.975, top + 0.18), (0.3, 0.12, 0.15), "stone", rng.uniform(0.6, 0.85), 0.14, t + math.pi / 2)
+    # Broad planks, cut to a circle, and the turntable the gun stands on.
+    for i in range(6):
+        c = -0.7 + i * 0.28
+        h.slab((c, 0, top + 0.11), (0.27, 2 * math.sqrt(0.88 ** 2 - (abs(c) + 0.08) ** 2), 0.09), "wood", (0.35, 0.5, 0.4, 0.55, 0.35, 0.5)[i], 0.06)
+    h.tube((0, 0, top + 0.1), (0, 0, top + 0.17), 0.5, 0.5, "wood", 0.85, 16)
+    if level >= 2:   # Heavy corner towers take the kick of the bigger gun.
         for i in range(4):
-            x, y = corner(i, 1.08)
-            tall = top + (0.02 if level == 2 else 0.2)
-            z, turn = 0.0, math.pi / 4 + i * math.pi / 2
-            while z < tall - 0.03:
-                ch = min(rng.uniform(0.17, 0.24), tall - z)
-                if tall - z - ch < 0.08: ch = tall - z
-                s = 0.40 - 0.14 * z / tall
-                h.slab((x, y, z + ch / 2), (s, s, ch - 0.012), "stone", rng.uniform(0.25, 0.75), 0.1, turn + rng.uniform(-0.04, 0.04))
-                z += ch
-            h.slab((x, y, tall + 0.03), (0.34, 0.34, 0.06), "stone", 0.7, 0.2, turn)
-            if level == 2 and i % 2:
-                brazier(x, y, tall + 0.05)
-            elif level == 3:
-                brazier(x, y, tall + 0.05)
-                for k in range(3):  # iron thorns around the fire
-                    a = turn + (k - 1) * 1.0
-                    h.tube((x + math.cos(a) * 0.13, y + math.sin(a) * 0.13, tall + 0.03), (x + math.cos(a) * 0.17, y + math.sin(a) * 0.17, tall + 0.3), 0.026, 0.004, "iron", 0.5, 5)
-        for z in ((0.62,) if level == 2 else (0.56, 0.86)):
-            rr = r - 0.05 * z / top + 0.03
-            h.tube((0, 0, z - 0.03), (0, 0, z + 0.03), rr, rr, "iron", 0.4, 22, cap=False)
-        x, y = corner(3, 1.17)
+            turn = math.pi / 4 + i * math.pi / 2
+            x, y = math.cos(turn) * 1.12, math.sin(turn) * 1.12
+            tall, rows = top + (0.13 if level == 2 else 0.2), level + 1
+            for k in range(rows):
+                size = 0.40 - 0.10 * k / (rows - 1)
+                h.slab((x, y, (k + 0.5) * tall / rows), (size, size, tall / rows - 0.012), "stone", rng.uniform(0.3, 0.6), 0.12, turn)
+            h.slab((x, y, tall + 0.045), (0.38, 0.38, 0.1), "stone", 0.75, 0.16, turn)
+            if level == 3:
+                h.tube((x, y, tall + 0.09), (x, y, tall + 0.42), 0.21, 0.01, "slate", 0.6, 8)
     if level == 3:
         # A furnace burns inside: you see it through gratings between the corner towers.
         for i in (0, 1, 2):
             t = i * math.pi / 2
             at = lambda c, d, z: (math.cos(t) * d - math.sin(t) * c, math.sin(t) * d + math.cos(t) * c, z)
-            for c in (-0.12, -0.04, 0.04, 0.12):
-                glow.tube(at(c, 0.835, 0.27), at(c, 0.835, 0.47), 0.017, 0.017, "glow", 0.5, 4)
-            for z in (0.23, 0.51):
-                h.tube(at(-0.19, 0.85, z), at(0.19, 0.85, z), 0.03, 0.03, "iron", 0.5, 6)
-    return h, glow, {"deck": round(top + 0.15, 3), "flames": flames}
+            h.slab(at(0, 0.80, 0.47), (0.46, 0.14, 0.36), "iron", 0.4, 0.08, t + math.pi / 2)
+            for c in (-0.13, 0.0, 0.13):
+                glow.slab(at(c, 0.868, 0.47), (0.075, 0.02, 0.24), "glow", 0.5, 0.1, t + math.pi / 2)
+    return h, glow, {"deck": round(top + 0.165, 3), "flames": []}
 
 def mage(level, element=None):
-    """The Mage: slim and round, open at the top. Its element eats the tower from level to level.
+    """The Mage: slim and round, open at the top, with a wide crown that two people can turn around on.
 
-    fire:  the stone blackens and cracks, embers glow inside; at last only a black crown and flames
-    ice:   frost creeps up the walls; at last a huge shard has split the tower open
-    storm: copper and iron rods; at last its top hangs in the air in pieces (see `debris`)
+    Plain like the keep. Each element has one bold thing, and it grows from level to level:
+    fire:  black claws around the top; the windows glow, and at last it burns between the claws
+    ice:   a huge shard that grows up behind the mages
+    storm: tall copper rods, one more at each level
     """
     rng = random.Random(200 + level * 7 + {None: 0, "fire": 100, "ice": 200, "storm": 300}[element])
     h, glow, flames = Heap(), Heap(), []
     top = [1.25, 1.45, 1.65, 1.8][level - 1]
-    r0, r1 = 0.52, 0.42
+    r0, r1, rim = 0.56, 0.47, 0.66
     around = lambda t, r, z: (math.cos(t) * r, math.sin(t) * r, z)
-    radius = lambda z: r0 + (r1 - r0) * z / top
-    boulders(h, rng, 0.68, 0.10, 0.22)
-    door = lambda t, z: abs(t - math.pi * 1.5) < 0.32 and z < 0.52
-    slit = lambda t, z: any(abs(t - a) < 0.17 for a in (0.55, 2.6, 4.71)) and 0.74 < z < 1.02
-    torn = lambda t, z: False
-    if element == "fire" and level == 4:
-        torn = lambda t, z: z > top - 0.16 - 0.24 * (0.5 + 0.5 * math.sin(t * 3 + 1))
-    if element == "ice" and level >= 3:
-        wide = 0.16 if level == 3 else 0.42
-        torn = lambda t, z: abs((t - 2.4 + math.pi) % math.tau - math.pi) < wide * (z / top) and z > 0.5
-    if element == "storm" and level == 4:
-        top -= 0.28
-        torn = lambda t, z: z > top - 0.12 - 0.14 * (0.5 + 0.5 * math.sin(t * 4))
-    drum(h, rng, r0, r1, 0.06, top, 0.145, 0.1 if level == 1 else 0.05, 0.25, gap=lambda t, z: door(t, z) or slit(t, z) or torn(t, z))
-    h.slab((0, -0.42, 0.27), (0.26, 0.06, 0.5), "wood", 0.25, 0.05)
-    h.slab((0, -0.50, 0.57), (0.40, 0.18, 0.11), "stone", 0.7, 0.12)
-    # A ledge halfway, so the outline isn't a plain pipe.
-    n = 14
-    for i in range(n):
-        t = i * math.tau / n
-        if not torn(t, 0.66):
-            h.slab(around(t, radius(0.66) - 0.02, 0.66), (math.tau * radius(0.66) / n + 0.03, 0.18, 0.06), "stone", rng.uniform(0.4, 0.75), 0.15, t + math.pi / 2)
+    apart = lambda a, b: abs((a - b + math.pi) % math.tau - math.pi)
+    front = lambda t: apart(t, math.pi * 1.5) < 0.3
+    behind = math.pi / 4   # the corner that is away from you however the camera is turned
+    wide = {2: 0.24, 3: 0.34, 4: 0.44}[level] if element == "ice" else 0
+    shard = lambda t: apart(t, behind) < wide
 
-    broken = level == 4 and element in ("fire", "storm")
-    if not broken:
-        # The platform reaches out over the wall and carries a low rim.
-        for i in range(10):
-            t = i * math.tau / 10 + 0.1
-            h.slab(around(t, r1 + 0.04, top - 0.03), (0.09, 0.2, 0.13), "stone", rng.uniform(0.3, 0.6), 0.16, t + math.pi / 2)
-        n = 14
-        for i in range(n):
-            t = i * math.tau / n
-            if torn(t, top):
-                continue
-            h.slab(around(t, r1 + 0.09, top + 0.06), (0.27, 0.19, 0.1), "stone", rng.uniform(0.35, 0.8), 0.12, t + math.pi / 2)
-            if i % 2 == 0:
-                h.slab(around(t, r1 + 0.12, top + 0.17), (0.17, 0.12, 0.13), "stone", rng.uniform(0.3, 0.75), 0.14, t + math.pi / 2)
-    h.tube((0, 0, top - 0.02), (0, 0, top + 0.05), r1 - 0.02, r1 - 0.02, "cinder" if element == "fire" and level > 2 else "wood", 0.5, 16)
+    ring(h, rng, 0.64, 0.1, 10, (0.26, 0.24), (0.15, 0.4), 0.5, front, 0.2)
+    drum(h, rng, r0, r1, 0.06, top - 0.12, 0.24, 0, 0.38, gap=lambda t, z: front(t) and z < 0.5)
+    h.slab((0, -0.56, 0.27), (0.34, 0.12, 0.52), "wood", 0.3, 0.05)
+    h.slab((0, -0.58, 0.58), (0.48, 0.2, 0.13), "stone", 0.8, 0.12)
+    # Windows, and a fire behind them once the tower burns.
+    middle = 0.62 * top
+    for t in (0, math.pi / 2, math.pi, math.pi * 1.5):
+        r = r0 + (r1 - r0) * middle / top + 0.005
+        h.slab(around(t, r + 0.02, middle), (0.14, 0.1, 0.36), "iron", 0.2, 0.05, t + math.pi / 2)
+        if element == "fire":
+            glow.slab(around(t, r + 0.068, middle), (0.09, 0.02, 0.3), "glow", 0.5, 0.1, t + math.pi / 2)
+    # The crown steps out over the wall.
+    ring(h, rng, 0.48, top - 0.13, 10, (0.2, 0.14), (0.25, 0.5), 0.5, shard)
+    ring(h, rng, rim - 0.06, top + 0.01, 12, (0.24, 0.16), skip=shard)
+    h.tube((0, 0, top - 0.1), (0, 0, top + 0.06), 0.52, 0.52, "wood", 0.3, 16)
     for i in range(5):
-        c = -0.3 + i * 0.15
-        h.slab((c, 0, top + 0.075), (0.14, 2 * math.sqrt(0.38 ** 2 - c * c), 0.035), "stone" if element else "wood", rng.uniform(0.4, 0.8), 0.06)
+        c = -0.44 + i * 0.22
+        h.slab((c, 0, top + 0.1), (0.21, 2 * math.sqrt(0.585 ** 2 - (abs(c) + 0.06) ** 2), 0.08), "wood", (0.5, 0.7, 0.55, 0.75, 0.6)[i], 0.06)
 
-    def crack(t, z, steps, size=0.014, lean=0.0):
-        """A crooked glowing line up the wall."""
-        at = around(t, radius(z) + 0.012, z)
-        for _ in range(steps):
-            t2, z2 = t + rng.uniform(-0.16, 0.16) + lean, z + rng.uniform(0.07, 0.12)
-            if z2 > top - 0.04:
-                break
-            to = around(t2, radius(z2) + 0.012, z2)
-            glow.tube(at, to, size, size * 0.8, "glow", 0.5, 4)
-            if rng.random() < 0.4:
-                t3, z3 = t2 + rng.choice((-1, 1)) * rng.uniform(0.1, 0.18), z2 + rng.uniform(-0.02, 0.06)
-                glow.tube(to, around(t3, radius(z3) + 0.012, z3), size * 0.7, size * 0.3, "glow", 0.5, 4)
-            at, t, z = to, t2, z2
-    def spike(at, to, size, mat, tint, sides=6):
-        mid = [a + (b - a) * 0.62 for a, b in zip(at, to)]
-        h.tube(at, mid, size, size * 0.78, mat, tint, sides, cap=False)
-        h.tube(mid, to, size * 0.78, 0.004, mat, min(1, tint + 0.2), sides, cap=False)
-    def bracket(t, z):
-        """An iron arm with a fire bowl."""
-        r = radius(z)
-        h.tube(around(t, r - 0.02, z - 0.1), around(t, r + 0.17, z), 0.018, 0.02, "iron", 0.5, 5)
-        h.tube(around(t, r + 0.17, z), around(t, r + 0.17, z + 0.07), 0.045, 0.085, "iron", 0.5, 8)
-        x, y, zz = around(t, r + 0.17, z + 0.08)
-        flames.append([x, zz, y])
-
-    if element is None:
-        bracket(-0.9, 0.86)
-        # The apprentice reads by candle; a few books lie on the rim.
-        for i, t in enumerate((0.9, 1.05)):
-            h.slab(around(t, 0.30, top + 0.12 + i * 0.035), (0.13, 0.1, 0.035), "cloth", 0.4, 0.05, t + i * 0.4)
+    rods = {2: 2, 3: 3, 4: 4}[level] if element == "storm" else 0
+    rod_at = [i * math.tau / rods + behind for i in range(rods)]
+    if element != "fire":   # low teeth; the rods stand on teeth of their own
+        for t in [i * math.tau / 6 + math.pi / 6 for i in range(6)] if not rods else [t + math.tau / rods * k / (6 // rods if rods < 4 else 2) for t in rod_at for k in range(6 // rods if rods < 4 else 2)]:
+            if apart(t, behind) >= wide + 0.12 * (wide > 0):
+                h.slab(around(t, rim, top + 0.14), (0.24, 0.13, 0.16), "stone", rng.uniform(0.6, 0.85), 0.14, t + math.pi / 2)
     if element == "fire":
-        for t in ((-0.9, 2.2) if level == 2 else (-0.9, 0.6, 2.2, 3.8)):
-            bracket(t, 0.90)
-        for k in range([0, 3, 7, 11][level - 1]):
-            crack(k * 2.4 + 0.3, rng.uniform(0.16, 0.4), 2 + level * 2, 0.012 + level * 0.002)
-        if level >= 3:
-            for i in range(7 if level == 3 else 11):   # a crown of black glass, bent inward like claws
-                t = i * math.tau / (7 if level == 3 else 11) + 0.2
-                tall = rng.uniform(0.26, 0.36) if level == 3 else rng.uniform(0.34, 0.66)
-                a, b, c = around(t, r1 + 0.05, top - 0.12), around(t, r1 + 0.20, top + tall * 0.45), around(t, r1 + (0.10 if level == 3 else 0.04), top + tall)
-                h.tube(a, b, 0.07, 0.055, "cinder", rng.uniform(0.2, 0.8), 5, cap=False)
-                h.tube(b, c, 0.055, 0.004, "cinder", rng.uniform(0.4, 1), 5, cap=False)
-            for i in range(5):
-                t = i * 2.4 + 1
-                spike(around(t, 0.62, 0.02), around(t, 0.82, rng.uniform(0.28, 0.42)), 0.07, "cinder", rng.uniform(0.2, 0.7), 5)
+        count, most = [(5, 0.42), (6, 0.66), (8, 0.95)][level - 2]
+        for i in range(count):
+            t = (i + 0.5) * math.tau / count
+            tall = most * (1 - 0.45 * apart(t, behind) / math.pi)   # lower in front, to see the mages
+            a, b, c = around(t, rim, top + 0.04), around(t, rim + 0.09, top + 0.06 + tall * 0.45), around(t, rim + 0.04, top + 0.06 + tall)
+            h.tube(a, b, 0.11, 0.09, "cinder", 0.5, 6)
+            h.tube(b, c, 0.09, 0.004, "cinder", 0.8, 6)
         if level == 4:
-            for i in range(6):   # it burns between the claws
-                x, y, z = around(i * math.tau / 6 + 0.45, r1 + 0.07, top + 0.04)
-                flames.append([x, z, y])
-            for i in range(12):
-                t = i * math.tau / 12
-                glow.tube(around(t, 0.35, top + 0.098), around(t + math.tau / 12, 0.35, top + 0.098), 0.012, 0.012, "glow", 0.5, 4)
+            for i in range(4):   # it burns between the claws
+                x, y, z = around(i * math.pi / 2, rim + 0.04, top + 0.08)
+                flames.append([round(x, 3), round(z, 3), round(y, 3)])
+    def spike(at, to, size, tint):
+        mid = [a + (b - a) * 0.62 for a, b in zip(at, to)]
+        h.tube(at, mid, size, size * 0.8, "ice", tint, 6)
+        h.tube(mid, to, size * 0.8, 0.004, "ice", min(1, tint + 0.25), 6)
     if element == "ice":
-        for k in range([0, 7, 13, 18][level - 1]):
-            t, z = k * 2.4, 0.1 + (k % 5) * [0, 0.08, 0.2, 0.26][level - 1]
-            long = rng.uniform(0.18, 0.3) * (1 + 0.1 * level)
-            r = radius(z)
-            spike(around(t, r - 0.06, z), around(t + 0.05, r + long, z + long * rng.uniform(0.5, 1.3)), rng.uniform(0.05, 0.085), "ice", rng.uniform(0.2, 0.8))
-        for i in range(12):
-            t = i * math.tau / 12 + rng.uniform(-0.1, 0.1)
-            if not torn(t, top):
-                h.tube(around(t, r1 + 0.14, top + 0.02), around(t, r1 + 0.15, top - rng.uniform(0.1, 0.26)), 0.025, 0.003, "ice", rng.uniform(0.5, 1), 5, cap=False)
-        if level == 3:
-            for i in range(4):
-                t = 2.4 + (i - 1.5) * 0.3
-                spike(around(t, 0.30, top - 0.3), around(t, 0.52, top + rng.uniform(0.3, 0.6)), 0.085, "ice", rng.uniform(0.3, 0.8))
-        if level == 4:
-            # The great shard grew up from below and pushed the wall apart. It leans over the mage's shoulder.
-            spike(around(2.4, 0.30, 0.1), around(2.4, 0.50, top + 1.15), 0.25, "ice", 0.55)
-            for dt, size, up in ((-0.45, 0.14, 0.72), (0.42, 0.15, 0.86), (-0.8, 0.10, 0.35), (0.8, 0.10, 0.42)):
-                spike(around(2.4 + dt, 0.34, 0.5), around(2.4 + dt * 1.15, 0.66, top + up), size, "ice", rng.uniform(0.35, 0.8))
-            for k in range(4):
-                crack(k * 1.5 - 1.2, 0.2, 7, 0.011)
-    if element == "storm":
-        for z in ([1.18] if level == 2 else [0.88, 1.24] if level == 3 else [0.88, 1.2]):
-            r = radius(z) + 0.015
-            h.tube((0, 0, z - 0.03), (0, 0, z + 0.03), r + 0.01, r + 0.008, "copper", 0.5, 18, cap=False)
-        rods = [0, 2, 3, 4][level - 1]
-        for i in range(rods):
-            t = i * math.tau / rods + (2.5 if level == 2 else 0.6)
-            foot, r = around(t, r1 + (0.13 if level < 4 else 0.16), top - 0.45), r1 + (0.17 if level < 4 else 0.24)
-            tall = [0, 0.62, 0.78, 0.72][level - 1]
-            tip = around(t, r, top + tall)
-            h.tube(foot, tip, 0.022, 0.014, "iron", 0.5, 6)
-            for k in range(5):   # a coil around the upper half
-                z = top + tall * (0.35 + 0.11 * k)
-                x, y, _ = around(t, r - 0.01, 0)
-                h.tube((x, y, z), (x, y, z + 0.028), 0.042, 0.042, "copper", 0.5, 7)
-            ball = [(-0.045, 0.02), (-0.025, 0.045), (0.012, 0.045), (0.045, 0.006)]
-            for (z0, a), (z1, b) in zip(ball, ball[1:]):
-                h.tube((tip[0], tip[1], tip[2] + z0), (tip[0], tip[1], tip[2] + z1), a, b, "copper", 0.7, 8)
-            h.tube(around(t, r1 - 0.02, top - 0.2), around(t, r1 + 0.15, top - 0.2), 0.016, 0.016, "iron", 0.5, 5)
-        for k in range([0, 0, 3, 6][level - 1]):
-            crack(k * 2.4 + 0.8, 0.2, 5 + level, 0.011)
-    return h, glow, {"deck": round(top + 0.09, 3), "flames": flames}
+        up, size = [(0.75, 0.19), (1.05, 0.24), (1.4, 0.3)][level - 2]
+        spike(around(behind, 0.72, 0), around(behind, 0.94, top + up), size, 0.6)
+        for side in (-1, 1) if level > 2 else ():   # smaller ones lean away from it
+            spike(around(behind + side * 0.4, 0.72, 0), around(behind + side * 0.52, 0.98, top + up * 0.35), size * 0.62, 0.4)
+    for t in rod_at:
+        tall = [0.62, 0.78, 0.9][level - 2]
+        h.tube(around(t, rim + 0.01, top + 0.2), around(t, rim + 0.01, top + tall), 0.03, 0.022, "iron", 0.5, 6)
+        for k in range(3):
+            z = top + tall * (0.5 + 0.13 * k)
+            h.tube(around(t, rim + 0.01, z), around(t, rim + 0.01, z + 0.05), 0.055, 0.055, "copper", 0.5, 8)
+        ball = [(-0.065, 0.03), (-0.035, 0.065), (0.025, 0.065), (0.065, 0.01)]
+        for (z0, a), (z1, b) in zip(ball, ball[1:]):
+            h.tube(around(t, rim + 0.01, top + tall + z0), around(t, rim + 0.01, top + tall + z1), a, b, "copper", 0.7, 8)
+    return h, glow, {"deck": round(top + 0.14, 3), "flames": flames}
 
-def block(level):
-    """The Wall: rough old masonry you build mazes from. It fills its ground, so a row reads as one wall."""
+def block():
+    """The Wall: big plain stones you build mazes from. It fills its ground, so a row reads as one wall."""
     rng = random.Random(150)
     h = Heap()
-    for side in range(4):   # a few fallen stones at its foot
+    for side in range(4):   # a foot like the keep's
         turn = side * math.pi / 2
-        for c in (-0.55, 0.15, 0.6):
-            u = c + rng.uniform(-0.12, 0.12)
-            x, y = math.cos(turn) * u + math.sin(turn) * 0.86, math.sin(turn) * u - math.cos(turn) * 0.86
-            h.slab((x, y, 0.06), (rng.uniform(0.2, 0.34), 0.2, rng.uniform(0.14, 0.24)), "stone", rng.uniform(0.1, 0.4), 0.2, turn + rng.uniform(-0.3, 0.3), rng.uniform(-0.2, 0.2))
-    wall(h, rng, 0.9, 0.86, 0, 0.78, 0.21, (), 0.16)
-    # The top: broad slabs, uneven, a few of them sunk or gone.
-    for i in range(4):
-        for k in range(4):
-            sunk = 0.09 if (i, k) in ((2, 1), (0, 3)) else 0   # two have sunk in, and weeds grow there
-            x, y = -0.645 + i * 0.43 + rng.uniform(-0.02, 0.02), -0.645 + k * 0.43 + rng.uniform(-0.02, 0.02)
-            h.slab((x, y, 0.79 - sunk + rng.uniform(-0.035, 0.035)), (rng.uniform(0.41, 0.45), rng.uniform(0.41, 0.45), 0.13), "stone", rng.uniform(0.3, 0.8), 0.14, rng.uniform(-0.06, 0.06), rng.uniform(-0.05, 0.05))
-    for x, y in ((0.62, 0.6), (-0.6, -0.64), (-0.2, 0.66)):   # what is left of a parapet
-        h.slab((x, y, 0.93), (rng.uniform(0.26, 0.38), 0.24, rng.uniform(0.16, 0.26)), "stone", rng.uniform(0.3, 0.7), 0.16, rng.uniform(-0.2, 0.2), rng.uniform(-0.08, 0.08))
+        for c in (-0.61, 0.0, 0.61):
+            h.slab((math.cos(turn) * c + math.sin(turn) * 0.84, math.sin(turn) * c - math.cos(turn) * 0.84, 0.09), (0.6, 0.22, 0.24), "stone", rng.uniform(0.15, 0.4), 0.2, turn)
+    wall(h, rng, 0.9, 0.86, 0, 0.74, 0.25, widths=(0.4, 0.6), corners=(0.55, 0.32), chamfer=0.14)
+    for i in range(3):   # broad slabs on top
+        for k in range(3):
+            h.slab((-0.6 + i * 0.6, -0.6 + k * 0.6, 0.78 + rng.uniform(-0.015, 0.015)), (0.588, 0.588, 0.14), "stone", rng.uniform(0.45, 0.8), 0.14)
     return h, Heap(), {"deck": 0.8, "flames": []}
-
-def debris():
-    """Pieces of the storm tower's top. The game lets them hang in the air and turn."""
-    rng = random.Random(77)
-    h = Heap()
-    for i in range(9):
-        t = i * math.tau / 9 + rng.uniform(-0.12, 0.12)
-        r, z = rng.uniform(0.50, 0.66), [0.0, 0.17, 0.32][i % 3] + rng.uniform(-0.04, 0.04)
-        h.slab((math.cos(t) * r, math.sin(t) * r, z), (rng.uniform(0.15, 0.26), rng.uniform(0.12, 0.17), rng.uniform(0.09, 0.15)), "stone", rng.uniform(0.3, 0.8), 0.14, t + math.pi / 2 + rng.uniform(-0.4, 0.4), rng.uniform(-0.4, 0.4))
-    return h, Heap(), {}
 
 def gate():
     """Where they come from: a broken gatehouse, two cells wide inside."""
@@ -424,15 +295,13 @@ def main():
             if ONLY and name not in ONLY:
                 continue
             level, _, element = str(look).partition("-")
-            h, glow, data = make(int(level), element) if element else make(int(level))
-            build(name, h, glow, "calm" if kind == "keep" else {"fire": "burnt", "ice": "cold"}.get(element), {"mage": 768, "block": 512, "keep": 512}.get(kind))
+            h, glow, data = make() if kind == "block" else make(int(level), element) if element else make(int(level))
+            style = {"fire": "calm burnt", "ice": "calm cold", "storm": "calm wet"}.get(element, "calm")
+            build(name, h, glow, style, 512)
             info.setdefault(kind, {})[str(look)] = data
     info.pop("frost", None)
     if not ONLY or "torch" in ONLY:
         torch()
-    if not ONLY or "debris" in ONLY:
-        h, glow, _ = debris()
-        build("debris", h, glow, None, 256)
     for name, make in (("gate", gate), ("shrine", shrine)):
         if not ONLY or name in ONLY:
             h, glow, info[name] = make()

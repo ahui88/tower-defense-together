@@ -4,6 +4,26 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-29: A simpler Cannon, Mage and Wall
+
+**Asked (Jon):** give the other three towers the simple look of the archer tower, check them for clipping and put them live. This replaces the cracked, split and floating Mage's towers Anthony chose on 2026-12-26.
+
+**Built**
+- All three have few, big, clean stones, without moss, cracks or rubble.
+- Mage: one bold thing per element, bigger with each level. Fire has black claws, and flames between them at level 4. Ice has a huge shard on the back corner. Lightning has two, three, then four copper rods. The top is wider, so two mages can turn around on it.
+- Cannon: no fires on the walls. Corner towers come at level 2, slate caps and a glowing furnace at level 3. The gunners stand farther from the gun.
+- Wall: a block of big plain stones. A row still reads as one wall.
+- Triangles, old and new: Cannon 3,547 to 4,969, now 1,679 to 2,951. Mage 3,836 to 5,168, now 1,992 to 3,062. Wall 3,448, now 1,588. Their files went from 5.6 to 1.7 MB.
+
+**Checked for clipping:** every mage, gunner and gun against its own tower, in each pose and 24 directions, by computer, and then in close-ups. No one passes through the stone, and no tower reaches into its neighbor's ground. While he lights the gun, the gunner's pole touches it, as it should.
+
+**Learned (concepts)**
+- *Baked shadow:* the soft shadow is painted once, in Blender. A hidden copy of each tower that helps with it stuck out a hair on the sides facing the middle, which painted them black. Making that copy thinner, not smaller, fixed it. The archer tower still has those dark sides until it is built again.
+
+**Not tested:** a real phone.
+
+---
+
 ## 2026-12-28: Jon's changes don't need Anthony's OK
 
 **Decided (Anthony):** he is happy with Jon's pace, and Jon can put his own changes live without his OK. `CLAUDE.md` says so now. Older notes that say "Anthony hasn't reviewed it yet" stay as history and aren't waiting on anything.
