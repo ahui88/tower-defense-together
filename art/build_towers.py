@@ -21,7 +21,7 @@ def keep(level, path=None):
     archers are what you see from the normal camera. The only fire is the torch, see `torch`.
     """
     rng = random.Random(40 + level + (10 if path == "volley" else 0))
-    h, glow = Heap(), Heap()
+    h = Heap()
     top = 2.0 if path == "volley" else [1.2, 1.55, 1.95, 2.3][level - 1]
     turns = [side * math.pi / 2 for side in range(4)]
     # A spot on one of the four sides: along the wall, out from the middle, and up.
@@ -37,7 +37,7 @@ def keep(level, path=None):
     # A door in front, a window on the other sides.
     h.slab((0, -0.77, 0.33), (0.36, 0.12, 0.62), "wood", 0.3, 0.05)
     h.slab((0, -0.81, 0.69), (0.54, 0.2, 0.15), "stone", 0.8, 0.12)
-    for turn in turns[1:]:
+    for turn in turns[1:] if path != "pierce" else ():  # the rune hovers there
         z = top - 0.5
         h.slab(at(turn, 0, face(z) - 0.04, z), (0.1, 0.12, 0.4), "iron", 0.2, 0.05, turn)
     # The wider top: a ledge and three teeth a side.
@@ -65,21 +65,13 @@ def keep(level, path=None):
         x, y = 0.62, 0.62
         h.tube((x, y, wall_top), (x, y, wall_top + 0.8), 0.32, 0.30, "stone", 0.55, 10)
         h.tube((x, y, wall_top + 0.74), (x, y, wall_top + 1.6), 0.44, 0.02, "slate", 0.6, 10)
-    if path == "pierce":
-        # Carved runes: straight strokes of our own, one to each side of the wall.
-        strokes = [[(0, 0, 0, 1), (0, 0.9, 0.45, 0.6), (0, 0.45, 0.45, 0.15)], [(0, 0, 0, 1), (0.5, 0, 0.5, 1), (0, 0.65, 0.5, 0.35)],
-                   [(0.25, 0, 0.25, 1), (0, 0.7, 0.25, 1), (0.5, 0.7, 0.25, 1), (0, 0.25, 0.5, 0.25)], [(0, 0, 0.5, 0.5), (0.5, 0.5, 0, 1), (0.5, 0, 0.5, 1)]]
-        for side, turn in enumerate(turns):
-            for x0, z0, x1, z1 in strokes[side]:
-                spot = lambda x, z: at(turn, (x - 0.25) * 0.8, face(z) + 0.02, z)
-                glow.tube(spot(x0, 1.0 + z0 * 0.5), spot(x1, 1.0 + z1 * 0.5), 0.026, 0.026, "glow", 0.5, 4)
     if path == "volley":
         # Slanted timber shields over the walls, sharpened stakes below them.
         for turn in turns:
             for c in (-0.56, 0.56):  # the banner hangs between them
                 h.slab(at(turn, c, 0.985, wall_top + 0.21), (0.58, 0.06, 0.46), "wood", rng.uniform(0.4, 0.7), 0.1, turn, 0.18)
                 h.tube(at(turn, c, 0.74, top - 0.56), at(turn, c, 1.18, top - 0.16), 0.06, 0.004, "wood", 0.8, 6)
-    return h, glow, {"deck": wall_top + 0.215, "flames": []}
+    return h, Heap(), {"deck": wall_top + 0.215, "flames": []}
 
 def torch():
     """Stands on a corner of the keep. The game picks the corner, so it is always behind the archers."""

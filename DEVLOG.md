@@ -4,6 +4,20 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-29: A wind rune on the piercing tower
+
+**Asked (Jon):** a rune that glows more, floats just off the wall and looks less rigid. Jon chose this one, Gust, from three painted designs and approved a clip of it before it was built in. Anthony hasn't reviewed it yet.
+
+**Built**
+- One painted rune hovers in front of the wall that faces you, in place of the straight strokes on all four sides. It sways a little and lights the stones behind it.
+- When a tower is upgraded to Piercing arrows, the rune flares up once and then shines steadily.
+- `art/paint_rune.py` paints it.
+
+**Learned (concepts)**
+- *Painted light:* a rune made of tubes always looks stiff. This one is a flat picture of brush strokes, added to what is behind it like real light, so its dark parts vanish.
+
+---
+
 ## 2026-12-29: One torch on the archer tower
 
 **Asked (Jon):** bring a torch back, where it doesn't block the archers. Jon approved a picture first. Anthony hasn't reviewed it yet.
