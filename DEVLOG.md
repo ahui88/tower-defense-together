@@ -4,9 +4,9 @@ Newest entries at the top.
 
 ---
 
-## 2026-12-29: A simpler archer tower (proposal)
+## 2026-12-29: A simpler archer tower
 
-**Asked (Jon):** the archer tower is a little too detailed. This moves the keep away from the weathered stone Anthony decided on 2026-12-26, so it needs his yes before it goes live.
+**Asked (Jon):** the archer tower is a little too detailed. Jon chose to put it live before Anthony saw it. It moves the keep away from the weathered stone Anthony decided on 2026-12-26, so he may want to change it back.
 
 **Built**
 - Few big stones instead of many small ones. No moss, cracks, iron bands, arrow barrels or loose boulders.
