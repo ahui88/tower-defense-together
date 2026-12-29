@@ -10,7 +10,7 @@ What moves (people, guns, the floating ice) comes from build_people.py.
 """
 import json, math, os, random, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from stonework import OUT, Heap, boulders, build, drum, wall
+from stonework import OUT, Heap, boulders, build, carve, drum, wall, write_light
 
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else None
 
@@ -18,10 +18,11 @@ def keep(level, path=None):
     """The Bolt. At level 4 it becomes a rune tower (pierce) or a spiked archers' fort (volley).
 
     Kept plain on purpose: few, big stones and one new thing per level, so the outline and the
-    archers are what you see from the normal camera. No fires either: they outshone the archers.
+    archers are what you see from the normal camera. The two torches hang low on the sides that
+    can face the camera, so no flame is ever in front of an archer.
     """
     rng = random.Random(40 + level + (10 if path == "volley" else 0))
-    h, glow = Heap(), Heap()
+    h, cuts, flames = Heap(), [], []
     top = 2.0 if path == "volley" else [1.2, 1.55, 1.95, 2.3][level - 1]
     turns = [side * math.pi / 2 for side in range(4)]
     # A spot on one of the four sides: along the wall, out from the middle, and up.
@@ -33,11 +34,13 @@ def keep(level, path=None):
     for turn in turns:
         for c, w in ((-0.62, 0.6), (0.0, 0.62), (0.62, 0.6)):
             h.slab(at(turn, c, 0.8, 0.09), (w, 0.3, 0.26), "stone", rng.uniform(0.15, 0.4), 0.2, turn)
-    wall(h, rng, 0.8, 0.72, 0.1, top, 0.29, widths=(0.36, 0.56), corners=(0.5, 0.3), chamfer=0.14)
+    low, high = 0.8, 1.84  # the rune stones sit between these
+    for z0, z1, inset in ((0.1, low, 0), (low, high, 0.38), (high, top, 0)) if path == "pierce" else ((0.1, top, 0),):
+        wall(h, rng, face(z0), face(z1), z0, z1, 0.29, widths=(0.36, 0.56), corners=(0.5, 0.3), chamfer=0.14, inset=inset)
     # A door in front, a window on the other sides.
     h.slab((0, -0.77, 0.33), (0.36, 0.12, 0.62), "wood", 0.3, 0.05)
     h.slab((0, -0.81, 0.69), (0.54, 0.2, 0.15), "stone", 0.8, 0.12)
-    for turn in turns[1:]:
+    for turn in turns[1:] if path != "pierce" else ():  # the rune needs the room
         z = top - 0.5
         h.slab(at(turn, 0, face(z) - 0.04, z), (0.1, 0.12, 0.4), "iron", 0.2, 0.05, turn)
     # The wider top: a ledge and three teeth a side.
@@ -57,6 +60,11 @@ def keep(level, path=None):
         verts = [at(turn, c, 0.99 - 0.13 * min(1, r / rows * 2.2), z - tall * r / rows - (0.1 if r == rows and c == 0 else 0)) for r in range(rows + 1) for c in (-half, 0, half)]
         h.add(verts, [[a, a + 3, a + 4, a + 1] for r in range(rows) for a in (r * 3, r * 3 + 1)], "cloth", 0.5)
         h.tube(at(turn, -half - 0.05, 0.99, z), at(turn, half + 0.05, 0.99, z), 0.022, 0.022, "wood", 0.3, 6)
+    for turn, c in ((turns[0], 0.53), (turns[3], -0.53)):
+        h.tube(at(turn, c, face(0.5) - 0.02, 0.44), at(turn, c, 0.9, 0.62), 0.024, 0.036, "wood", 0.3, 6)
+        h.tube(at(turn, c, 0.895, 0.6), at(turn, c, 0.915, 0.69), 0.045, 0.06, "iron", 0.4, 7)
+        x, y, z = at(turn, c, 0.915, 0.7)
+        flames.append([x, z, y])
     if level in (2, 3) or path == "volley":
         for turn in turns if level > 2 else (turns[0], turns[3]):
             banner(turn, wall_top + 0.02, 0.62 if level == 2 else 0.8, 0.36)
@@ -66,13 +74,12 @@ def keep(level, path=None):
         h.tube((x, y, wall_top), (x, y, wall_top + 0.8), 0.32, 0.30, "stone", 0.55, 10)
         h.tube((x, y, wall_top + 0.74), (x, y, wall_top + 1.6), 0.44, 0.02, "slate", 0.6, 10)
     if path == "pierce":
-        # Carved runes: straight strokes of our own, one to each side of the wall.
+        # A big rune cut into one dressed stone on each side: straight strokes of our own, lit from inside.
         strokes = [[(0, 0, 0, 1), (0, 0.9, 0.45, 0.6), (0, 0.45, 0.45, 0.15)], [(0, 0, 0, 1), (0.5, 0, 0.5, 1), (0, 0.65, 0.5, 0.35)],
                    [(0.25, 0, 0.25, 1), (0, 0.7, 0.25, 1), (0.5, 0.7, 0.25, 1), (0, 0.25, 0.5, 0.25)], [(0, 0, 0.5, 0.5), (0.5, 0.5, 0, 1), (0.5, 0, 0.5, 1)]]
         for side, turn in enumerate(turns):
-            for x0, z0, x1, z1 in strokes[side]:
-                spot = lambda x, z: at(turn, (x - 0.25) * 0.8, face(z) + 0.02, z)
-                glow.tube(spot(x0, 1.0 + z0 * 0.5), spot(x1, 1.0 + z1 * 0.5), 0.026, 0.026, "glow", 0.5, 4)
+            lines = [((x0 - 0.25) * 0.86, (z0 - 0.5) * 0.76, (x1 - 0.25) * 0.86, (z1 - 0.5) * 0.76) for x0, z0, x1, z1 in strokes[side]]
+            cuts.append(carve(h, rng, lines, (0.374, (high - low) / 2 - 0.006), 0.06, 0.15, 0.22, lambda x, deep, z: at(turn, x, face(1.32) + 0.03 - deep, 1.32 + z)))
         # Iron thorns on the corners, the first sign that something else moved in.
         for x, y in ((-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8)):
             h.tube((x, y, wall_top + 0.3), (x * 0.96, y * 0.96, wall_top + 0.95), 0.075, 0.004, "iron", 0.5, 6)
@@ -82,7 +89,10 @@ def keep(level, path=None):
             for c in (-0.56, 0.56):  # the banner hangs between them
                 h.slab(at(turn, c, 0.985, wall_top + 0.21), (0.58, 0.06, 0.46), "wood", rng.uniform(0.4, 0.7), 0.1, turn, 0.18)
                 h.tube(at(turn, c, 0.74, top - 0.56), at(turn, c, 1.18, top - 0.16), 0.06, 0.004, "wood", 0.8, 6)
-    return h, glow, {"deck": wall_top + 0.215, "flames": []}
+    if cuts:
+        write_light(f"{OUT}/keep4-pierce-glow.bin", [part for glow, _ in cuts for part in glow])
+        write_light(f"{OUT}/keep4-pierce-spill.bin", [part for _, spill in cuts for part in spill])
+    return h, Heap(), {"deck": wall_top + 0.215, "flames": flames}
 
 def cannon(level):
     """A low round bastion, so it never looks like the keep: the gun is what you see."""

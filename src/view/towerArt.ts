@@ -11,6 +11,7 @@
 import { Color3, Vector3, Mesh, MeshBuilder, type Scene, type StandardMaterial } from "../core/babylon";
 import { TOWERS, TOWER_KINDS, statsOf, type PathId, type TowerKind } from "../config/gameData";
 import type { ModelFiles } from "./modelFiles";
+import { ADD } from "./fires";
 import { Copies } from "./models";
 import { makePlots, type Ground } from "./plots";
 
@@ -132,6 +133,9 @@ export class TowerArt {
   /** By look: "bolt1", "bolt4-volley", … */
   private readonly walls: Record<string, Copies>;
   private readonly runes: Record<string, Copies>;
+  /** Light that carved runes throw on their own wall. */
+  private readonly spills: Record<string, Copies>;
+  private readonly spill: StandardMaterial;
   /** Plain blocks hidden inside each tower. They throw the shadow, which saves thousands of triangles. */
   private readonly shades: Record<string, Copies>;
   private readonly people = new Map<string, Copies>();
@@ -172,8 +176,16 @@ export class TowerArt {
     const runes = glowing("runes", "#7fd8ff");
     const embers = glowing("embers", "#ff7a1f");
     const sparks = glowing("sparks", "#a9b8ff");
+    // Runes cut into stone: bright at the bottom of the cut, and their light lies on the stone around it.
+    const cuts = glowing("cuts", "#ffffff");
+    this.spill = glowing("spill", "#ffffff");
+    this.spill.alphaMode = ADD;
+    this.spill.alpha = 0.99; // anything below 1 makes it mix at all
+    this.spill.disableDepthWrite = true;
+    this.spill.zOffset = -2; // it lies right on the stone
+    this.spills = { "bolt4-pierce": files.model("keep4-pierce-spill", this.spill, false) };
     this.runes = {
-      "bolt4-pierce": files.model("keep4-pierce-glow", runes, false),
+      "bolt4-pierce": files.model("keep4-pierce-glow", cuts, false),
       cannon3: files.model("cannon3-glow", embers, false),
       ...Object.fromEntries([2, 3, 4].map((level) => [`mage${level}-fire`, files.model(`mage${level}-fire-glow`, embers, false)])),
       "mage4-ice": files.model("mage4-ice-glow", runes, false),
@@ -207,6 +219,7 @@ export class TowerArt {
 
   /** Ice shines a little by itself, more so in the dark. */
   setMood(fire: number): void {
+    this.spill.emissiveColor.setAll(Math.min(1, 0.55 + fire * 0.4));
     this.ice.emissiveColor.set(0.18 + fire * 0.2, 0.26 + fire * 0.24, 0.34 + fire * 0.26);
   }
 
@@ -230,7 +243,7 @@ export class TowerArt {
     const look = `${level}${path ? `-${path}` : ""}`;
     const info = this.info[BUILDING[kind]]![look]!;
     this.plots[kind === "mage" && path ? (path as Ground) : kind].next().position.set(x, 0.03, z);
-    for (const copies of [this.walls, this.shades, this.runes]) {
+    for (const copies of [this.walls, this.shades, this.runes, this.spills]) {
       const part = copies[kind + look]?.next();
       part?.position.set(x, y, z);
       part?.scaling.set(slimOf(kind), LOW[kind], slimOf(kind));
@@ -238,7 +251,7 @@ export class TowerArt {
       if (kind === "wall" && part) part.rotation.y = (Math.abs(Math.round(x * 3 + z * 7)) % 4) * (Math.PI / 2);
     }
     info.flames.forEach(([fx, fy, fz], i) => {
-      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: false, isFlame: true, seed: id * 7 + i, size: path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: path === "fire" ? 1.1 - level * 0.2 : 1 });
+      this.glows.push({ x: x + fx * SLIM, y: y + fy * LOW[kind], z: z + fz * SLIM, isMagic: false, isFlame: true, seed: id * 7 + i, size: kind === "bolt" ? 0.8 : path === "fire" && level === 4 && i > 3 ? 1.5 : 1, glare: kind === "bolt" ? 0.5 : path === "fire" ? 1.1 - level * 0.2 : 1 });
     });
 
     if (kind === "wall") return;
