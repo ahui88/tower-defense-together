@@ -6,7 +6,7 @@ import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, hasBoss, hasFlyers
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
-import { CODE_LENGTH, CODE_LETTERS, cleanName, isCode, type ToRelay } from "./net/protocol";
+import { CODE_LENGTH, CODE_LETTERS, SPEEDS, cleanName, isCode, type ToRelay } from "./net/protocol";
 import { Session, type Socket } from "./net/session";
 import { Match } from "./sim/match";
 import { centerOf, traceRoute, type Spot as Place } from "./sim/paths";
@@ -372,7 +372,7 @@ function place(at: Spot, isQuiet: boolean): void {
 }
 
 function toggleSpeed(): void {
-  const next = speed === 1 ? 2 : 1;
+  const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
   if (session) session.tell({ t: "speed", speed: next } satisfies ToRelay);
   else speed = next;
 }

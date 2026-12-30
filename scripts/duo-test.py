@@ -77,6 +77,8 @@ async def main():
         check("and to the same match", *(await same(a, b)))
         await a.keyboard.press("f"); await b.wait_for_timeout(500)
         check("speed is shared", await b.evaluate("game.speed") == 2)
+        await a.keyboard.press("f"); await b.wait_for_timeout(500)
+        check("triple speed too", await b.evaluate("game.speed") == 3)
         await b.wait_for_function("game.sim.isOver", timeout=400000)
         await a.wait_for_selector(".cover.end:not([hidden])"); await b.wait_for_selector(".cover.end:not([hidden])")
         await a.screenshot(path=f"{OUT}/d5-end.png")

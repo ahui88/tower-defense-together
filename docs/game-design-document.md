@@ -88,7 +88,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 - Lives are shared: 20, plus 10 for the second player.
 - Gold is personal, and can be given to a teammate. **An enemy's gold goes to the player whose gate it came through, whoever stops it,** so covering for a friend never steals from them.
 - A wave starts early only when everyone present is ready.
-- Pause and double speed count for both players. Either one can change them.
+- Pause and speed count for both players. Either one can change them.
 - If someone drops out, their towers keep fighting, their kill gold goes to the teammate, and the teammate may build in their lane. They can rejoin by the same link.
 
 _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit afterwards: gold by lane, 10 extra lives, shared pause and speed._
@@ -206,7 +206,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 - The first wave waits until you call it.
 - Runners first appear in wave 3, Flyers in 4, 7 and 9, Brutes in wave 5. Warlords come in 5 and 10.
 
-**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden; click him and then the ground to move him. Space calls the next wave. F switches between normal and double speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
+**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden; click him and then the ground to move him. Space calls the next wave. F goes through normal, double and triple speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
 
 **Done when**
 - You can play all 10 waves, and win or lose, on the live link.

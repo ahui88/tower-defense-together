@@ -4,7 +4,7 @@
 
 import { TOWERS, TOWER_KINDS } from "../src/config/gameData";
 import { MAX_PLAYERS, isMapId, type MapId } from "../src/config/maps";
-import { cleanName, type FromRelay, type LoggedTurn, type Seat, type ToRelay } from "../src/net/protocol";
+import { SPEEDS, cleanName, type FromRelay, type LoggedTurn, type Seat, type ToRelay } from "../src/net/protocol";
 import type { Command } from "../src/sim/sim";
 
 export interface Connection {
@@ -170,7 +170,7 @@ export class Room {
         return;
       }
       case "speed":
-        if (!this.isPlaying || (message.speed !== 1 && message.speed !== 2)) return;
+        if (!this.isPlaying || !SPEEDS.includes(message.speed)) return;
         this.speed = message.speed;
         return this.tellState(seat);
       case "pause":
@@ -213,7 +213,7 @@ export class Room {
     this.players.forEach((_, seat) => this.tellMatch(seat));
   }
 
-  /** Call this every TURN_MS / 2. At normal speed every second call makes a turn. */
+  /** Call this every TURN_MS / 2. At normal speed every second call makes a turn, and at triple speed three turns come in every two calls. */
   pulse(): void {
     const now = this.now();
     for (const [connection, guard] of [...this.guards]) {
@@ -223,7 +223,12 @@ export class Room {
     }
     this.endIfSeen();
     this.beat += 1;
-    if (!this.isPlaying || this.paused || (this.speed === 1 && this.beat % 2 === 1)) return;
+    if (!this.isPlaying || this.paused) return;
+    const due = Math.floor((this.beat * this.speed) / 2) - Math.floor(((this.beat - 1) * this.speed) / 2);
+    for (let i = 0; i < due; i++) this.turn();
+  }
+
+  private turn(): void {
     if (this.next >= MAX_TURNS || !this.players.some((p) => p.connection)) return;
     const n = this.next++;
     const c = this.waiting;

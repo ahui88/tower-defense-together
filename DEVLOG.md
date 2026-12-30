@@ -4,6 +4,20 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-30: Triple speed
+
+**Asked (Anthony):** a 3× speed option.
+
+**Built**
+- The speed button and `F` go 1×, 2×, 3× and back. Online it counts for both players, as before.
+- The relay hands out turns every 50 ms at most. At 3× it sends two turns, then one, then two, so three arrive in the time of one.
+- Anthony also asked for Cannons to hit only ground enemies. They already did: their aim and their blast both skip Flyers.
+
+**Learned (concepts)**
+- *Faster, not bigger, steps:* at 3× the game plays three times as many small steps instead of longer ones. So a match has the same result at every speed.
+
+---
+
 ## 2026-12-30: A splash screen
 
 **Asked (Jon):** a splash screen with a logo made from the head with sunglasses on his character sheet, ringed in colors, with the name in large letters to its right. Jon approved a picture first.

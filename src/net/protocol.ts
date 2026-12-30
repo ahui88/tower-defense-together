@@ -9,6 +9,8 @@ import type { Command } from "../sim/sim";
 
 export const TICKS_PER_TURN = 2;
 export const TURN_MS = 100;
+/** How fast a match can run. The speed button goes through them in this order. */
+export const SPEEDS = [1, 2, 3];
 /** How often everyone reports a fingerprint, in turns. */
 export const CHECK_EVERY = 50;
 

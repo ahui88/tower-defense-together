@@ -160,6 +160,20 @@ describe("two players", { timeout: 60_000 }, () => {
     settle([a, b]);
   });
 
+  it.each([[2, 200], [3, 300]])("play at %d× speed, in step", (speed, ticks) => {
+    const { a, b } = startTwo();
+    a.session.tell({ t: "speed", speed });
+    pass(1000, [a, b], shop([a, b]));
+    const before = b.session.match!.sim.tick;
+    pass(5000, [a, b], shop([a, b]));
+    expect(Math.abs(b.session.match!.sim.tick - before - ticks)).toBeLessThan(12);
+    a.session.tell({ t: "speed", speed: 4 }); // not one of ours
+    pass(500, [a, b]);
+    expect(a.session.speed).toBe(speed);
+    settle([a, b]);
+    expect(a.seen.resyncs + b.seen.resyncs).toBe(0);
+  });
+
   it("share pause and speed", () => {
     const { a, b } = startTwo();
     b.session.tell({ t: "speed", speed: 2 });
