@@ -4,6 +4,19 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-30: A splash screen
+
+**Asked (Jon):** a splash screen with a logo made from the head with sunglasses on his character sheet, ringed in colors, with the name in large letters to its right. Jon approved a picture first.
+
+**Built**
+- The logo shows over the blurred live map when the page opens. Any key, click or tap opens the map menu.
+- An invitation link skips it, so a friend still lands on the name box. Leaving a match goes to the menu, not back to the splash.
+- The logo is one 90 KB picture. The big originals are in `art/splash/`.
+
+**Not tested:** a real phone.
+
+---
+
 ## 2026-12-30: A shorter Cloudflare address
 
 **Asked (Jon):** the Cloudflare address becomes https://tdt.semperninjai.workers.dev. GitHub Pages hasn't changed. The co-op server's allowed list has both the new and the old address. Browsers remember a player's settings per address, so they start fresh on the new one.

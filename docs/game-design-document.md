@@ -42,6 +42,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Live** since 2026-12-27 |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
+| Splash screen | The logo over the live map when the page opens. Any key, click or tap opens the menu. An invitation link skips it | Added 2026-12-30 (Jon) |
 | Light | Day, evening, storm or night: a surprise each match, or chosen in the menu. Only the look changes | **Live** since 2026-12-27 |
 | Online play | Friends join by link in a browser, through a small relay server | **Decided** 2026-12-25 |
 | Players | 1 to 4; solo uses the same rules | **Decided** 2026-12-25 |

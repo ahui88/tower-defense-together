@@ -56,6 +56,9 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .float { position: absolute; transform: translate(-50%, -50%); font-weight: 800; font-size: 14px; color: #ffe27a; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
 
 .cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: safe center; background: rgba(43, 34, 51, .45); pointer-events: auto; padding: 14px; overflow: auto; }
+#hud .splash { width: 100%; border: 0; align-content: center; gap: min(3vh, 26px); color: #fff8e8; font-weight: 700; font-size: 18px; text-shadow: 0 2px 4px var(--ink); background: radial-gradient(circle, rgba(255, 226, 140, .35), rgba(43, 34, 51, .65) 70%); backdrop-filter: blur(7px); }
+#hud:has(.splash:not([hidden])) :is(.top, .bottom) { visibility: hidden; }
+.splash img { width: min(92vw, 1000px, 145vh); height: auto; }
 .cover .panel { width: min(560px, 100%); padding: 22px 26px; }
 .cover h1 { margin: 0 0 6px; font-size: 28px; }
 .cover p { margin: 0 0 10px; }

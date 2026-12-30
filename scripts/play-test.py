@@ -38,6 +38,9 @@ async def main():
             await page.mouse.up(); await page.wait_for_timeout(400)
 
         await shot("1-start")
+        check("the splash screen comes first", await page.is_visible(".splash") and not await page.is_visible(".start"))
+        await page.keyboard.press("Space")
+        check("any key opens the menu", await page.is_visible(".start") and not await page.is_visible(".splash"))
         await page.click('.start [data-map="spiral"]'); await page.wait_for_timeout(600)
         await shot("1-spiral")
         await page.click('.start [data-map="switchback"]')
@@ -119,7 +122,7 @@ async def main():
         phone.on("pageerror", lambda e: errors.append("phone: " + str(e)))
         await phone.goto(URL); await phone.wait_for_function("window.game"); await phone.wait_for_timeout(1000)
         await phone.screenshot(path=f"{OUT}/7-phone-start.png")
-        await phone.tap('.start [data-map="open"]'); await phone.tap(".alone"); await phone.tap('[data-kind="bolt"]')
+        await phone.tap(".splash"); await phone.tap('.start [data-map="open"]'); await phone.tap(".alone"); await phone.tap('[data-kind="bolt"]')
         s = await phone.evaluate("game.screenOf(9, 13)")
         await phone.touchscreen.tap(s["x"], s["y"]); await phone.wait_for_timeout(400)
         await phone.screenshot(path=f"{OUT}/8-phone-ghost.png")
