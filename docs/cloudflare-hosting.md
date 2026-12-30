@@ -1,6 +1,6 @@
 # Hosting the game on Cloudflare too
 
-GitHub Pages stays the main address: https://ahui88.github.io/tower-defense-together/. The second address is https://tower-defense-together.semperninjai.workers.dev, in Jon's Cloudflare account. It serves the same build, first published 2026-12-27. Neither depends on the other.
+GitHub Pages stays the main address: https://ahui88.github.io/tower-defense-together/. The second address is https://tdt.semperninjai.workers.dev, in Jon's Cloudflare account. It serves the same build. Until 2026-12-30 it was https://tower-defense-together.semperninjai.workers.dev. Neither depends on the other.
 
 This is only the game's files. The server that connects two players is separate; see [`relay-setup.md`](relay-setup.md).
 
@@ -13,7 +13,7 @@ npm install
 npm run deploy:cloudflare
 ```
 
-The first time, `npx wrangler@4 login` opens the browser to sign in. The command prints the address. In another account it is `https://tower-defense-together.YOUR-NAME.workers.dev`.
+The first time, `npx wrangler@4 login` opens the browser to sign in. The command prints the address. In another account it is `https://tdt.YOUR-NAME.workers.dev`.
 
 ## Publish by itself on every push to `main`
 
@@ -33,4 +33,4 @@ The relay only answers websites it knows. The Cloudflare address is already in `
 
 ## Turning it off
 
-Delete the `tower-defense-together` Worker in Cloudflare and the two secrets on GitHub. GitHub Pages is not affected.
+Delete the `tdt` Worker in Cloudflare and the two secrets on GitHub. GitHub Pages is not affected.
