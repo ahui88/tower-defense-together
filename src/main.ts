@@ -764,7 +764,7 @@ if (room) {
   hud.askName(room, memory.read("name"));
 } else {
   hud.askName(null, memory.read("name")); // fills in the name for later
-  hud.show("start");
+  hud.show("splash"); // only when the page opens; an invitation goes straight to the name
 }
 window.addEventListener("resize", resize);
 stage.engine.runRenderLoop(() => frame(performance.now()));

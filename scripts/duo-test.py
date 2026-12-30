@@ -32,7 +32,7 @@ async def main():
             return page
         a, b = await window(), await window()
         await a.goto(URL); await a.wait_for_function("window.game")
-        await a.click(".friends"); await a.fill(".name input", "Ann"); await a.keyboard.press("Enter")
+        await a.click(".splash"); await a.click(".friends"); await a.fill(".name input", "Ann"); await a.keyboard.press("Enter")
         await a.wait_for_selector(".seats li")
         link = await a.input_value(".invite input")
         check("a link to share", "#room=" in link, link)

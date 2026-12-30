@@ -1,6 +1,7 @@
 // HUD: the numbers, buttons and messages on top of the game.
 
 import "./style.css";
+import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
 import { BURN_BEAT, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
@@ -116,6 +117,10 @@ export class Hud {
           </button>`).join("")}
         <button class="call panel"><span></span><small></small></button>
       </div>
+      <button class="cover splash" hidden>
+        <img src="${splashLogo}" width="1500" height="739" alt="Tower Defense Together" />
+        <span class="mouse-only">Press any key or click to start</span><span class="touch-only">Tap to start</span>
+      </button>
       <div class="cover start"><div class="panel">
         <h1>Tower Defense Together</h1>
         <p>Enemies walk from the gate to your core. Stop them with towers.</p>
@@ -178,6 +183,12 @@ export class Hud {
     on(".call", actions.call);
     on(".speed", actions.toggleSpeed);
     on(".pause", actions.togglePause);
+    on(".splash", () => this.show("start"));
+    window.addEventListener("keydown", (event) => {
+      if (this.find(".splash").hidden || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault(); // Space or Enter would also press the button
+      this.show("start");
+    });
     on(".alone", actions.playAlone);
     for (const id of ["any", ...MOOD_IDS] as const) on(`[data-light=${id}]`, () => actions.chooseLight(id));
     on(".friends", () => this.askName(null));
@@ -445,8 +456,8 @@ export class Hud {
   }
 
   /** Shows one full-screen card, or none. */
-  show(cover: "start" | "name" | "lobby" | "notice" | "end" | null): void {
-    for (const name of ["start", "name", "lobby", "notice", "end"]) this.find(`.cover.${name}`).hidden = name !== cover;
+  show(cover: "splash" | "start" | "name" | "lobby" | "notice" | "end" | null): void {
+    for (const name of ["splash", "start", "name", "lobby", "notice", "end"]) this.find(`.cover.${name}`).hidden = name !== cover;
     if (cover !== null) this.showPaused(null);
   }
 
