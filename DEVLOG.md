@@ -4,6 +4,12 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-30: A shorter Cloudflare address
+
+**Asked (Jon):** the Cloudflare address becomes https://tdt.semperninjai.workers.dev. GitHub Pages hasn't changed. The co-op server's allowed list has both the new and the old address. Browsers remember a player's settings per address, so they start fresh on the new one.
+
+---
+
 ## 2026-12-29: A simpler Cannon, Mage and Wall
 
 **Asked (Jon):** give the other three towers the simple look of the archer tower, check them for clipping and put them live. This replaces the cracked, split and floating Mage's towers Anthony chose on 2026-12-26.

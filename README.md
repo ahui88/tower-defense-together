@@ -2,7 +2,7 @@
 
 A co-op tower defense in the browser, in the spirit of the Warcraft III custom maps. Defend a river, or take the open field and raise your own maze from cheap walls. Play alone or with a friend.
 
-**Play:** https://ahui88.github.io/tower-defense-together/ (also on [Cloudflare](https://tower-defense-together.semperninjai.workers.dev))
+**Play:** https://ahui88.github.io/tower-defense-together/ (also on [Cloudflare](https://tdt.semperninjai.workers.dev))
 
 **Now:** Milestone 1. Three maps, ten waves, and two players online once the [relay is set up](docs/relay-setup.md). See the [Game Design Document](docs/game-design-document.md) for the plan.
 
