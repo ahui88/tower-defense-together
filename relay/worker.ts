@@ -9,12 +9,15 @@ interface Env {
   ROOMS: DurableObjectNamespace<RoomObject>;
   /** Websites that may use this relay, separated by spaces. */
   ALLOWED_ORIGINS: string;
+  /** A fingerprint of this relay's code, so publishing can skip a relay that hasn't changed. */
+  BUILD?: string;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/") return new Response("The relay is running.");
+    if (url.pathname === "/build") return new Response(env.BUILD ?? "");
     const code = /^\/room\/([^/]+)$/.exec(url.pathname)?.[1] ?? "";
     if (!isCode(code)) return new Response("No such room", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only", { status: 426 });
