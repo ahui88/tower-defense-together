@@ -78,6 +78,9 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .light { border: 0; padding: 0; margin: 12px 0 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .light legend { float: left; font-weight: 600; margin-right: 6px; }
 .light button { padding: 5px 11px; border-radius: 8px; border: 2px solid var(--line); background: #fffdf6; } .light button[aria-pressed=true] { border-color: #2f6fe0; background: #e9f1ff; }
 .invite { display: flex; gap: 8px; margin-bottom: 10px; } .invite input { margin: 0; } .invite .play.copy { font-size: 14px !important; padding: 6px 12px; white-space: nowrap; }
+.name .code { margin-top: 12px; } .name .code input { text-transform: uppercase; } .code input::placeholder { opacity: .45; }
+.cover .code-help { margin: 6px 0 0; font-size: 14px; } .code-help.bad { color: var(--bad); font-weight: 600; }
+.room-code b { font: 700 18px/1 ui-monospace, monospace; letter-spacing: 1px; user-select: text; -webkit-user-select: text; pointer-events: auto; }
 .seats { margin: 0 0 12px; padding-left: 22px; } .seats li:nth-child(1)::marker { color: #2f6fe0; font-weight: 800; } .seats li:nth-child(2)::marker { color: #c96500; font-weight: 800; }
 .partner { padding: 5px 8px 5px 12px; display: flex; gap: 10px; align-items: center; min-height: 42px; font-weight: 600; }
 .partner .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }

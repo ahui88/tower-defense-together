@@ -6,7 +6,7 @@ import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, hasBoss, hasFlyers
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
-import { CODE_LENGTH, CODE_LETTERS, SPEEDS, cleanName, isCode, type ToRelay } from "./net/protocol";
+import { CODE_LENGTH, CODE_LETTERS, SPEEDS, cleanName, isCode, readCode, type ToRelay } from "./net/protocol";
 import { Session, type Socket } from "./net/session";
 import { Match } from "./sim/match";
 import { centerOf, traceRoute, type Spot as Place } from "./sim/paths";
@@ -174,18 +174,25 @@ function secret(length: number, letters: string): string {
 
 const linkTo = (code: string) => `${location.href.split("#")[0]}#room=${code}`;
 
-function meet(typed: string): void {
+/** @param code from a friend, or empty to use the room in the link or open a new one */
+function meet(typed: string, code = ""): void {
+  if (code.trim()) {
+    const read = readCode(code);
+    if (!read) return hud.refuseCode();
+    room = read;
+  }
   const name = cleanName(typed);
   memory.write("name", name);
   let isNew = room === null;
+  isGuest = !isNew;
   room ??= secret(CODE_LENGTH, CODE_LETTERS);
   history.replaceState(null, "", linkTo(room));
   // Remembered per room, so reopening the link gives you your own seat back.
   const token = memory.read(`seat-${room}`) || secret(24, CODE_LETTERS);
   memory.write(`seat-${room}`, token);
-  const code = room;
+  const address = `${relay}/room/${room}`;
   session?.close();
-  session = new Session(() => new WebSocket(`${relay}/room/${code}`) as unknown as Socket, { name, token, version: __VERSION__, get isEasy() { return isEasy; } }, {
+  session = new Session(() => new WebSocket(address) as unknown as Socket, { name, token, version: __VERSION__, get isEasy() { return isEasy; } }, {
     onLobby: () => {
       // The room's creator brings the map they picked in the menu.
       if (isNew && session!.map !== map) session!.tell({ t: "map", map });
@@ -227,9 +234,11 @@ function meet(typed: string): void {
   showLobby();
 }
 let here: boolean[] = [];
+/** Came with a link or a code, so someone should be there already. */
+let isGuest = false;
 
 function showLobby(): void {
-  if (session && room) hud.updateLobby(linkTo(room), session.seats, session.you, session.map);
+  if (session && room) hud.updateLobby(linkTo(room), room, isGuest, session.seats, session.you, session.map);
 }
 
 function startTogether(): void {

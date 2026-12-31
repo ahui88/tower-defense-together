@@ -4,6 +4,12 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-31: Join with a code
+
+**Asked (Anthony):** join by code. Every room already had an 8-character code inside its link. The lobby now shows it, and **Play with a friend** has a box to type it in. Small letters, spaces, dashes and a pasted link all work. The code has no I, L, O, 0 or 1, because they are easy to mix up.
+
+---
+
 ## 2026-12-30: Online play, and two fixes for uneven teams
 
 **Asked (Anthony):** put the relay online, close a gate when its player leaves, and let each player choose Normal or Easy.

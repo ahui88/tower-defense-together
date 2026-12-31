@@ -5,7 +5,7 @@ import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
 import { BURN_BEAT, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
-import type { RefusalReason, Seat } from "../net/protocol";
+import { showCode, type RefusalReason, type Seat } from "../net/protocol";
 import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
 
 export interface HudActions {
@@ -27,7 +27,7 @@ export interface HudActions {
   chooseEasy(isEasy: boolean): void;
   playAlone(): void;
   /** Opens a new room, or joins the one in the link. */
-  meet(name: string): void;
+  meet(name: string, code: string): void;
   startTogether(): void;
   give(): void;
   playAgain(): void;
@@ -160,12 +160,15 @@ export class Hud {
       <div class="cover name" hidden><form class="panel">
         <h1></h1>
         <label>Your name <input maxlength="16" autocomplete="nickname" spellcheck="false" /></label>
+        <label class="code">Room code <input maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" aria-describedby="code-help" /></label>
+        <p class="code-help" id="code-help" role="status"></p>
         <div class="row"><button class="play">Continue</button><button type="button" class="play second leave">Back</button></div>
       </form></div>
       <div class="cover lobby" hidden><div class="panel">
         <h1>Playing together</h1>
         <p class="status" role="status"></p>
         <div class="invite"><input readonly aria-label="Link for your friend" /><button class="play second copy">Copy link</button></div>
+        <p class="room-code">Or tell them the code: <b></b></p>
         <ol class="seats"></ol>
         <div class="maps">${MAP_IDS.map((map) => `
           <button class="map" data-map="${map}"><img alt="" src="${drawMap(map, 2)}" /><b>${MAPS[map].name}</b></button>`).join("")}
@@ -211,8 +214,9 @@ export class Hud {
     for (const map of MAP_IDS) on(`.map[data-map=${map}]`, () => actions.chooseMap(map));
     this.find(".name form").addEventListener("submit", (event) => {
       event.preventDefault();
-      actions.meet(this.nameBox.value);
+      actions.meet(this.nameBox.value, this.codeBox.value);
     });
+    this.codeBox.addEventListener("input", () => this.explainCode());
     on(".copy", async () => {
       const box = this.find(".invite input") as HTMLInputElement;
       box.select();
@@ -241,6 +245,10 @@ export class Hud {
       if (action === "sell") actions.sell();
       if (action === "close") actions.deselect();
     });
+  }
+
+  private get codeBox(): HTMLInputElement {
+    return this.find(".code input") as HTMLInputElement;
   }
 
   private get nameBox(): HTMLInputElement {
@@ -497,19 +505,36 @@ export class Hud {
   askName(room: string | null, known = this.nameBox.value): void {
     this.set(".name h1", room ? "Join your friend" : "Play with a friend");
     this.nameBox.value = known;
+    this.codeBox.value = "";
+    this.find(".code").hidden = this.find(".code-help").hidden = room !== null;
+    this.explainCode();
     this.show("name");
     this.nameBox.focus();
   }
 
-  updateLobby(link: string, seats: readonly Seat[], you: number, map: MapId): void {
+  private explainCode(): void {
+    const isJoining = this.codeBox.value.trim() !== "";
+    this.find(".code-help").classList.remove("bad");
+    this.set(".code-help", isJoining ? "" : "Got a code from a friend? Type it here. Leave it empty to open a new room.");
+    this.set(".name .play:not(.leave)", !this.find(".code").hidden && !isJoining ? "Open a room" : "Join");
+  }
+
+  refuseCode(): void {
+    this.find(".code-help").classList.add("bad");
+    this.set(".code-help", "That code doesn't look right. It has 8 letters and numbers, like ABCD-2345, and never I, L, O, 0 or 1.");
+    this.codeBox.focus();
+  }
+
+  updateLobby(link: string, code: string, isGuest: boolean, seats: readonly Seat[], you: number, map: MapId): void {
     (this.find(".invite input") as HTMLInputElement).value = link;
+    this.set(".room-code b", showCode(code));
     this.find(".seats").replaceChildren(...seats.map((seat, i) => {
       const item = document.createElement("li");
       item.textContent = seat.name + (i === you ? " (you)" : "") + (seat.isEasy ? " · Easy" : ""); // other people's text, so never as HTML
       return item;
     }));
     const isFull = seats.length > 1;
-    this.set(".lobby .status", seats.length === 0 ? "Connecting…" : isFull ? "Everyone's here. Either of you can start." : "Send this link to a friend. The match starts when you both are here.");
+    this.set(".lobby .status", seats.length === 0 ? "Connecting…" : isFull ? "Everyone's here. Either of you can start." : isGuest ? "Nobody else is in this room right now. Check the code with your friend, or wait for them." : "Send this link to a friend. The match starts when you both are here.");
     (this.find(".together") as HTMLButtonElement).disabled = !isFull;
     this.markMap(map);
   }

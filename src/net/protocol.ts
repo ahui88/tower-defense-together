@@ -64,6 +64,15 @@ export const CODE_LENGTH = 8;
 export const isCode = (text: string) =>
   text.length === CODE_LENGTH && [...text].every((letter) => CODE_LETTERS.includes(letter));
 
+/** What someone typed or pasted: small letters, spaces and dashes are fine, and so is the whole link. */
+export function readCode(typed: string): string | null {
+  const code = (/#room=(.+)$/.exec(typed.trim())?.[1] ?? typed).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return isCode(code) ? code : null;
+}
+
+/** Two groups of four are easier to read out loud. */
+export const showCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
 /** Player names are other people's text: keep them short and free of control characters. */
 export const cleanName = (value: unknown) =>
   (typeof value === "string" ? value : "").replace(/[\p{C}\p{Z}]+/gu, " ").trim().slice(0, 16).trim() || "Player";

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Room, cleanCommand, type Connection } from "../../relay/room";
 import { serpentine } from "../bots/bots";
 import { replay } from "../sim/match";
-import { cleanName, isCode, type RefusalReason } from "./protocol";
+import { cleanName, isCode, readCode, showCode, type RefusalReason } from "./protocol";
 import { Session, type Socket } from "./session";
 
 /** A pretend network between one room and its players, with delay and cable cutting. */
@@ -349,5 +349,7 @@ describe("the door", () => {
     expect(isCode("ABCD2345")).toBe(true);
     expect(isCode("ABCD234O")).toBe(false);
     expect(isCode("abcd2345")).toBe(false);
+    for (const typed of ["ABCD2345", " abcd-2345 ", "abcd 2345", "https://example.com/game/#room=ABCD2345", showCode("ABCD2345")]) expect(readCode(typed)).toBe("ABCD2345");
+    for (const typed of ["", "ABCD", "ABCD-234O", "ABCD23456"]) expect(readCode(typed)).toBeNull();
   });
 });
