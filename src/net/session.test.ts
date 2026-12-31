@@ -46,7 +46,7 @@ class Net {
 
 function join(net: Net, name: string, version = "1", isEasy = false) {
   const seen = { refused: null as RefusalReason | null, resyncs: 0, lobbies: 0 };
-  const session = new Session(net.socket, { name, token: `${name}-secret-secret-secret`, version, isEasy }, {
+  const session = new Session(net.socket, { name, token: `${name}-secret-secret-secret`, version, isEasy, hero: "warden" }, {
     onLobby: () => (seen.lobbies += 1), onMatch: () => {}, onState: () => {}, onConnection: () => {},
     onRefused: (reason) => (seen.refused = reason), onResync: () => (seen.resyncs += 1),
   });
@@ -111,7 +111,7 @@ describe("two players", { timeout: 60_000 }, () => {
     const { a, b } = startTwo();
     expect(a.session.seats.map((s) => s.name)).toEqual(["Ann", "Ben"]);
     expect([a.session.you, b.session.you]).toEqual([0, 1]);
-    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false] });
+    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false], heroes: ["warden", "warden"] });
   });
 
   it("stay the same through a bad connection", () => {

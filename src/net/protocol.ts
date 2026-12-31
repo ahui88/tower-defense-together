@@ -4,6 +4,7 @@
 // puts everyone's commands in one order. Every computer plays the same turns, so every
 // computer has the same match, and the list of turns is all a returning player needs.
 
+import type { HeroId } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import type { Command } from "../sim/sim";
 
@@ -24,6 +25,7 @@ export interface Seat {
   isHere: boolean;
   /** Chose weaker enemies for their own gate. */
   isEasy: boolean;
+  hero: HeroId;
 }
 
 export interface MatchInfo {
@@ -31,12 +33,14 @@ export interface MatchInfo {
   map: MapId;
   players: number;
   easy: boolean[];
+  heroes: HeroId[];
 }
 
 export type ToRelay =
-  | { t: "hello"; name: string; token: string; version: string; isEasy: boolean }
+  | { t: "hello"; name: string; token: string; version: string; isEasy: boolean; hero: HeroId }
   | { t: "map"; map: MapId }
   | { t: "easy"; isEasy: boolean }
+  | { t: "hero"; hero: HeroId }
   | { t: "start" }
   | { t: "cmd"; c: Command }
   | { t: "speed"; speed: number }

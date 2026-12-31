@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, TOWERS, WARDEN, WAVES, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, statsOf, type EnemyKind, type HeroId, type PathId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
-import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful } from "../bots/bots";
+import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful, withWarden, type Plan } from "../bots/bots";
 import { replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
-import { Sim, footprintOf, type Command, type Enemy, type MatchSetup } from "./sim";
+import { Sim, footprintOf, type Command, type Enemy, type Hero, type MatchSetup } from "./sim";
 
 const build = (x: number, y: number, kind: "bolt" | "cannon" | "mage" = "bolt"): Command =>
   ({ type: "build", player: 0, kind, x, y });
@@ -443,7 +443,7 @@ describe("fixed roads", () => {
     for (const map of ["switchback", "spiral"] as const) for (const players of [1, 2]) {
       const sim = new Sim({ map, players });
       const { field } = sim;
-      sim.warden.down = 1e6;
+      for (const hero of sim.heroes) hero.down = 1e6;
       sim.step(Array.from({ length: players }, (_, player): Command => ({ type: "callWave", player })));
       const isRoad = (x: number, y: number) => field.ground[cellAt(field, Math.trunc(x / CELL), Math.trunc(y / CELL))] === ROAD;
       let straight = 0;
@@ -621,7 +621,7 @@ describe("walls and flyers", { timeout: 30_000 }, () => {
   it("flyers reach the core on every map, whatever the maze", () => {
     for (const map of MAP_IDS) for (const players of [1, 2]) {
       const sim = flight(map, players);
-      sim.warden.down = 1e6;
+      for (const hero of sim.heroes) hero.down = 1e6;
       const start = sim.tick;
       let isThrough = false;
       for (let i = 0; i < 1500 && !isThrough; i++) {
@@ -635,7 +635,7 @@ describe("walls and flyers", { timeout: 30_000 }, () => {
 
   it("sweep out over Switchback and back, and never leave the field", () => {
     const sim = flight("switchback");
-    sim.warden.down = 1e6;
+    for (const hero of sim.heroes) hero.down = 1e6;
     const flyer = sim.enemies[0]!;
     const { points, left } = sim.wayOf(flyer)!;
     expect(points.at(-1)!.y).toBeGreaterThan(27 * CELL);
@@ -675,22 +675,24 @@ describe("the Warden", { timeout: 30_000 }, () => {
   /** One enemy of a kind, right in front of the Warden, and no towers. */
   function duel(kind: EnemyKind, health = 100_000, level = 1, count = 1): Sim {
     const sim = rich({ map: "switchback", players: 1 });
-    for (let i = 1; i < level; i++) Object.assign(sim.warden, { level: i + 1, health: WARDEN.levels[i]!.health });
+    for (let i = 1; i < level; i++) Object.assign(sim.heroes[0]!, { level: i + 1, health: HEROES.warden.levels[i]!.health });
     sim.step([{ type: "callWave", player: 0 }]);
     for (let i = 0; i < 300 && sim.enemies.length < count; i++) sim.step();
     sim.enemies.length = count;
     const { points } = sim.field.walks[0]!;
     const leg = points.length - 2;
-    for (const e of sim.enemies) Object.assign(e, { kind, health, maxHealth: health, leg, walked: sim.post.y - points[leg]!.y });
+    for (const e of sim.enemies) Object.assign(e, { kind, health, maxHealth: health, leg, walked: sim.heroes[0]!.post.y - points[leg]!.y });
     return sim;
   }
 
   it("stands on the road in front of every core", () => {
     for (const map of MAP_IDS) for (const players of [1, 2]) {
-      const { post, field, warden } = new Sim({ map, players });
-      expect([warden.x, warden.y]).toEqual([post.x, post.y]);
-      const cell = Math.floor(post.y / CELL) * field.width + Math.floor(post.x / CELL);
-      expect(field.ground[cell], `${map} ${players}`).toBe(ROAD);
+      const { field, heroes } = new Sim({ map, players });
+      expect(heroes).toHaveLength(players);
+      for (const { x, y, post } of heroes) {
+        expect([x, y]).toEqual([post.x, post.y]);
+        expect(field.ground[cellAt(field, Math.floor(x / CELL), Math.floor(y / CELL))], `${map} ${players}`).toBe(ROAD);
+      }
     }
   });
 
@@ -705,7 +707,7 @@ describe("the Warden", { timeout: 30_000 }, () => {
     for (const [level, count] of [[1, 3], [2, 3], [4, 3]] as const) {
       const sim = duel("walker", 100_000, level, count);
       sim.step();
-      expect(sim.enemies.filter((e) => e.held > 0).length).toBe(Math.min(count, WARDEN.levels[level - 1]!.holds));
+      expect(sim.enemies.filter((e) => e.held > 0).length).toBe(Math.min(count, HEROES.warden.levels[level - 1]!.holds));
     }
   });
 
@@ -718,24 +720,24 @@ describe("the Warden", { timeout: 30_000 }, () => {
       if (sim.events.some((e) => e.type === "fall")) fell = sim.tick;
     }
     expect(fell).toBeGreaterThan(0);
-    for (let i = 0; i < WARDEN.downTicks - 1; i++) sim.step();
-    expect(sim.warden.down).toBe(1);
+    for (let i = 0; i < HERO.downTicks - 1; i++) sim.step();
+    expect(sim.heroes[0]!.down).toBe(1);
     sim.step();
-    expect(sim.warden).toMatchObject({ down: 0, health: WARDEN.levels[0]!.health, x: sim.post.x, y: sim.post.y });
+    expect(sim.heroes[0]!).toMatchObject({ down: 0, health: HEROES.warden.levels[0]!.health, x: sim.heroes[0]!.post.x, y: sim.heroes[0]!.post.y });
   });
 
-  it("is trained by anyone, for the listed price, five levels at most", () => {
+  it("is trained by their own player, for the listed price, five levels at most", () => {
     const sim = new Sim({ map: "switchback", players: 2 });
     sim.gold = [1000, 1000];
     sim.wave = 9;
-    // Both click at the same moment, and only one of them pays.
-    for (let level = 2; level < 8; level++) sim.step([{ type: "train", player: level % 2, level }, { type: "train", player: 1 - (level % 2), level }]);
-    expect(sim.warden.level).toBe(5);
-    expect(sim.warden.health).toBe(WARDEN.levels[4]!.health);
-    expect(2000 - sim.gold[0]! - sim.gold[1]!).toBe(WARDEN.levels.reduce((sum, l) => sum + l.cost, 0));
+    // A double click pays once.
+    for (let level = 2; level < 8; level++) sim.step([{ type: "train", player: 1, level }, { type: "train", player: 1, level }]);
+    expect(sim.heroes.map((hero) => hero.level)).toEqual([1, 5]);
+    expect(sim.heroes[1]!.health).toBe(HEROES.warden.levels[4]!.health);
+    expect(sim.gold).toEqual([1000, 1000 - HEROES.warden.levels.reduce((sum, l) => sum + l.cost, 0)]);
   });
 
-  const cellOf = (sim: Sim) => [Math.floor(sim.warden.x / CELL), Math.floor(sim.warden.y / CELL)] as const;
+  const cellOf = (sim: Sim, player = 0) => [Math.floor(sim.heroes[player]!.x / CELL), Math.floor(sim.heroes[player]!.y / CELL)] as const;
   const move = (x: number, y: number, player = 0): Command => ({ type: "move", player, x, y });
 
   it("goes where he is sent, around towers and never through them", () => {
@@ -743,7 +745,7 @@ describe("the Warden", { timeout: 30_000 }, () => {
     // One wall with a gap on the right, one with a gap on the left.
     sim.step([...Array.from({ length: 9 }, (_, i) => build(i * 2, 10)), ...Array.from({ length: 9 }, (_, i) => build(2 + i * 2, 16)), move(3, 5)]);
     let steps = 0;
-    while (sim.warden.x !== sim.post.x || sim.warden.y !== sim.post.y) {
+    while (sim.heroes[0]!.x !== sim.heroes[0]!.post.x || sim.heroes[0]!.y !== sim.heroes[0]!.post.y) {
       sim.step();
       expect(sim.towerAt(...cellOf(sim))).toBeUndefined();
       expect(++steps).toBeLessThan(600);
@@ -761,7 +763,7 @@ describe("the Warden", { timeout: 30_000 }, () => {
         if (sim.whyNotMove(x, y)) continue;
         sim.step([move(x, y, players - 1)]);
         for (let t = 0; t < 600; t++) sim.step();
-        expect(cellOf(sim), `${map} ${players}`).toEqual([x, y]);
+        expect(cellOf(sim, players - 1), `${map} ${players}`).toEqual([x, y]);
       }
     }
   });
@@ -769,19 +771,20 @@ describe("the Warden", { timeout: 30_000 }, () => {
   it("can always be sent back to where he started", () => {
     for (const map of MAP_IDS) for (const players of [1, 2]) {
       const sim = new Sim({ map, players });
-      const { home } = sim;
-      expect(sim.whyNotMove(Math.floor(home.x / CELL), Math.floor(home.y / CELL)), `${map} ${players}`).toBeNull();
+      for (const { home } of sim.heroes) expect(sim.whyNotMove(Math.floor(home.x / CELL), Math.floor(home.y / CELL)), `${map} ${players}`).toBeNull();
     }
   });
 
   it("refuses rocks, towers, the crystal, the outside and nonsense", () => {
     const sim = rich({ map: "open", players: 2 });
     sim.step([build(4, 10)]);
-    const { core, width } = sim.field;
-    for (const [x, y] of [[4, 10], [20, 5], [core[0]! % width, Math.floor(core[0]! / width)], [-1, 3], [width, 3], [1.5, 3], [NaN, 3]] as const) {
+    const { width } = sim.field;
+    const solo = new Sim({ map: "open", players: 1 });
+    expect(solo.field.core.map((cell) => solo.whyNotMove(cell % 20, Math.floor(cell / 20)))).toContain("occupied");
+    for (const [x, y] of [[4, 10], [20, 5], [-1, 3], [width, 3], [1.5, 3], [NaN, 3]] as const) {
       expect(sim.whyNotMove(x, y), `${x} ${y}`).not.toBeNull();
       sim.step([move(x, y)]);
-      expect(sim.post).toEqual(sim.home);
+      expect(sim.heroes[0]!.post).toEqual(sim.heroes[0]!.home);
     }
   });
 
@@ -798,7 +801,7 @@ describe("the Warden", { timeout: 30_000 }, () => {
     for (let i = 0; i < 20; i++) close.step();
     const [x, y] = cellOf(close);
     close.step([move(x - 2, y)]);
-    for (let i = 0; i < 30 && close.warden.isSent; i++) close.step();
+    for (let i = 0; i < 30 && close.heroes[0]!.isSent; i++) close.step();
     expect(cellOf(close)).toEqual([x - 2, y]);
 
     const next = rich({ map: "switchback", players: 1 });
@@ -812,10 +815,10 @@ describe("the Warden", { timeout: 30_000 }, () => {
   it("only fights flyers at the crystal", () => {
     for (const isHome of [true, false]) {
       const sim = duel("flyer");
-      if (!isHome) sim.post = { x: 3.5 * CELL, y: 4.5 * CELL };
-      for (const at of [sim.warden, sim.enemies[0]!]) Object.assign(at, sim.post);
-      const internal = sim as unknown as { guardCore(): void };
-      internal.guardCore();
+      if (!isHome) sim.heroes[0]!.post = { x: 3.5 * CELL, y: 4.5 * CELL };
+      for (const at of [sim.heroes[0]!, sim.enemies[0]!]) Object.assign(at, sim.heroes[0]!.post);
+      const internal = sim as unknown as { guard(hero: Hero): void };
+      internal.guard(sim.heroes[0]!);
       expect(sim.enemies[0]!.held > 0).toBe(isHome);
     }
   });
@@ -836,18 +839,18 @@ describe("the Warden", { timeout: 30_000 }, () => {
     // All the grass around him, then the ground under his feet.
     sim.step([6, 8, 10, 12].flatMap((x) => [build(x, 12), build(x, 14)]));
     expect(sim.towers).toHaveLength(8);
-    expect(sim.towerAt(Math.floor(sim.post.x / CELL), Math.floor(sim.post.y / CELL))).toBeUndefined();
+    expect(sim.towerAt(Math.floor(sim.heroes[0]!.post.x / CELL), Math.floor(sim.heroes[0]!.post.y / CELL))).toBeUndefined();
     for (let i = 0; i < 200; i++) sim.step();
     expect(sim.towerAt(...cellOf(sim))).toBeUndefined();
-    expect([sim.warden.x, sim.warden.y]).toEqual([sim.post.x, sim.post.y]);
+    expect([sim.heroes[0]!.x, sim.heroes[0]!.y]).toEqual([sim.heroes[0]!.post.x, sim.heroes[0]!.post.y]);
   });
 
   it("stands up at the crystal after a fall and walks back", () => {
     const sim = rich({ map: "switchback", players: 1 });
     sim.step([move(10, 17)]);
-    sim.warden.down = 1;
+    sim.heroes[0]!.down = 1;
     sim.step();
-    expect([sim.warden.x, sim.warden.y]).toEqual([sim.home.x, sim.home.y]);
+    expect([sim.heroes[0]!.x, sim.heroes[0]!.y]).toEqual([sim.heroes[0]!.home.x, sim.heroes[0]!.home.y]);
     for (let i = 0; i < 400; i++) sim.step();
     expect(cellOf(sim)).toEqual([10, 17]);
   });
@@ -864,10 +867,11 @@ describe("the Warden", { timeout: 30_000 }, () => {
     expect(cellOf(sim)).toEqual([3, 13]);
   });
 
-  it("obeys either friend, and the last word counts", () => {
+  it("obeys only their own player", () => {
     const sim = new Sim({ map: "spiral", players: 2 });
-    sim.step([move(9, 9, 0), move(9, 12, 1)]);
-    expect(sim.post).toEqual({ x: 9.5 * CELL, y: 12.5 * CELL });
+    const { post } = sim.heroes[0]!;
+    sim.step([move(9, 12, 1)]);
+    expect(sim.heroes.map((hero) => hero.post)).toEqual([post, { x: 9.5 * CELL, y: 12.5 * CELL }]);
   });
 
   it("can't win alone, not even when he runs after everyone", () => {
@@ -893,6 +897,135 @@ describe("the Warden", { timeout: 30_000 }, () => {
       sim.step();
       expect(sim.gold[0]).toBe(saved + extra + RULES.clearBonus(1));
     }
+  });
+});
+
+describe("heroes and their powers", { timeout: 120_000 }, () => {
+  /** Enemies that stand still at a spot in the middle of a wave. */
+  function crowd(hero: HeroId, kinds: EnemyKind[], level = 1): Sim {
+    const sim = rich({ map: "open", players: 1, heroes: [hero] });
+    sim.heroes[0]!.level = level;
+    sim.step([{ type: "callWave", player: 0 }]);
+    for (let i = 0; i < 300 && sim.enemies.length < kinds.length; i++) sim.step();
+    sim.enemies.length = kinds.length;
+    const cell = 14 * 20 + 9;
+    sim.enemies.forEach((e, i) => Object.assign(e, { kind: kinds[i], health: 1e6, maxHealth: 1e6, from: cell, to: cell, walked: 0, stepLength: 1e9 }));
+    sim.step();
+    return sim;
+  }
+  const spot = { x: 9.5 * CELL, y: 14.5 * CELL };
+  const power = (at = spot, player = 0): Command => ({ type: "power", player, ...at });
+
+  it("the Warden leaps, stuns those on the ground, and guards the spot", () => {
+    const sim = crowd("warden", ["walker", "flyer", "boss"]);
+    sim.step([power()]);
+    expect(sim.heroes[0]).toMatchObject({ ...spot, post: spot });
+    expect(sim.enemies.map((e) => e.stunned > 0)).toEqual([true, false, false]);
+    expect(sim.enemies.map((e) => 1e6 - e.health > 0)).toEqual([true, false, true]);
+  });
+
+  it("the Huntress' arrows rain for a while, on flyers too", () => {
+    const sim = crowd("huntress", ["walker", "flyer"]);
+    sim.heroes[0]!.wait = 1e6; // only the rain
+    const { powerDamage, powerTicks } = HEROES.huntress.levels[0]!;
+    const two = sim.enemies.slice();
+    const before = two.map((e) => e.health);
+    sim.step([power()]);
+    for (let i = 0; i < powerTicks + 20; i++) sim.step();
+    expect(two.map((e, i) => before[i]! - e.health)).toEqual([0, 0].map(() => (powerDamage * powerTicks) / HERO.rainBeat));
+    expect(sim.rains).toEqual([]);
+  });
+
+  it("the Runekeeper freezes everyone in the circle, but never a Warlord", () => {
+    const sim = crowd("runekeeper", ["walker", "flyer", "boss"]);
+    sim.step([power()]);
+    expect(sim.enemies.map((e) => e.frozen > 0)).toEqual([true, true, false]);
+    expect(sim.enemies[2]!.slow).toBe(BOSS_SLOW_MOST);
+  });
+
+  it("the Captain makes towers shoot faster, and twice as fast with a battle cry", () => {
+    const shots = (hero: HeroId, cry: boolean) => {
+      const sim = crowd(hero, ["walker"]);
+      sim.enemies[0]!.health = 1e9;
+      sim.step([build(6, 14), ...(hero === "captain" ? [{ type: "move", player: 0, x: 8, y: 14 } as Command] : [])]);
+      for (let i = 0; i < 200; i++) sim.step();
+      if (cry) sim.step([power()]);
+      let count = 0;
+      for (let i = 0; i < 100; i++) {
+        sim.step();
+        sim.enemies.length = 1;
+        count += sim.events.filter((e) => e.type === "hit" && e.kind === "bolt").length;
+      }
+      return count;
+    };
+    expect(shots("warden", false)).toBe(5);
+    expect(shots("captain", false)).toBe(6);
+    expect(shots("captain", true)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("those who fight from afar stop nobody and reach flyers", () => {
+    for (const hero of ["huntress", "runekeeper"] as const) {
+      const sim = crowd(hero, ["flyer"]);
+      sim.step([{ type: "move", player: 0, x: 9, y: 17 }]);
+      for (let i = 0; i < 400; i++) sim.step();
+      expect(sim.enemies[0]!.health).toBeLessThan(1e6);
+      expect(sim.enemies[0]!.held).toBe(0);
+    }
+  });
+
+  it("a power needs a wave, a standing hero, a spot on the map, and time to come back", () => {
+    const sim = rich({ map: "open", players: 1, heroes: ["huntress"] });
+    expect(sim.whyNotPower(0, spot)).toBe("noWave");
+    sim.step([{ type: "callWave", player: 0 }]);
+    for (const at of [{ x: -1, y: 5 }, { x: 5.5, y: 5 }, { x: 1e9, y: 5 }, { x: NaN, y: 5 }]) expect(sim.whyNotPower(0, at)).toBe("outside");
+    sim.heroes[0]!.down = 5;
+    expect(sim.whyNotPower(0, spot)).toBe("down");
+    sim.heroes[0]!.down = 0;
+    sim.step([power(), power()]);
+    expect(sim.rains).toHaveLength(1);
+    expect(sim.whyNotPower(0, spot)).toBe("recharging");
+    sim.enemies.length = 0;
+    for (let i = 0; i < HERO.recharge; i++) sim.step();
+    expect(sim.heroes[0]!.recharge).toBe(0);
+    // The Warden can't land on a tower.
+    const leap = crowd("warden", ["walker"]);
+    leap.step([build(2, 4)]);
+    expect(leap.whyNotPower(0, { x: 2.5 * CELL, y: 4.5 * CELL })).toBe("occupied");
+  });
+
+  it("two heroes side by side stop different enemies", () => {
+    const sim = rich({ map: "switchback", players: 2 });
+    sim.step([{ type: "callWave", player: 0 }, { type: "callWave", player: 1 }]);
+    for (let i = 0; i < 300 && sim.enemies.length < 3; i++) sim.step();
+    sim.enemies.length = 3;
+    for (const e of sim.enemies) {
+      const { points } = sim.field.walks[e.lane]!;
+      Object.assign(e, { leg: points.length - 2, walked: sim.heroes[0]!.post.y - points.at(-2)!.y, health: 1e6 });
+    }
+    sim.step();
+    expect(sim.enemies.filter((e) => e.held > 0)).toHaveLength(2);
+  });
+
+  it("replays every pair of heroes to the same fingerprint, powers and all", () => {
+    HERO_IDS.forEach((hero, i) => {
+      const heroes = [hero, HERO_IDS[(i + 1) % 4]!];
+      const map = MAP_IDS[i % 3]!;
+      const { match } = play([withWarden(beginner(MIX)), withWarden(beginner(MIX))], { map, heroes, powers: true });
+      expect(match.log.some(({ command }) => command.type === "power"), hero).toBe(true);
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint()).toBe(match.sim.fingerprint());
+    });
+  });
+
+  it("no hero can win alone, powers and all", () => {
+    for (const map of MAP_IDS) for (const hero of HERO_IDS) for (const plan of [onlyWarden, roaming(onlyWarden)]) {
+      expect(play(plan, { map, heroes: [hero], powers: true }).won, `${map} ${hero}`).toBe(false);
+    }
+    // The best spots there are, found by trying them all.
+    for (const [map, x, y] of [["spiral", 7, 13], ["spiral", 7, 9], ["switchback", 5, 21]] as const) {
+      const parked: Plan = (sim, me) => (sim.tick === 0 ? { type: "move", player: me, x, y } : onlyWarden(sim, me));
+      expect(play(parked, { map, heroes: ["huntress"], powers: true }).won, `${map} ${x} ${y}`).toBe(false);
+    }
+    expect(play([onlyWarden, onlyWarden], { map: "switchback", heroes: ["warden", "huntress"], powers: true }).won).toBe(false);
   });
 });
 

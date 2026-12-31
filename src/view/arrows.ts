@@ -114,7 +114,7 @@ export class Arrows {
   }
 
   /** @param t how far along it is, 0 to 1 */
-  drawShot(shot: Shot, t: number, from: Vector3, to: Vector3): void {
+  drawShot(shot: Pick<Shot, "id" | "path">, t: number, from: Vector3, to: Vector3): void {
     const { id, path } = shot;
     const style = STYLES[path === "pierce" || path === "volley" ? path : "single"];
     // The archers of a volley don't let go at quite the same moment, but their arrows land together.

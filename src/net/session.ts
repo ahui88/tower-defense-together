@@ -2,7 +2,7 @@
 // and feeds them to the match at a steady pace, reconnects by itself, and reports
 // fingerprints so drifting apart gets noticed.
 
-import { TICKS_PER_SECOND } from "../config/gameData";
+import { TICKS_PER_SECOND, type HeroId } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import { Match } from "../sim/match";
 import type { Command } from "../sim/sim";
@@ -62,7 +62,7 @@ export class Session {
 
   constructor(
     private readonly connect: () => Socket,
-    private readonly me: { name: string; token: string; version: string; isEasy: boolean },
+    private readonly me: { name: string; token: string; version: string; isEasy: boolean; hero: HeroId },
     private readonly events: SessionEvents,
   ) {
     this.open();
@@ -169,8 +169,8 @@ export class Session {
   }
 
   private begin(): void {
-    const { map, players, easy } = this.info!;
-    this.match = new Match({ map, players, easy });
+    const { map, players, easy, heroes } = this.info!;
+    this.match = new Match({ map, players, easy, heroes });
     this.turns = [];
     this.nextTurn = 0;
     this.ticksLeft = 0;

@@ -5,10 +5,10 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, VertexData, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, ROAR, TICKS_PER_SECOND, WARDEN, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
-import { ROAD, ROCK, type Field, type Way } from "../config/maps";
+import { CELL, ENEMIES, HERO, HEROES, ROAR, TICKS_PER_SECOND, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
+import { MAX_PLAYERS, ROAD, ROCK, type Field, type Way } from "../config/maps";
 import { cellX, cellY, spotOn, type Spot } from "../sim/paths";
-import { towerCenter, type Enemy, type Sim, type Shot, type SimEvent } from "../sim/sim";
+import { towerCenter, type Enemy, type Hero, type Sim, type Shot, type SimEvent } from "../sim/sim";
 import { ALWAYS, Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
 import { Arrows, chance } from "./arrows";
@@ -21,7 +21,7 @@ import { WATER, buildMeadow, buildRiver } from "./river";
 import { Smoke } from "./smoke";
 import { Spells, reachOf } from "./spells";
 import { TowerArt, type Blast } from "./towerArt";
-import { WARDEN_BAR, WARDEN_ID, WardenArt } from "./wardenArt";
+import { HERO_BAR, HERO_ID, HeroArt, loadFigures } from "./heroArt";
 
 export interface Ghost {
   kind: TowerKind;
@@ -38,6 +38,15 @@ export interface Pending {
   kind: TowerKind;
   x: number;
   y: number;
+}
+
+/** Where the player is aiming a power. */
+export interface Aim {
+  x: number;
+  y: number;
+  /** In cells. */
+  reach: number;
+  isAllowed: boolean;
 }
 
 interface Effect {
@@ -66,6 +75,10 @@ const TRAIL = { calm: 0.3, soon: 0.7 };
 const HEAD_HEIGHT = (level: number) => 0.65 + Math.min(level, 3) * 0.25;
 const GREEN = Color3.FromHexString("#4be07a");
 const RED = Color3.FromHexString("#ff4a4a");
+const GOLD = Color3.FromHexString("#ffd257");
+
+/** How far a hero looks after the ground around their post. */
+const reachOfHero = (sim: Sim, hero: Hero) => (HEROES[hero.id].shot ? sim.heroStats(hero).range : hero.id === "captain" ? HERO.aura : HERO.guards);
 
 export class Stage {
   readonly engine: Engine;
@@ -84,7 +97,10 @@ export class Stage {
   private readonly enemies: EnemyArt;
   private readonly arrows: Arrows;
   private readonly landmarks: Landmarks;
-  private readonly warden: WardenArt;
+  /** One per seat. */
+  private readonly heroes: HeroArt[];
+  /** Arrows of a rain, on their way down. A negative age is still to come. */
+  private falling: { x: number; z: number; age: number; seed: number }[] = [];
   /** 0 = clear, 1 = the full downpour that announces a Warlord. */
   private gloom = 0;
   /** The same for the snow before flyers. */
@@ -113,6 +129,7 @@ export class Stage {
   private readonly tile: Mesh;
   private readonly tilePaint: StandardMaterial;
   private readonly reach: Mesh;
+  private readonly reachPaint: StandardMaterial;
   private effects: Effect[] = [];
   /** Which way things face, so they turn instead of snapping. */
   private readonly facing = new Map<number, number>();
@@ -156,7 +173,8 @@ export class Stage {
     this.enemies = new EnemyArt(files, this.cloth);
     this.arrows = this.enemies.arrows = new Arrows(files, this.cloth, scene);
     this.landmarks = new Landmarks(files);
-    this.warden = new WardenArt(scene, files, this.cloth);
+    const figures = loadFigures(files, this.cloth);
+    this.heroes = Array.from({ length: MAX_PLAYERS }, () => new HeroArt(scene, files, figures));
     this.smoke = new Smoke(scene);
     this.spells = new Spells(scene, files, this.cloth, this.smoke, this.towers);
     this.models.pools.push(...files.pools);
@@ -186,7 +204,8 @@ export class Stage {
     this.reach = MeshBuilder.CreateDisc("reach", { radius: 1, tessellation: 48 }, scene);
     this.reach.rotation.x = Math.PI / 2;
     this.reach.position.y = 0.05;
-    this.reach.material = this.glass("reach", Color3.White(), 0.22);
+    this.reachPaint = this.glass("reach", Color3.White(), 0.22);
+    this.reach.material = this.reachPaint;
   }
 
   private glass(name: string, color: Color3, alpha: number): StandardMaterial {
@@ -367,7 +386,8 @@ export class Stage {
     this.towers.clear();
     this.enemies.clear();
     this.smoke.clear();
-    this.warden.clear();
+    for (const hero of this.heroes) hero.clear();
+    this.falling = [];
     this.gloom = this.frost = 0;
     this.dim();
     this.arrows.clear();
@@ -395,8 +415,9 @@ export class Stage {
         }
         else this.effects.push({ kind: "crumbs", x, z, y: this.low, age: 0 });
       } else if (event.type === "blow") {
-        const { x, z } = this.warden.spot;
-        this.warden.struck(event.isSweep, Math.atan2(worldX(this.field, event.x) - x, worldZ(this.field, event.y) - z));
+        const art = this.heroes[event.player]!;
+        const { x, z } = art.spot;
+        art.struck(event.isSweep, Math.atan2(worldX(this.field, event.x) - x, worldZ(this.field, event.y) - z));
         for (const id of event.struck) {
           const spot = this.enemies.spotOf(id);
           if (!spot) continue;
@@ -405,7 +426,11 @@ export class Stage {
           this.dust(spot.x, spot.y + 0.8, spot.z, yaw);
         }
       } else if (event.type === "rise") {
-        this.warden.rose();
+        this.heroes[event.player]!.rose();
+      } else if (event.type === "power") {
+        this.showPower(event);
+      } else if (event.type === "rain") {
+        this.pour(event);
       } else if (event.type === "fall" && event.isLastStand) {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         if (this.hasModels) this.spells.strike([new Vector3(...this.shrine.spot).addInPlaceFromFloats(0, 1.4, 0), new Vector3(x, this.low + 0.4, z)], 2.4, true);
@@ -417,6 +442,37 @@ export class Stage {
         this.coreHurt = 1;
       }
     }
+  }
+
+  private showPower(event: SimEvent & { type: "power" }): void {
+    const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
+    const reach = HEROES[event.hero].power.reach / CELL;
+    const art = this.heroes[event.player]!;
+    if (event.hero !== "warden") art.struck(false, Math.atan2(x - art.spot.x, z - art.spot.z));
+    this.effects.push({ kind: "roar", x, z, y: this.low, age: 0, reach });
+    if (event.hero === "warden") {
+      art.struck(true, 0);
+      this.explode(event.x, event.y, reach);
+      for (const id of event.struck) this.enemies.struck(id, 0, 0, id, false);
+    } else if (event.hero === "runekeeper" && this.hasModels) {
+      this.spells.landIce(x, this.low, z, reach);
+      for (const id of event.struck) {
+        const spot = this.enemies.spotOf(id);
+        if (spot) this.spells.landIce(spot.x, spot.y, spot.z, 0.7);
+      }
+    }
+  }
+
+  /** One beat of the Huntress' rain. */
+  private pour({ x: atX, y: atY, reach, struck }: SimEvent & { type: "rain" }): void {
+    const [x, z] = [worldX(this.field, atX), worldZ(this.field, atY)];
+    for (let i = 0; i < 18; i++) {
+      const seed = Math.floor(this.time * 50) + i * 7;
+      const out = Math.sqrt(chance(seed, 1)) * (reach / CELL);
+      const angle = chance(seed, 2) * Math.PI * 2;
+      this.falling.push({ x: x + Math.cos(angle) * out, z: z + Math.sin(angle) * out, age: -chance(seed, 3) * 1.6, seed });
+    }
+    for (const id of struck) this.enemies.struck(id, 0.8, 1.1, id, true);
   }
 
   private explode(atX: number, atY: number, reach: number, hasRing = true): void {
@@ -527,7 +583,7 @@ export class Stage {
    * @param alpha how far we are between the last tick and the next, 0 to 1
    * @param seconds since the last frame
    */
-  draw(sim: Sim, view: CameraView, alpha: number, seconds: number, ghost: Ghost | null, selected: number, pending: readonly Pending[] = []): void {
+  draw(sim: Sim, view: CameraView, alpha: number, seconds: number, ghost: Ghost | null, selected: number, pending: readonly Pending[] = [], me = 0, aim: Aim | null = null): void {
     this.isPuffing = Math.floor(this.time * 25) !== Math.floor((this.time + seconds) * 25);
     this.time += seconds;
     if (this.water) {
@@ -546,8 +602,10 @@ export class Stage {
     this.drawTowers(sim, ghost, selected);
     this.drawPending(pending);
     this.drawEnemies(sim, alpha, seconds, view.yaw);
-    this.drawWarden(sim, alpha, seconds, view.yaw);
-    this.drawPost(sim, selected === WARDEN_ID && !ghost);
+    this.drawHeroes(sim, alpha, seconds, view.yaw);
+    this.drawPost(sim, me, selected === HERO_ID && !ghost);
+    if (aim) this.drawAim(aim);
+    this.drawRains(sim, seconds);
     // Forget which way the dead were looking.
     if (this.facing.size > 2 * (sim.enemies.length + sim.towers.length) + 100) {
       for (const id of this.facing.keys()) if (id < 0 && !sim.enemy(-id)) this.facing.delete(id);
@@ -600,6 +658,7 @@ export class Stage {
       const x = worldX(this.field, towerCenter(tower.x));
       const z = worldZ(this.field, towerCenter(tower.y));
       if (sim.players > 1) this.models.flags[tower.owner]!.next().position.set(x - 0.78, 0.3, z - 0.78);
+      if (tower.rally > 0) this.towers.glows.push({ x, y: 1.3, z, isMagic: false, isFlame: false, seed: tower.id, size: 2.2 + 0.5 * Math.sin(this.time * 14 + tower.id) });
       const target = sim.enemy(tower.aim);
       const wanted = target ? Math.atan2(worldX(this.field, target.x) - x, worldZ(this.field, target.y) - z) : null;
       if (this.hasModels) {
@@ -613,6 +672,8 @@ export class Stage {
     }
 
     const shown = ghost ?? sim.towers.find((t) => t.id === selected) ?? null;
+    this.reachPaint.emissiveColor = Color3.White();
+    this.reachPaint.alpha = 0.22;
     this.reach.isVisible = !!shown;
     this.tile.isVisible = !!shown;
     if (!shown) return;
@@ -668,8 +729,9 @@ export class Stage {
       let { x, z } = this.enemySpot(enemy, alpha);
       let heading = this.headingOf(sim, enemy);
       if (enemy.held > 0) {
-        // Face to face with the Warden it lunges, just when the rules let it hit.
-        const { x: hx, z: hz } = this.warden.spot;
+        // Face to face with a hero it lunges, just when the rules let it hit.
+        const far = (art: HeroArt) => Math.hypot(art.spot.x - x, art.spot.z - z);
+        const { x: hx, z: hz } = this.heroes.slice(0, sim.players).reduce((a, b) => (far(b) < far(a) ? b : a)).spot;
         heading = Math.atan2(hx - x, hz - z);
         const beat = (((sim.tick + alpha + enemy.id + 4) % TICKS_PER_SECOND) / TICKS_PER_SECOND) * 3.4;
         const lunge = beat < 1 ? Math.sin(beat * Math.PI) * 0.28 : 0;
@@ -760,23 +822,31 @@ export class Stage {
     }
   }
 
+  /** Where a shot began: at the hands of an archer, a mage or a hero. */
+  private startOf(sim: Sim, shot: Shot): Vector3 {
+    const [x, z] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
+    if (shot.hero) {
+      const player = sim.heroes.findIndex((hero) => hero.id === shot.hero && Math.hypot(hero.x - shot.fromX, hero.y - shot.fromY) < CELL);
+      const hand = player < 0 ? { x, y: this.heightAt(x, z) + 1.25, z } : this.heroes[player]!.hand();
+      return new Vector3(hand.x, hand.y, hand.z);
+    }
+    const [ox, oy, oz] = this.towers.originOf(x, z, shot.id);
+    return new Vector3(x + ox, oy, z + oz);
+  }
+
   private drawArrow(sim: Sim, shot: Shot, t: number): void {
-    const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
-    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
     const target = sim.enemy(shot.target);
     const spot = target && this.enemies.spotOf(target.id);
     const isUp = target && ENEMIES[target.kind].flies;
     const high = shot.path === "pierce" && !isUp ? this.pierceHeight : (isUp && spot ? spot.y : this.low) + (target ? this.enemies.chestOf(target.kind) : 0.2);
-    this.arrows.drawShot(shot, t, new Vector3(towerX + ox, oy, towerZ + oz), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
+    this.arrows.drawShot(shot, t, this.startOf(sim, shot), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
   }
 
   private drawSpell(sim: Sim, shot: Shot, t: number): void {
-    const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
-    const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
     const target = sim.enemy(shot.target);
     const spot = target && ENEMIES[target.kind].flies ? this.enemies.spotOf(target.id) : undefined;
     const high = (spot ? spot.y : this.low) + (shot.isGreat && !spot ? 0.2 : target ? this.enemies.chestOf(target.kind) : 0.3);
-    this.spells.drawShot(shot, t, new Vector3(towerX + ox, oy, towerZ + oz), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
+    this.spells.drawShot(shot, t, this.startOf(sim, shot), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
   }
 
   /** An iron ball trailing smoke. */
@@ -847,53 +917,91 @@ export class Stage {
     }
   }
 
-  private drawWarden(sim: Sim, alpha: number, seconds: number, yaw: number): void {
-    const { warden } = sim;
-    const x = worldX(this.field, warden.lastX + (warden.x - warden.lastX) * alpha);
-    const z = worldZ(this.field, warden.lastY + (warden.y - warden.lastY) * alpha);
-    // He climbs the bank rather than jumping up or down it.
-    const ground = this.heightAt(x, z) - (this.low ? 0.04 : 0);
-    const { spot } = this.warden;
-    const isNear = Math.hypot(x - spot.x, z - spot.z) < 1;
-    const y = isNear ? spot.y + (ground - spot.y) * Math.min(1, seconds * 12) : ground;
-    const enemy = sim.enemy(warden.aim);
-    const wanted = enemy ? Math.atan2(worldX(this.field, enemy.x) - x, worldZ(this.field, enemy.y) - z) : null;
+  private drawHeroes(sim: Sim, alpha: number, seconds: number, yaw: number): void {
     const [coreX, , coreZ] = this.shrine.spot;
-    const home = Math.atan2(worldX(this.field, sim.post.x) - coreX, worldZ(this.field, sim.post.y) - coreZ);
-    if (this.hasModels) this.warden.draw(sim, x, y, z, wanted, home, seconds, this.towers.glows);
-    else {
-      Object.assign(this.warden.spot, { x, y, z });
-      const body = this.models.hero.next();
-      body.position.set(x, y, z);
-      body.rotation.y = wanted ?? home;
-      body.scaling.y = warden.down > 0 ? 0.45 : 1;
-    }
-    const most = sim.wardenStats.health;
-    const part = warden.down > 0 ? 1 - warden.down / WARDEN.downTicks : warden.health / most;
-    if (part >= 1) return;
-    const towardCamera = Quaternion.RotationYawPitchRoll(yaw, 1.02, 0);
-    const width = 1.25;
-    const shift = (-width * (1 - part)) / 2;
-    this.placeBar(this.models.barBack.next(), x, y + WARDEN_BAR, z, width + 0.1, 0.24, towardCamera);
-    this.placeBar(this.models.barHero.next(), x + Math.cos(yaw) * shift, y + WARDEN_BAR, z - Math.sin(yaw) * shift, width * part, warden.down > 0 ? 0.07 : 0.15, towardCamera);
+    this.heroes.forEach((art, i) => {
+      const hero = sim.heroes[i];
+      if (!hero) return art.hide();
+      const x = worldX(this.field, hero.lastX + (hero.x - hero.lastX) * alpha);
+      const z = worldZ(this.field, hero.lastY + (hero.y - hero.lastY) * alpha);
+      // They climb the bank rather than jumping up or down it.
+      const ground = this.heightAt(x, z) - (this.low ? 0.04 : 0);
+      const { spot } = art;
+      const isNear = Math.hypot(x - spot.x, z - spot.z) < 1;
+      const y = isNear ? spot.y + (ground - spot.y) * Math.min(1, seconds * 12) : ground;
+      const enemy = sim.enemy(hero.aim);
+      const wanted = enemy ? Math.atan2(worldX(this.field, enemy.x) - x, worldZ(this.field, enemy.y) - z) : null;
+      const home = Math.atan2(worldX(this.field, hero.post.x) - coreX, worldZ(this.field, hero.post.y) - coreZ);
+      if (this.hasModels) art.draw(sim, hero, x, y, z, wanted, home, seconds, this.towers.glows);
+      else {
+        Object.assign(spot, { x, y, z });
+        const body = this.models.hero.next();
+        body.position.set(x, y, z);
+        body.rotation.y = wanted ?? home;
+        body.scaling.y = hero.down > 0 ? 0.45 : 1;
+      }
+      if (sim.players > 1) {
+        const flag = this.models.flags[i]!.next();
+        flag.position.set(x - 0.45, y + 0.1, z - 0.35);
+      }
+      const most = sim.heroStats(hero).health;
+      if (most === 0) return; // nobody can hurt those who fight from afar
+      const part = hero.down > 0 ? 1 - hero.down / HERO.downTicks : hero.health / most;
+      if (part >= 1) return;
+      const towardCamera = Quaternion.RotationYawPitchRoll(yaw, 1.02, 0);
+      const width = 1.25;
+      const shift = (-width * (1 - part)) / 2;
+      this.placeBar(this.models.barBack.next(), x, y + HERO_BAR, z, width + 0.1, 0.24, towardCamera);
+      this.placeBar(this.models.barHero.next(), x + Math.cos(yaw) * shift, y + HERO_BAR, z - Math.sin(yaw) * shift, width * part, hero.down > 0 ? 0.07 : 0.15, towardCamera);
+    });
   }
 
-  /** The spot he guards, while he is selected or still far from it. When selected, also how far he goes to meet someone. */
-  private drawPost(sim: Sim, isSelected: boolean): void {
-    const { warden, post } = sim;
-    if (!isSelected && Math.hypot(warden.x - post.x, warden.y - post.y) <= WARDEN.guards) return;
-    const x = worldX(this.field, sim.post.x);
-    const z = worldZ(this.field, sim.post.y);
-    const reach = WARDEN.guards / CELL;
-    if (isSelected) {
-      this.reach.isVisible = true;
-      this.reach.position.set(x, 0.05, z);
-      this.reach.scaling.set(reach, reach, 1);
-    }
+  /** The spot your hero guards, while selected or still far from it. When selected, also how far they reach from there. */
+  private drawPost(sim: Sim, me: number, isSelected: boolean): void {
+    const hero = sim.heroes[me]!;
+    const { post } = hero;
+    if (!isSelected && Math.hypot(hero.x - post.x, hero.y - post.y) <= HERO.guards) return;
+    const x = worldX(this.field, post.x);
+    const z = worldZ(this.field, post.y);
+    if (isSelected) this.showReach(x, z, reachOfHero(sim, hero) / CELL);
     const ring = this.models.ring.next();
     ring.position.set(x, this.heightAt(x, z) + 0.12, z);
     const size = 0.5 + 0.06 * Math.sin(this.time * 5);
     ring.scaling.set(size, 1, size);
+  }
+
+  private showReach(x: number, z: number, reach: number): void {
+    this.reach.isVisible = true;
+    this.reach.position.set(x, 0.05, z);
+    this.reach.scaling.set(reach, reach, 1);
+  }
+
+  /** Where a power would land. */
+  private drawAim({ x: atX, y: atY, reach, isAllowed }: Aim): void {
+    const [x, z] = [worldX(this.field, atX), worldZ(this.field, atY)];
+    this.showReach(x, z, reach);
+    this.reachPaint.emissiveColor = isAllowed ? GOLD : RED;
+    this.reachPaint.alpha = 0.34;
+    const ring = this.models.ring.next();
+    ring.position.set(x, this.heightAt(x, z) + 0.2, z);
+    ring.scaling.set(reach, 1, reach);
+  }
+
+  private drawRains(sim: Sim, seconds: number): void {
+    for (const rain of sim.rains) {
+      const [x, z] = [worldX(this.field, rain.x), worldZ(this.field, rain.y)];
+      const ring = this.models.ring.next();
+      ring.position.set(x, this.low + 0.2, z);
+      ring.scaling.set(rain.reach / CELL, 0.6, rain.reach / CELL);
+    }
+    for (const fall of this.falling) {
+      fall.age += seconds / 0.32;
+      if (fall.age < 0) continue;
+      const to = new Vector3(fall.x, this.low + 0.1, fall.z);
+      if (fall.age < 1) this.arrows.drawShot({ id: fall.seed, path: null }, fall.age, to.add(new Vector3(-2.2, 9, -1.4)), to);
+      else this.groundArrow(fall.x, fall.z, 1, false);
+    }
+    this.falling = this.falling.filter((fall) => fall.age < 1);
   }
 
   /** How high the ground is: lower in the river. */
@@ -901,9 +1009,9 @@ export class Stage {
     return this.spells.groundAt(x, z);
   }
 
-  /** Where he is drawn, for clicking on him. */
-  get wardenSpot(): { x: number; y: number; z: number } {
-    return this.warden.spot;
+  /** Where a player's hero is drawn, for clicking on them. */
+  heroSpot(player: number): { x: number; y: number; z: number } {
+    return this.heroes[player]!.spot;
   }
 
   private drawRain(view: CameraView, power: number): void {

@@ -1,8 +1,8 @@
 // MAIN: puts the pieces together. Input becomes commands, the match runs in ticks,
 // and the stage draws whatever the match looks like now.
 
-import { isOnWarden, towerUnder } from "./view/pick";
-import { CELL, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, hasBoss, hasFlyers, statsOf, type PathId, type TowerKind } from "./config/gameData";
+import { isOnHero, towerUnder } from "./view/pick";
+import { CELL, ENEMIES, HEROES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, statsOf, type HeroId, type PathId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -15,7 +15,7 @@ import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from ".
 import { WATER } from "./view/river";
 import { MOOD_IDS, isMoodId, type MoodId } from "./view/moods";
 import { Stage, type Ghost, type Pending } from "./view/stage";
-import { WARDEN_ID } from "./view/wardenArt";
+import { HERO_ID } from "./view/heroArt";
 import { GIFT, Hud, PATH_KEYS, REFUSALS, REFUSED } from "./ui/hud";
 import { directionOf, snap, wallBetween, type Direction, type Spot } from "./ui/placing";
 
@@ -50,7 +50,7 @@ let isPaused = false;
 let endShown = false;
 
 let picked: TowerKind | null = null;
-/** A tower's number, 0 for nothing, or WARDEN_ID. */
+/** A tower's number, 0 for nothing, or HERO_ID. */
 let selected = 0;
 /** Where the tower in your hand would go. */
 let spot: Spot | null = null;
@@ -65,7 +65,7 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, train, selectWarden, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, playAlone, meet, startTogether, give, playAgain, leave,
+  pick, call, upgrade, train, selectHero, aimPower, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, chooseHero, playAlone, meet, startTogether, give, playAgain, leave,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
@@ -135,6 +135,17 @@ function chooseEasy(next: boolean): void {
   session?.tell({ t: "easy", isEasy });
 }
 
+/** Who you bring. */
+let heroChoice: HeroId = "warden";
+
+function chooseHero(next: HeroId): void {
+  heroChoice = next;
+  memory.write("hero", next);
+  hud.markHero(next);
+  if (session) return session.tell({ t: "hero", hero: next });
+  if (!isPlaying) preview();
+}
+
 /** A surprise light. Online it follows from the room and the match, so friends see the same one. */
 function lightFor(): MoodId {
   if (light !== "any") return light;
@@ -146,7 +157,7 @@ function lightFor(): MoodId {
 }
 
 function playAlone(): void {
-  begin(new Match({ map, players: 1, easy: [isEasy] }), 0);
+  begin(new Match({ map, players: 1, easy: [isEasy], heroes: [heroChoice] }), 0);
 }
 
 function chooseMap(next: MapId): void {
@@ -154,8 +165,12 @@ function chooseMap(next: MapId): void {
   map = next;
   memory.write("map", map);
   hud.markMap(map);
-  // The chosen map shows behind the menu.
-  match = new Match({ map, players: 1 });
+  preview();
+}
+
+/** The chosen map and hero show behind the menu. */
+function preview(): void {
+  match = new Match({ map, players: 1, heroes: [heroChoice] });
   stage.setField(match.sim.field);
   resize();
 }
@@ -192,7 +207,7 @@ function meet(typed: string, code = ""): void {
   memory.write(`seat-${room}`, token);
   const address = `${relay}/room/${room}`;
   session?.close();
-  session = new Session(() => new WebSocket(address) as unknown as Socket, { name, token, version: __VERSION__, get isEasy() { return isEasy; } }, {
+  session = new Session(() => new WebSocket(address) as unknown as Socket, { name, token, version: __VERSION__, get isEasy() { return isEasy; }, get hero() { return heroChoice; } }, {
     onLobby: () => {
       // The room's creator brings the map they picked in the menu.
       if (isNew && session!.map !== map) session!.tell({ t: "map", map });
@@ -297,6 +312,7 @@ function drop(): void {
   picked = null;
   spot = null;
   wallStart = null;
+  stopAiming();
 }
 
 function call(): void {
@@ -308,7 +324,7 @@ function call(): void {
 
 function upgrade(path?: PathId): void {
   if (!selected || isPaused) return;
-  if (selected === WARDEN_ID) return train();
+  if (selected === HERO_ID) return train();
   if (match.sim.towers.find((t) => t.id === selected)?.kind === "wall") return hud.toast(`Turn it into a ${PATH_KEYS.map((key, i) => `${TOWERS[TOWER_KINDS[i]!].name} (${key})`).join(", ")}`, 3);
   const refusal = match.sim.whyNotUpgrade(me, selected, path);
   if (refusal === "chosen") return;
@@ -329,30 +345,33 @@ function raise(kind: TowerKind): void {
 let trainedAt = 0;
 function train(): void {
   if (!isPlaying || isPaused) return;
+  const hero = match.sim.heroes[me]!;
   const refusal = match.sim.whyNotTrain(me);
-  if (refusal) return hud.toast(refusal === "tooEarly" ? `From wave ${WARDEN.levels[match.sim.warden.level]!.from} on` : REFUSALS[refusal]);
+  if (refusal) return hud.toast(refusal === "tooEarly" ? `From wave ${HEROES[hero.id].levels[hero.level]!.from} on` : REFUSALS[refusal]);
   // Online the first click is still on its way, so a second one must wait for it.
   if (session && performance.now() - trainedAt < 700) return;
   trainedAt = performance.now();
-  send({ type: "train", player: me, level: match.sim.warden.level + 1 });
+  send({ type: "train", player: me, level: hero.level + 1 });
 }
 
-function selectWarden(): void {
+function selectHero(): void {
   if (!isPlaying || isPaused) return;
   drop();
-  if (selected === WARDEN_ID) selected = 0;
-  else pickWarden();
+  if (selected === HERO_ID) selected = 0;
+  else pickHero();
 }
 
-/** Says how to move him, until the player has done it once. */
-let hasMovedWarden = false;
-function pickWarden(): void {
-  selected = WARDEN_ID;
-  if (!hasMovedWarden) hud.toast("Now pick a spot for the Warden to guard", 3);
+const myHero = () => HEROES[match.sim.heroes[me]!.id];
+
+/** Says how to move a hero, until the player has done it once. */
+let hasMovedHero = false;
+function pickHero(): void {
+  selected = HERO_ID;
+  if (!hasMovedHero) hud.toast(`Now pick a spot for the ${myHero().name} to guard`, 3);
 }
 
-/** Sends the Warden to the ground under a pixel. */
-function moveWarden(px: number, py: number, isTouch: boolean): void {
+/** Sends your hero to the ground under a pixel. */
+function moveHero(px: number, py: number, isTouch: boolean): void {
   const { field } = match.sim;
   const at = groundUnder(px, py);
   const [x, y] = [Math.floor(at.x / CELL), Math.floor(at.y / CELL)];
@@ -362,11 +381,66 @@ function moveWarden(px: number, py: number, isTouch: boolean): void {
     return;
   }
   const refusal = match.sim.whyNotMove(x, y);
-  if (refusal) return hud.toast(refusal === "over" ? REFUSALS.over : "The Warden can't stand there");
-  hasMovedWarden = true;
+  if (refusal) return hud.toast(refusal === "over" ? REFUSALS.over : `The ${myHero().name} can't stand there`);
+  hasMovedHero = true;
   send({ type: "move", player: me, x, y });
-  // On a phone his panel covers the tower buttons, so give them back.
+  // On a phone the panel covers the tower buttons, so give them back.
   if (isTouch) selected = 0;
+}
+
+// ── The hero's power: press the button, then pick the spot ───────────────────
+
+let isAiming = false;
+/** A quick second click still belongs to the power, and mustn't select or send anyone. */
+let usedAt = -1000;
+const hasJustUsed = () => performance.now() - usedAt < 450;
+/** Where it would land, in field units. */
+let target: { x: number; y: number } | null = null;
+
+function aimPower(): void {
+  if (!isPlaying || isPaused) return;
+  if (isAiming) return stopAiming();
+  const refusal = match.sim.whyNotPower(me);
+  if (refusal) return hud.toast(REFUSALS[refusal]);
+  drop();
+  selected = 0;
+  isAiming = true;
+  if (mouse.isInside) targetAt(mouse.x, mouse.y);
+  else hud.toast(`${myHero().power.name}: ${matchMedia("(pointer: coarse)").matches ? "tap a spot, then tap it again" : "click a spot"}`, 3);
+}
+
+function stopAiming(): void {
+  isAiming = false;
+  target = null;
+}
+
+function targetAt(px: number, py: number): void {
+  const at = groundUnder(px, py);
+  target = { x: Math.round(at.x), y: Math.round(at.y) };
+}
+
+function usePower(): void {
+  if (!target) return;
+  const refusal = match.sim.whyNotPower(me, target);
+  // Beside the map means "never mind".
+  if (refusal === "outside") return stopAiming();
+  if (refusal) return hud.toast(refusal === "occupied" ? `The ${myHero().name} can't land there` : REFUSALS[refusal]);
+  send({ type: "power", player: me, ...target });
+  usedAt = performance.now();
+  stopAiming();
+}
+
+/** What the circle would catch right now. */
+function caughtBy({ x, y }: { x: number; y: number }): string {
+  const { sim } = match;
+  const { id } = sim.heroes[me]!;
+  const { reach } = HEROES[id].power;
+  const count = (spots: { x: number; y: number }[]) => spots.filter((s) => (s.x - x) ** 2 + (s.y - y) ** 2 <= reach * reach).length;
+  const [n, what] = id === "captain"
+    ? [count(sim.towers.filter((t) => t.kind !== "wall").map((t) => ({ x: towerCenter(t.x), y: towerCenter(t.y) }))), "tower"]
+    : [count(sim.enemies.filter((e) => id !== "warden" || !ENEMIES[e.kind].flies)), id === "warden" ? "enemy on the ground" : "enemy"];
+  if (what === "tower") return `${n} tower${n === 1 ? "" : "s"}`;
+  return n === 1 ? `1 ${what}` : `${n} ${what.replace("enemy", "enemies")}`;
 }
 
 /** Q, E and R at the level where a tower offers more than one way to go. */
@@ -469,9 +543,9 @@ function aimAt(px: number, py: number): void {
 function selectAt(px: number, py: number, isTouch = false): void {
   const tower = towerUnder(match.sim, view, px, py);
   if (tower) selected = tower.id;
-  else if (isOnWarden(stage.wardenSpot, view, px, py)) {
-    if (selected !== WARDEN_ID) pickWarden(); // a double click must not send him anywhere
-  } else if (selected === WARDEN_ID) moveWarden(px, py, isTouch);
+  else if (isOnHero(stage.heroSpot(me), view, px, py)) {
+    if (selected !== HERO_ID) pickHero(); // a double click must not send them anywhere
+  } else if (selected === HERO_ID) moveHero(px, py, isTouch);
   else selected = 0;
 }
 
@@ -509,11 +583,16 @@ canvas.addEventListener("pointerdown", (event) => {
     mouse = { x: event.clientX, y: event.clientY, isInside: true };
     if (event.button === 2) {
       // As in other strategy games, a right click sends whoever is selected.
-      if (selected === WARDEN_ID) return moveWarden(event.clientX, event.clientY, false);
+      if (isAiming) return stopAiming();
+      if (selected === HERO_ID) return moveHero(event.clientX, event.clientY, false);
       drop();
       selected = 0;
     } else if (event.button === 0) {
-      if (!picked) return selectAt(event.clientX, event.clientY);
+      if (isAiming) {
+        targetAt(event.clientX, event.clientY);
+        return usePower();
+      }
+      if (!picked) return hasJustUsed() ? undefined : selectAt(event.clientX, event.clientY);
       aimAt(event.clientX, event.clientY);
       if (!spot) return;
       wallStart = spot;
@@ -538,6 +617,7 @@ canvas.addEventListener("pointermove", (event) => {
     // Browsers report a second button as a move, not as a new press.
     if (wallStart && event.buttons & 2) drop();
     if (picked) aimAt(event.clientX, event.clientY);
+    if (isAiming) targetAt(event.clientX, event.clientY);
     continueWall();
     return;
   }
@@ -564,7 +644,17 @@ const release = (event: PointerEvent) => {
   wallStart = null;
   if (event.pointerType !== "touch" || !fingers.delete(event.pointerId)) return;
   if (event.type !== "pointerup" || travelled > 12 || wasPinch || isPaused) return;
-  if (!picked) return selectAt(event.clientX, event.clientY, true);
+  if (isAiming) {
+    const shown = target;
+    targetAt(event.clientX, event.clientY);
+    // As with towers: the first tap shows it, a second one close by means yes.
+    if (shown && Math.hypot(shown.x - target!.x, shown.y - target!.y) < 1.6 * CELL) {
+      target = shown;
+      usePower();
+    }
+    return;
+  }
+  if (!picked) return hasJustUsed() ? undefined : selectAt(event.clientX, event.clientY, true);
   // First tap shows it, a second tap on the same place builds it.
   const before = spot;
   aimAt(event.clientX, event.clientY);
@@ -602,13 +692,14 @@ window.addEventListener("keydown", (event) => {
     case "Space": return call();
     case "KeyU": return upgrade();
     case "KeyT": return train();
+    case "KeyC": return aimPower();
     case "KeyQ": case "KeyE": case "KeyR": return choosePath(PATH_KEYS.indexOf(event.code.slice(3)));
     case "KeyX": case "Delete": return sell();
     case "KeyF": return toggleSpeed();
     case "KeyP": return togglePause();
     case "Escape":
       if (isPaused) togglePause();
-      else if (picked) drop();
+      else if (picked || isAiming) drop();
       else if (selected) selected = 0;
       else togglePause();
   }
@@ -661,9 +752,11 @@ function afterTick(): void {
       const interest = event.interest[me]!;
       hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold${interest ? `, +${interest} interest` : ""}${hasBoss(event.wave + 1) ? ". The rain brings a Warlord" : hasFlyers(event.wave + 1) ? ". The snow brings flyers" : ""}`, hasBoss(event.wave + 1) || hasFlyers(event.wave + 1) ? 4 : undefined);
     } else if (event.type === "fall") {
-      hud.toast(event.isLastStand ? "The Warden falls, and the crystal answers" : "The Warden is down");
+      if (event.player === me) hud.toast(event.isLastStand ? `The ${myHero().name} falls, and the crystal answers` : `The ${myHero().name} is down`);
     } else if (event.type === "rise") {
-      hud.toast("The Warden stands again");
+      if (event.player === me) hud.toast(`The ${myHero().name} stands again`);
+    } else if (event.type === "power" && event.player !== me) {
+      hud.toast(`${session?.seats[event.player]?.name ?? "Your friend"}: ${HEROES[event.hero].power.name}`);
     } else if (event.type === "gift" && session) {
       const { seats } = session;
       hud.toast(event.to === me ? `${seats[event.from]?.name ?? "Your friend"} gave you ${event.amount} gold` : `You gave ${event.amount} gold`);
@@ -678,6 +771,14 @@ let hintText: string | null = null;
 function updateGhost(): void {
   const { sim } = match;
   const { field } = sim;
+  if (isAiming && target && !isPaused && !sim.isOver) {
+    ghost = null;
+    ghostKey = "";
+    const refusal = sim.whyNotPower(me, target);
+    const at = toScreen(view, worldX(field, target.x), 0, worldZ(field, target.y));
+    hud.hint(refusal === "occupied" ? "Can't land here" : refusal === "outside" ? null : refusal ? REFUSALS[refusal] : caughtBy(target), !!refusal, at.x, at.y + (24 * 30) / view.distance + 12);
+    return;
+  }
   if (!picked || !spot || isPaused || sim.isOver) {
     ghost = null;
     ghostKey = "";
@@ -728,7 +829,7 @@ function stepsInReach(kind: TowerKind, at: Spot): number {
 function updateHud(): void {
   const { sim } = match;
   const friend = session && sim.players > 1 ? 1 - me : -1;
-  hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), selected === WARDEN_ID, speed, friend < 0 ? null : {
+  hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), selected === HERO_ID, isAiming, speed, friend < 0 ? null : {
     name: session!.seats[friend]?.name ?? "Friend", gold: sim.gold[friend]!, isHere: !sim.away[friend], isReady: sim.ready[friend]!,
   });
 }
@@ -745,9 +846,11 @@ function frame(now: number): void {
   if (selected > 0 && !sim.towers.some((t) => t.id === selected)) selected = 0;
   if (pending.length) pending = pending.filter((p) => now < p.until && sim.towerAt(p.x, p.y)?.kind !== p.kind);
   if (isPlaying && !isPaused) moveCamera(seconds);
+  if (isAiming && (sim.isOver || (sim.whyNotPower(me) !== null))) stopAiming(); // the wave ended, or the hero fell
   updateGhost();
   updateHud();
-  stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected, pending);
+  stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected, pending, me,
+    isAiming && target && !isPaused ? { ...target, reach: myHero().power.reach / CELL, isAllowed: sim.whyNotPower(me, target) === null } : null);
   if (sim.isOver && !endShown && isPlaying && !session?.isCatchingUp) {
     endShown = true;
     selected = 0;
@@ -757,6 +860,9 @@ function frame(now: number): void {
 }
 
 const wanted = memory.read("map");
+const wantedHero = memory.read("hero");
+if (isHeroId(wantedHero)) heroChoice = wantedHero;
+hud.markHero(heroChoice);
 updateHud();
 resize();
 chooseMap(isMapId(wanted) ? wanted : "switchback");

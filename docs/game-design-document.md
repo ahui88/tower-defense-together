@@ -39,7 +39,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: space | Towers fill about 80% of their ground and each kind stands on its own: flagstones, trampled earth, mossy stones, then ash, snow or wet slate for the Mage. Side by side they must read as separate buildings | **Decided** 2026-12-26 (Anthony asked for more distinction) |
 | Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Live** since 2026-12-27 |
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal); replaced 2026-12-29 by the simpler Mage above |
-| The Warden, Warlords and interest | A knight at the crystal fights whoever gets past the towers. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 and `docs/ideas-from-lazerus-td.md` | **Live** since 2026-12-27 |
+| Heroes, Warlords and interest | One of four heroes per player, with a power you aim. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 | **Decided** 2026-12-31 (Anthony) |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
 | Splash screen | The logo over the live map when the page opens. Any key, click or tap opens the menu. An invitation link skips it | Added 2026-12-30 (Jon) |
@@ -123,31 +123,27 @@ Flyers are always announced several waves ahead. A surprise nobody could prepare
 
 After wave 30, enemies keep growing and every fifth wave adds a permanent modifier, such as "enemies regenerate" or "frost lasts half as long". Players choose one of two, so the end of a run is partly their own fault.
 
-### 4.7 The Warden and the Warlord
+### 4.7 Heroes and the Warlord
 
-_Claude's proposal of 2026-12-26, inspired by Lazerus TD, which Anthony sent. All numbers are in `src/config/gameData.ts`._
+_Decided 2026-12-31 (Anthony): four heroes to choose from before the match, each with a power you aim. "Always being busy and having to be strategic, with endless combinations." All numbers are in `src/config/gameData.ts`._
 
-- **The Warden** stands in front of the crystal from the start. He meets enemies within 3 cells of the spot he guards, stops as many as his level allows and fights them. The others walk past and cost lives as before.
-- **Players can move him** (requested by Jon on 2026-12-27; the details are Claude's proposal):
-  - Select him, then click or tap any free ground. He walks there around towers, at 3.2 cells per second, and guards it from then on.
-  - An order beats a fight: he walks away from whoever he was holding, and fights again once he is there.
-  - He doesn't leave his spot for enemies he would have to walk more than 4.5 cells to reach, such as those behind a wall.
-  - He only fights flyers near the crystal, because only there do they come down.
-  - If someone builds on his spot, he steps to the nearest free ground. He never blocks building.
-- Everyone shares him: anyone may pay to train him or move him, and the last order counts. If he falls, he stands up at the crystal after 15 seconds and walks back to his spot. He heals while nobody is near.
+| Hero | How they fight | Power (25 s to come back) |
+|---|---|---|
+| **Warden** | Sword. Stops 1 to 4 enemies | **Lion's leap:** leaps to a spot, stuns everyone on the ground there and guards it |
+| **Huntress** | Long bow, 6 to 6.5 cells. Hits flyers anywhere, stops nobody | **Rain of arrows:** 3 seconds, on flyers too |
+| **Runekeeper** | Slows a small area, and freezes from level 4 | **Deep frost:** freezes everyone in a circle |
+| **Captain** | Weak in a fight. Towers within 4 cells shoot 18% to 60% faster | **Battle cry:** towers around a spot shoot twice as fast |
 
-  | Level | Cost | From wave | Damage | Health | Stops at once | New |
-  |---|---|---|---|---|---|---|
-  | 1 | free | | 16 | 160 | 1 | |
-  | 2 | 60 | | 36 | 300 | 2 | |
-  | 3 | 100 | 3 | 70 | 520 | 2 | Every fourth blow hits everyone close |
-  | 4 | 170 | 6 | 110 | 750 | 3 | |
-  | 5 | 280 | 8 | 170 | 1100 | 4 | Sweeps every third blow. When he falls, the crystal strikes everyone close |
-
+- **Every player brings their own hero,** trains them with their own gold (60, 100, 170, 280) and moves them. Two may bring the same one. Side by side, two heroes stop different enemies.
+- Levels 3, 4 and 5 open in waves 3, 6 and 8. Without that, a hero would win the river maps without a single tower.
+- Only enemies a hero stops hit back, so the Huntress and the Runekeeper can't fall. A fallen hero is back at the crystal after 15 seconds.
+- Powers work only during a wave, anywhere on the map. A Warlord can't be stunned or frozen by them either.
+- With scripted players every hero helps about equally, training pays for each, and none wins alone.
+- The figures of the Huntress, Runekeeper and Captain are **stand-ins** made from ours (`art/build_heroes.py`), until they have character sheets of their own.
 - **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
 - **Interest:** 5% of unspent gold after each wave, 20 at most.
-- His levels open with the waves. Without that, he won the Spiral map alone, without a single tower.
-- With scripted players, training him first is one good plan among several, and no plan wins the open field without a maze. Moving him, even after every enemy, doesn't change that, and he still can't win alone.
+
+**Next (Anthony, 2026-12-31):** towers that react to each other, then relics after each Warlord. A treasure runner comes with one of them.
 
 ### 4.8 Walls and flyers
 

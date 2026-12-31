@@ -66,3 +66,12 @@ Known, not fixed:
 - Leaving just before each wave and coming back halves the enemies. It only cheats your own team.
 - A connection that drops silently takes up to 15 seconds to notice, so a wave can still open that gate.
 - Not tested: two real computers through the relay on Cloudflare.
+
+## 2026-12-31: four heroes and their powers
+
+A separate pass: 96 random two-player matches with every pair of heroes replayed to the same fingerprint, and nonsense messages were refused. Found and fixed: a Huntress who won alone from the right spot, a double click on a power that selected the hero or a tower, and a hero choice lost when the connection dropped in the lobby. In the browser: `scripts/hero-test.py` and `scripts/duo-test.py`.
+
+Known, not fixed:
+- Online, a power that arrives just after the wave ended or the hero fell is dropped without a word. It isn't used up.
+- The Huntress and the Runekeeper can't be hurt, so where they stand costs nothing.
+- Not tested: smoothness on real phones.

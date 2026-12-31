@@ -3,7 +3,7 @@
 import "./style.css";
 import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { BURN_BEAT, ENEMIES, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WARDEN, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, HERO, HEROES, HERO_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type HeroId, type HeroLevel, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import { showCode, type RefusalReason, type Seat } from "../net/protocol";
 import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
@@ -13,9 +13,11 @@ export interface HudActions {
   call(): void;
   /** @param path the choice at the last level, where there is one */
   upgrade(path?: PathId): void;
-  /** Makes the Warden stronger. */
+  /** Makes your hero stronger. */
   train(): void;
-  selectWarden(): void;
+  selectHero(): void;
+  /** Starts or stops picking a spot for your hero's power. */
+  aimPower(): void;
   /** Turns the selected wall into a real tower. */
   raise(kind: TowerKind): void;
   sell(): void;
@@ -25,6 +27,7 @@ export interface HudActions {
   chooseMap(map: MapId): void;
   chooseLight(light: MoodId | "any"): void;
   chooseEasy(isEasy: boolean): void;
+  chooseHero(hero: HeroId): void;
   playAlone(): void;
   /** Opens a new room, or joins the one in the link. */
   meet(name: string, code: string): void;
@@ -74,6 +77,9 @@ export const REFUSALS: Record<Refusal, string> = {
   spawning: "This wave is still arriving",
   lastWave: "This is the last wave",
   voted: "Waiting for your friend",
+  down: "Your hero is down",
+  recharging: "The power isn't ready yet",
+  noWave: "Save it for the wave",
 };
 
 export class Hud {
@@ -96,7 +102,7 @@ export class Hud {
           <span class="gold" title="Gold">● <b></b> <small>gold</small></span>
           <span class="route" title="Steps from the gate to the core">↝ <b></b> <small>steps</small></span>
         </div>
-        <button class="warden panel" title="The Warden. Click, then click the ground to send him there"><span><b>Warden</b> <small></small></span><i><i></i></i></button>
+        <button class="hero panel" title="Your hero. Click, then click the ground to send them there"><span><b></b> <small></small></span><i><i></i></i></button>
         <div class="partner panel" hidden>
           <span class="who"></span><span class="gold">● <b></b></span>
           <button class="give" title="Give gold">Give ${GIFT}</button>
@@ -110,6 +116,7 @@ export class Hud {
       <div class="toast panel" role="status" style="opacity:0"></div>
       <div class="tower panel" hidden></div>
       <div class="hint" hidden></div>
+      <button class="power panel"><i></i><b></b><small></small><kbd class="mouse-only">C</kbd></button>
       <div class="bottom">
         ${TOWER_KINDS.map((kind, i) => `
           <button class="card panel" data-kind="${kind}">
@@ -128,6 +135,10 @@ export class Hud {
         <div class="maps">${MAP_IDS.map((map) => `
           <button class="map" data-map="${map}"><img alt="" src="${drawMap(map)}" /><b>${MAPS[map].name}</b><small>${MAPS[map].about}</small></button>`).join("")}
         </div>
+        <fieldset class="light heroes"><legend>Your hero</legend>
+          ${HERO_IDS.map((id) => `<button data-hero="${id}">${HEROES[id].name}</button>`).join("")}
+          <p class="hero-about"></p>
+        </fieldset>
         <fieldset class="light"><legend>Light</legend>
           ${(["any", ...MOOD_IDS] as const).map((id) => `<button data-light="${id}">${id === "any" ? "Surprise me" : MOODS[id].name}</button>`).join("")}
         </fieldset>
@@ -141,6 +152,7 @@ export class Hud {
         <details><summary>How to play</summary>
           <ul>
             <li>New here? Choose Easy: your enemies have ${100 - RULES.easyHealth}% less health. With a friend, each of you chooses for your own gate.</li>
+            <li>Choose a hero to fit your plan. Each has a power: press its button during a wave, then pick the spot. It takes ${HERO.recharge / TICKS_PER_SECOND} seconds to come back, so wait for a good moment.</li>
             <li>If your friend leaves, no new waves come through their gate until they're back.</li>
             <li>A Mage picks its element at level 2. Fire wears down tough enemies, ice stops them, and lightning jumps through crowds.</li>
             <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
@@ -148,13 +160,13 @@ export class Hud {
             <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
             <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them. Where they fly in a curve, a faint line shows the way.</li>
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
-            <li>The Warden fights whoever comes close to the spot he guards. Select him, then pick a spot on the map to send him there. He starts at your crystal, and that's where he stands up again if he falls.</li>
-            <li>Train him to stop more enemies at once. Everyone who gets past him and your towers costs lives.</li>
+            <li>Your hero guards a spot. Select them, then pick a place on the map to send them there. They start at your crystal, and that's where they stand up again after a fall.</li>
+            <li>Train your hero with gold. Everyone who gets past your hero and your towers costs lives.</li>
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click the Warden, then the ground, to move him · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train the Warden · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
-          <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Tap the Warden, then the ground, to move him. Drag to look around, pinch to zoom.</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click your hero, then the ground, to move them · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train your hero · <kbd>C</kbd> their power · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Tap your hero, then the ground, to move them. For their power, press its button, tap a spot, and tap it again. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>
       <div class="cover name" hidden><form class="panel">
@@ -173,6 +185,10 @@ export class Hud {
         <div class="maps">${MAP_IDS.map((map) => `
           <button class="map" data-map="${map}"><img alt="" src="${drawMap(map, 2)}" /><b>${MAPS[map].name}</b></button>`).join("")}
         </div>
+        <fieldset class="light heroes"><legend>Your hero</legend>
+          ${HERO_IDS.map((id) => `<button data-hero="${id}">${HEROES[id].name}</button>`).join("")}
+          <p class="hero-about"></p>
+        </fieldset>
         <fieldset class="light level"><legend>Your gate</legend>
           <button data-easy="no">Normal</button><button data-easy="yes" title="${100 - RULES.easyHealth}% less health">Easy</button>
         </fieldset>
@@ -191,7 +207,9 @@ export class Hud {
         action();
       }));
     for (const kind of TOWER_KINDS) on(`.card[data-kind=${kind}]`, () => actions.pick(kind));
-    on(".warden", actions.selectWarden);
+    on(".hero", actions.selectHero);
+    on(".power", actions.aimPower);
+    for (const id of HERO_IDS) on(`[data-hero=${id}]`, () => actions.chooseHero(id));
     on(".call", actions.call);
     on(".speed", actions.toggleSpeed);
     on(".pause", actions.togglePause);
@@ -265,7 +283,7 @@ export class Hud {
     if (el.textContent !== text) el.textContent = text;
   }
 
-  update(sim: Sim, me: number, picked: TowerKind | null, selected: Tower | undefined, isWarden: boolean, speed: number, partner: Partner | null): void {
+  update(sim: Sim, me: number, picked: TowerKind | null, selected: Tower | undefined, isHero: boolean, isAiming: boolean, speed: number, partner: Partner | null): void {
     const gold = sim.gold[me]!;
     this.set(".lives b", `${sim.lives}`);
     this.find(".lives").classList.toggle("low", sim.lives <= 5);
@@ -301,9 +319,9 @@ export class Hud {
       card.hidden = kind === "wall" && sim.field.isFixed;
       card.classList.toggle("poor", gold < costOf(kind));
     }
-    if (isWarden) this.showWarden(sim, me);
+    if (isHero) this.showHero(sim, me);
     else this.updateTower(sim, me, selected);
-    this.updateGuard(sim, me, isWarden);
+    this.updateHero(sim, me, isHero, isAiming);
     this.find(".partner").hidden = !partner;
     if (partner) {
       this.set(".partner .who", partner.isHere ? partner.name : `${partner.name} (away)`);
@@ -323,43 +341,68 @@ export class Hud {
     });
   }
 
-  /** The button in the top bar: his level and how he is doing. */
-  private updateGuard(sim: Sim, me: number, isOn: boolean): void {
-    const { warden } = sim;
-    const button = this.find(".warden");
+  /** The button in the top bar, and the big one for the power. */
+  private updateHero(sim: Sim, me: number, isOn: boolean, isAiming: boolean): void {
+    const hero = sim.heroes[me]!;
+    const { name, power } = HEROES[hero.id];
+    const most = sim.heroStats(hero).health;
+    const button = this.find(".hero");
     button.classList.toggle("on", isOn);
-    button.classList.toggle("down", warden.down > 0);
+    button.classList.toggle("down", hero.down > 0);
     button.classList.toggle("ready", sim.whyNotTrain(me) === null);
-    this.set(".warden small", warden.down > 0 ? `back in ${Math.ceil(warden.down / TICKS_PER_SECOND)} s` : `level ${warden.level}`);
-    const part = warden.down > 0 ? 1 - warden.down / WARDEN.downTicks : warden.health / sim.wardenStats.health;
-    const width = `${Math.round(part * 100)}%`;
-    const bar = this.find(".warden i i");
-    if (bar.style.width !== width) bar.style.width = width;
+    this.set(".hero b", name);
+    this.set(".hero small", hero.down > 0 ? `back in ${Math.ceil(hero.down / TICKS_PER_SECOND)} s` : `level ${hero.level}`);
+    this.fill(".hero i i", "width", hero.down > 0 ? 1 - hero.down / HERO.downTicks : most ? hero.health / most : 1);
+
+    const big = this.find(".power");
+    const isReady = hero.recharge === 0 && hero.down === 0;
+    big.classList.toggle("ready", isReady && sim.phase === "wave");
+    big.classList.toggle("on", isAiming);
+    if (big.title !== `${power.about} (C)`) big.title = `${power.about} (C)`;
+    this.set(".power b", power.name);
+    this.set(".power small", isAiming ? "pick a spot" : hero.down > 0 ? "down" : hero.recharge ? `${Math.ceil(hero.recharge / TICKS_PER_SECOND)} s` : "ready");
+    this.fill(".power i", "height", 1 - hero.recharge / HERO.recharge);
   }
 
-  private showWarden(sim: Sim, me: number): void {
-    const { level, health } = sim.warden;
-    const next = WARDEN.levels[level];
+  private fill(selector: string, side: "width" | "height", part: number): void {
+    const size = `${Math.round(part * 100)}%`;
+    const { style } = this.find(selector);
+    if (style[side] !== size) style[side] = size;
+  }
+
+  private showHero(sim: Sim, me: number): void {
+    const hero = sim.heroes[me]!;
+    const { level } = hero;
+    const { name, job, power, shot, levels } = HEROES[hero.id];
+    const next = levels[level];
     const canPay = sim.whyNotTrain(me) === null;
-    const shown = Math.ceil(health / 10) * 10; // not on every scratch
-    const now = sim.wardenStats;
+    const shown = Math.ceil(hero.health / 10) * 10; // not on every scratch
+    const now = sim.heroStats(hero);
     const isEarly = sim.whyNotTrain(me) === "tooEarly";
-    const key = ["warden", level, canPay, isEarly].join();
-    // His health changes all the time. It gets its own place, so the button isn't replaced under a click.
-    if (key === this.shownTower) return this.set(".tower .health", shown < now.health ? `${shown} / ` : "");
+    const key = ["hero", hero.id, level, canPay, isEarly].join();
+    const wounds = !shot && shown < now.health ? `${shown} / ` : "";
+    // Health changes all the time. It gets its own place, so the button isn't replaced under a click.
+    if (key === this.shownTower) return shot ? undefined : this.set(".tower .health", wounds);
     this.shownTower = key;
     this.shownLevel = "";
-    const step = (value: number, then: number | undefined) =>
-      `${value}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}</span>`}`;
+    const row = (title: string, of: (stats: HeroLevel) => number, unit = "") => {
+      const [value, then] = [of(now), next && of(next)];
+      return !value && !then ? "" : `<dt>${title}</dt><dd>${title === "Health" ? `<span class="health">${wounds}</span>` : ""}${value}${unit}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}${unit}</span>`}</dd>`;
+    };
     const box = this.find(".tower");
     box.innerHTML = `
-      <h2><span>Warden · level ${level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
-      <p class="about">Pick a spot on the map and he guards it. If he falls, he stands up at the crystal after ${WARDEN.downTicks / TICKS_PER_SECOND} seconds and walks back.</p>
+      <h2><span>${name} · level ${level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      <p class="about">${job}. Pick a spot on the map to guard.</p>
       <dl>
-        <dt>Health</dt><dd><span class="health">${shown < now.health ? `${shown} / ` : ""}</span>${step(now.health, next?.health)}</dd>
-        <dt>Damage</dt><dd>${step(now.damage, next?.damage)}</dd>
-        <dt>Stops at once</dt><dd>${step(now.holds, next?.holds)}</dd>
+        ${row("Health", (l) => l.health)}
+        ${row(now.arrows > 1 ? `Damage, ${now.arrows} arrows` : "Damage", (l) => l.damage)}
+        ${row("Stops at once", (l) => l.holds)}
+        ${shot ? row("Range", (l) => l.range / 1000) : ""}
+        ${row("Slows up to", (l) => l.slowMax, "%")}
+        ${row("Freezes for", (l) => l.freezeTicks / TICKS_PER_SECOND, " s")}
+        ${row("Towers faster", (l) => l.faster, "%")}
       </dl>
+      <p class="about"><b>${power.name}</b> ${power.about}.</p>
       <button class="path" data-do="train" ${canPay ? "" : "disabled"}><span>${next ? `Train <kbd class="mouse-only">T</kbd><small>${next.about}</small>` : "Fully trained"}</span><span>${!next ? "" : isEarly ? `from wave ${next.from}` : `−${next.cost}`}</span></button>`;
     box.hidden = false;
   }
@@ -501,6 +544,12 @@ export class Hud {
     this.root.querySelectorAll<HTMLElement>("[data-easy]").forEach((button) => button.setAttribute("aria-pressed", `${(button.dataset.easy === "yes") === isEasy}`));
   }
 
+  markHero(hero: HeroId): void {
+    this.root.querySelectorAll<HTMLElement>("[data-hero]").forEach((button) => button.setAttribute("aria-pressed", `${button.dataset.hero === hero}`));
+    const { job, power } = HEROES[hero];
+    this.root.querySelectorAll<HTMLElement>(".hero-about").forEach((el) => (el.textContent = `${job}. ${power.name}: ${power.about.charAt(0).toLowerCase()}${power.about.slice(1)}.`));
+  }
+
   /** @param room the room in the link, or null to open a new one */
   askName(room: string | null, known = this.nameBox.value): void {
     this.set(".name h1", room ? "Join your friend" : "Play with a friend");
@@ -530,7 +579,7 @@ export class Hud {
     this.set(".room-code b", showCode(code));
     this.find(".seats").replaceChildren(...seats.map((seat, i) => {
       const item = document.createElement("li");
-      item.textContent = seat.name + (i === you ? " (you)" : "") + (seat.isEasy ? " · Easy" : ""); // other people's text, so never as HTML
+      item.textContent = seat.name + (i === you ? " (you)" : "") + ` · ${HEROES[seat.hero]?.name ?? "Warden"}` + (seat.isEasy ? " · Easy" : ""); // other people's text, so never as HTML
       return item;
     }));
     const isFull = seats.length > 1;

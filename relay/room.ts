@@ -2,7 +2,7 @@
 // commands in order. It knows no game rules: it only checks that a message has the right
 // shape. No Cloudflare and no Node in here, so it can be tested without a network.
 
-import { TOWERS, TOWER_KINDS } from "../src/config/gameData";
+import { TOWERS, TOWER_KINDS, isHeroId, type HeroId } from "../src/config/gameData";
 import { MAX_PLAYERS, isMapId, type MapId } from "../src/config/maps";
 import { SPEEDS, cleanName, type FromRelay, type LoggedTurn, type Seat, type ToRelay } from "../src/net/protocol";
 import type { Command } from "../src/sim/sim";
@@ -18,6 +18,7 @@ interface Player {
   token: string;
   connection: Connection | null;
   isEasy: boolean;
+  hero: HeroId;
 }
 
 interface Guard {
@@ -144,7 +145,12 @@ export class Room {
         this.tell(old, { t: "no", reason: "replaced" });
         old.close();
       }
-      if (!this.isPlaying) return this.tellLobby();
+      if (!this.isPlaying) {
+        // They may have changed their mind while the connection was down.
+        player.isEasy = hello.isEasy === true;
+        if (isHeroId(hello.hero)) player.hero = hello.hero;
+        return this.tellLobby();
+      }
       this.waiting.push({ type: "away", player: known, away: false });
       this.tellMatch(known);
       return this.tellState(known);
@@ -152,7 +158,7 @@ export class Room {
     if (this.isPlaying) return this.refuse(connection, "started");
     if (this.players.length >= MAX_PLAYERS) return this.refuse(connection, "full");
     this.version = version;
-    this.players.push({ name: cleanName(hello.name), token, connection, isEasy: hello.isEasy === true });
+    this.players.push({ name: cleanName(hello.name), token, connection, isEasy: hello.isEasy === true, hero: isHeroId(hello.hero) ? hello.hero : "warden" });
     this.tellLobby();
   }
 
@@ -165,6 +171,10 @@ export class Room {
       case "easy":
         if (this.isPlaying) return;
         this.players[seat]!.isEasy = message.isEasy === true;
+        return this.tellLobby();
+      case "hero":
+        if (this.isPlaying || !isHeroId(message.hero)) return;
+        this.players[seat]!.hero = message.hero;
         return this.tellLobby();
       case "start":
         if (!this.isPlaying && this.players.length > 1 && this.players.every((p) => p.connection)) this.start();
@@ -266,7 +276,7 @@ export class Room {
   }
 
   private get seats(): Seat[] {
-    return this.players.map((p) => ({ name: p.name, isHere: p.connection !== null, isEasy: p.isEasy }));
+    return this.players.map((p) => ({ name: p.name, isHere: p.connection !== null, isEasy: p.isEasy, hero: p.hero }));
   }
 
   private tell(connection: Connection, message: FromRelay): void {
@@ -295,7 +305,7 @@ export class Room {
     const { connection } = this.players[you]!;
     if (!connection) return;
     this.tell(connection, {
-      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy) },
+      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy), heroes: this.players.map((p) => p.hero) },
       log: this.log, next: this.next, speed: this.speed, paused: this.paused,
     });
   }
@@ -325,6 +335,7 @@ export function cleanCommand(value: unknown, player: number): Command | null {
     case "train":
       return whole(level) ? { type, player, level } : null;
     case "move":
+    case "power":
       return whole(x) && whole(y) ? { type, player, x, y } : null;
     case "callWave":
       return { type, player };

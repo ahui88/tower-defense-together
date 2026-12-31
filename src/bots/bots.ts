@@ -1,7 +1,7 @@
 // BOTS: scripted players. They measure balance, not fun: which plan wins too easily, and on
 // the open field, is a maze really worth more than the same gold spent without one?
 
-import { CELL, ENEMIES, costOf, maxLevel, statsOf, type PathId, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, HEROES, costOf, maxLevel, statsOf, type HeroId, type PathId, type TowerKind } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import { Match } from "../sim/match";
 import { cellAt, cellX, cellY, centerOf, traceRoute, type Spot } from "../sim/paths";
@@ -26,16 +26,21 @@ export interface PlayOptions {
   map?: MapId;
   callEarly?: boolean;
   easy?: boolean[];
+  heroes?: HeroId[];
+  /** Use the heroes' powers whenever it's worth it. */
+  powers?: boolean;
 }
 
 /** Plays a whole match, with one plan per player. Bots shop every half second and never sell. */
 export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
   const team = Array.isArray(plans) ? plans : [plans];
-  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy });
+  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy, heroes: options.heroes });
   const { sim } = match;
   while (!sim.isOver && sim.tick < MAX_TICKS) {
     if (sim.tick % 10 === 0) {
       team.forEach((plan, me) => {
+        const power = options.powers ? usePower(sim, me) : null;
+        if (power) match.send(power);
         const wish = plan(sim, me);
         if (wish) match.send(wish);
         else if (sim.phase === "ready" || (options.callEarly && !sim.whyNotCall(me))) {
@@ -49,6 +54,29 @@ export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
     match, won: sim.phase === "won", wave: sim.wave, lives: sim.lives,
     route: sim.routeLength(), towers: sim.towers.length, seconds: Math.round(sim.tick / 20),
   };
+}
+
+/** Where a power does the most: where the enemies crowd, or for a Captain where the most towers have someone to shoot at. */
+function usePower(sim: Sim, me: number): Command | null {
+  if (sim.whyNotPower(me)) return null;
+  const hero = sim.heroes[me]!;
+  const { reach } = HEROES[hero.id].power;
+  const isNear = (a: Spot, b: Spot, r: number) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= r * r;
+  let best: Spot | null = null;
+  let most = hero.id === "captain" ? 5 : 3;
+  const consider = (spot: Spot, value: number) => {
+    if (value >= most && !sim.whyNotPower(me, spot)) [best, most] = [spot, value + 1];
+  };
+  if (hero.id === "captain") {
+    const busy = sim.towers.filter((t) => t.kind !== "wall").map((t) => ({ t, x: towerCenter(t.x), y: towerCenter(t.y) }))
+      .filter((at) => sim.enemies.some((e) => isNear(at, e, statsOf(at.t.kind, at.t.level, at.t.path).range)));
+    for (const { x, y } of busy) consider({ x, y }, busy.reduce((sum, at) => sum + (isNear(at, { x, y }, reach) ? at.t.level : 0), 0));
+  } else {
+    const isBlind = hero.id === "warden";
+    const worth = { walker: 1, runner: 1, flyer: 1, brute: 2, boss: hero.id === "huntress" ? 4 : 1 };
+    for (const { x, y } of sim.enemies) consider({ x, y }, sim.enemies.reduce((sum, e) => sum + (isNear(e, { x, y }, reach) && !(isBlind && ENEMIES[e.kind].flies) ? worth[e.kind] : 0), 0));
+  }
+  return best && { type: "power", player: me, x: (best as Spot).x, y: (best as Spot).y };
 }
 
 const build = (sim: Sim, me: number, kind: TowerKind, x: number, y: number): Command | null =>
@@ -250,23 +278,24 @@ export const MIX: Item[] = ["bolt", "bolt", "ice", "cannon", "bolt", "fire", "bo
 
 /** The same plan, but it also trains the Warden: one level after every wave from the third on. */
 export const withWarden = (plan: Plan, upTo = 4): Plan => (sim, me) => {
-  const { level } = sim.warden;
-  if (me === 0 && level < upTo && sim.wave >= 2 + level && !sim.whyNotTrain(me)) return { type: "train", player: me, level: level + 1 };
+  const { level } = sim.heroes[me]!;
+  if (level < upTo && sim.wave >= 2 + level && !sim.whyNotTrain(me)) return { type: "train", player: me, level: level + 1 };
   return plan(sim, me);
 };
 /** Puts everything into the Warden first: he must not win the match alone. */
 export const wardenFirst = (plan: Plan): Plan => (sim, me) =>
-  sim.warden.level < 5 && sim.whyNotTrain(me) !== "tooEarly" ? (sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.warden.level + 1 }) : plan(sim, me);
+  sim.heroes[me]!.level < 5 && sim.whyNotTrain(me) !== "tooEarly" ? (sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.heroes[me]!.level + 1 }) : plan(sim, me);
 /** Nothing but the Warden, no towers at all. */
 export const onlyWarden: Plan = (sim, me) =>
-  sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.warden.level + 1 };
+  sim.whyNotTrain(me) ? null : { type: "train", player: me, level: sim.heroes[me]!.level + 1 };
 
 /** Sends the Warden wherever `spot` says, a cell, whenever that is more than a step from where he guards now. */
 const posted = (plan: Plan, spot: (sim: Sim, me: number) => number | undefined): Plan => (sim, me) => {
-  const cell = me === 0 ? spot(sim, me) : undefined;
+  const cell = spot(sim, me);
+  const { post } = sim.heroes[me]!;
   if (cell === undefined) return plan(sim, me);
   const [x, y] = [cellX(sim.field, cell), cellY(sim.field, cell)];
-  const isThere = Math.abs(x * CELL + CELL / 2 - sim.post.x) <= CELL && Math.abs(y * CELL + CELL / 2 - sim.post.y) <= CELL;
+  const isThere = Math.abs(x * CELL + CELL / 2 - post.x) <= CELL && Math.abs(y * CELL + CELL / 2 - post.y) <= CELL;
   return isThere || sim.whyNotMove(x, y) ? plan(sim, me) : { type: "move", player: me, x, y };
 };
 /** Keeps him on whoever has come farthest: the most a very busy player could get out of him. */

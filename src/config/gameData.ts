@@ -243,7 +243,7 @@ export interface EnemyData {
   gold: number;
   /** Lives lost when it reaches the core. */
   lives: number;
-  /** How hard it hits the Warden, once a second, in wave 1 terms. */
+  /** How hard it hits a hero who stops it, once a second, in wave 1 terms. */
   blow: number;
   /** It goes straight over any maze, and Cannons can't hit it. */
   flies?: boolean;
@@ -297,44 +297,119 @@ export const hasFlyers = hasKind("flyer");
 /** The first wave after this one that has it, or 0. */
 export const nextWith = (has: (wave: number) => boolean, after: number) => WAVES.findIndex((_, i) => i >= after && has(i + 1)) + 1;
 
-// ── The Warden ───────────────────────────────────────────────────────────────
+// ── Heroes ───────────────────────────────────────────────────────────────────
 
-export interface WardenLevel {
+/** Every player brings one. */
+export type HeroId = "warden" | "huntress" | "runekeeper" | "captain";
+export const HERO_IDS: HeroId[] = ["warden", "huntress", "runekeeper", "captain"];
+export const isHeroId = (id: unknown): id is HeroId => HERO_IDS.includes(id as HeroId);
+
+/** What a hero does at some level. Whatever is 0 they don't do. */
+export interface HeroLevel extends TowerStats {
   cost: number;
-  /** The wave that has to have started, or he would outgrow the enemies and win alone. */
+  /** The wave that has to have started, or a hero would outgrow the enemies and win alone. */
   from: number;
-  damage: number;
   health: number;
-  /** Enemies he can stop at once. The others walk past him. */
+  /** Enemies they can stop at once. The others walk past. Only those they stop hit back. */
   holds: number;
-  /** Every so many blows he sweeps through everyone close. 0 = never. */
+  /** Every so many blows they sweep through everyone close. */
   sweepEvery: number;
-  /** When he falls, damage to everyone close, who are also stunned. */
+  /** When they fall, damage to everyone close, who are also stunned. */
   lastStand: number;
+  /** Percent faster that towers close to them shoot. */
+  faster: number;
+  /** Their power: damage (for a rain of arrows, twice a second), and how long it lasts. */
+  powerDamage: number;
+  powerTicks: number;
   about: string;
 }
 
-/** The last one between the enemies and the crystal. He is there from the start, and training him is up to you. */
-export const WARDEN = {
-  name: "Warden",
-  cooldown: seconds(0.8),
-  /** The part of it in which he stands still, following through. */
+export interface HeroData {
+  name: string;
+  job: string;
+  /** Fights from afar, and the shot looks like this tower's. Without it, they go and meet the enemy with a blade. */
+  shot?: { kind: TowerKind; path: PathId | null };
+  power: { name: string; about: string; reach: number };
+  levels: HeroLevel[];
+}
+
+/** The same for all of them. */
+export const HERO = {
+  /** The part of a blow in which they stand still, following through. */
   swing: seconds(0.3),
   speed: cellsPerSecond(3.2),
-  /** How far from his post he goes to meet someone, how far his sword reaches, and how far a sweep does. */
+  /** How far from their post they go to meet someone, and how far a sweep reaches. */
   guards: cells(3),
-  /** The longest walk he makes for it, so he never runs around a whole maze after someone behind a wall. */
+  /** The longest walk they make for it, so they never run around a whole maze after someone behind a wall. */
   detour: cells(4.5),
-  reach: cells(0.9),
   sweep: cells(1.5),
-  /** Ticks until he stands again after falling. */
+  /** How close a tower has to be to shoot faster. */
+  aura: cells(4),
+  /** Ticks until they stand again after falling. */
   downTicks: seconds(15),
   stunTicks: seconds(2),
-  levels: [
-    { cost: 0, from: 0, damage: 16, health: 160, holds: 1, sweepEvery: 0, lastStand: 0, about: "" },
-    { cost: 60, from: 0, damage: 36, health: 300, holds: 2, sweepEvery: 0, lastStand: 0, about: "Stops two enemies at once" },
-    { cost: 100, from: 3, damage: 70, health: 520, holds: 2, sweepEvery: 4, lastStand: 0, about: "Every fourth blow sweeps through everyone close" },
-    { cost: 170, from: 6, damage: 110, health: 750, holds: 3, sweepEvery: 4, lastStand: 0, about: "Stops three enemies at once" },
-    { cost: 280, from: 8, damage: 170, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, about: "If he falls, the light of the crystal strikes everyone close" },
-  ] satisfies WardenLevel[] as WardenLevel[],
+  /** Ticks until the power is ready again. */
+  recharge: seconds(25),
+  /** A rain of arrows falls this often. */
+  rainBeat: seconds(0.5),
+};
+
+const heroLevels = (first: Partial<HeroLevel>, ...rest: Partial<HeroLevel>[]): HeroLevel[] => {
+  const all: HeroLevel[] = [{
+    ...PLAIN, cost: 0, from: 0, health: 0, holds: 0, sweepEvery: 0, lastStand: 0, faster: 0, powerDamage: 0, powerTicks: 0, about: "", ...first,
+  }];
+  for (const next of rest) all.push({ ...all.at(-1)!, about: "", ...next });
+  return all;
+};
+
+export const HEROES: Record<HeroId, HeroData> = {
+  warden: {
+    name: "Warden", job: "Stops enemies and fights them up close",
+    power: { name: "Lion's leap", about: "Leaps to a spot, stuns everyone there and holds it", reach: cells(2) },
+    levels: heroLevels(
+      { cooldown: seconds(0.8), range: cells(0.9), damage: 16, health: 160, holds: 1, powerDamage: 20, powerTicks: seconds(2) },
+      { cost: 60, damage: 36, health: 300, holds: 2, powerDamage: 40, about: "Stops two enemies at once" },
+      { cost: 100, from: 3, damage: 70, health: 520, sweepEvery: 4, powerDamage: 75, about: "Every fourth blow sweeps through everyone close" },
+      { cost: 170, from: 6, damage: 110, health: 750, holds: 3, powerDamage: 120, about: "Stops three enemies at once" },
+      { cost: 280, from: 8, damage: 170, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, powerDamage: 180, about: "If he falls, the light of the crystal strikes everyone close" },
+    ),
+  },
+  huntress: {
+    name: "Huntress", job: "Long bow. Hits flyers anywhere, stops nobody",
+    shot: { kind: "bolt", path: null },
+    power: { name: "Rain of arrows", about: "Arrows rain on a spot for 3 seconds, and on those who fly over it", reach: cells(2) },
+    levels: heroLevels(
+      { cooldown: seconds(0.9), range: cells(6), shotSpeed: cellsPerSecond(24), damage: 12, powerDamage: 9, powerTicks: seconds(3) },
+      { cost: 60, damage: 23, powerDamage: 17, about: "Nearly twice the damage" },
+      { cost: 100, from: 3, damage: 22, arrows: 2, arrowsPerEnemy: 2, powerDamage: 28, about: "Two arrows at once" },
+      { cost: 170, from: 6, damage: 31, range: cells(6.5), powerDamage: 38, about: "Shoots farther, and harder" },
+      { cost: 280, from: 8, damage: 34, arrows: 3, powerDamage: 55, about: "Three arrows at once" },
+    ),
+  },
+  runekeeper: {
+    name: "Runekeeper", job: "Slows everyone in a small area",
+    shot: { kind: "mage", path: "ice" },
+    power: { name: "Deep frost", about: "Freezes everyone in a circle", reach: cells(2.2) },
+    levels: heroLevels(
+      {
+        cooldown: seconds(1.2), range: cells(4.5), shotSpeed: cellsPerSecond(15), damage: 8, splash: cells(1),
+        slow: 20, slowMax: 35, slowTicks: seconds(2), powerDamage: 10, powerTicks: seconds(2),
+      },
+      { cost: 60, damage: 20, slowMax: 40, powerDamage: 20, powerTicks: seconds(2.3), about: "Slows more" },
+      { cost: 100, from: 3, damage: 25, splash: cells(1.2), slowMax: 45, powerDamage: 35, powerTicks: seconds(2.6), about: "Slows more, in a wider area" },
+      { cost: 170, from: 6, damage: 32, slowMax: 45, freezeAfter: 3, freezeTicks: seconds(0.8), powerDamage: 60, powerTicks: seconds(3), about: "The third hit freezes solid" },
+      { cost: 280, from: 8, damage: 42, splash: cells(1.4), slowMax: 50, freezeTicks: seconds(1), powerDamage: 100, powerTicks: seconds(3.5), about: "Wider, colder and longer" },
+    ),
+  },
+  captain: {
+    name: "Captain", job: "Towers close by shoot faster. Weak in a fight",
+    power: { name: "Battle cry", about: "Towers around a spot shoot twice as fast", reach: cells(3.5) },
+    levels: heroLevels(
+      { cooldown: seconds(0.8), range: cells(0.9), damage: 10, health: 140, holds: 1, faster: 18, powerTicks: seconds(5) },
+      { cost: 60, damage: 20, health: 250, faster: 28, powerTicks: seconds(5.5), about: "Towers shoot 28% faster" },
+      { cost: 100, from: 3, damage: 36, health: 420, faster: 38, powerTicks: seconds(6), about: "Towers shoot 38% faster" },
+      { cost: 170, from: 6, damage: 58, health: 620, holds: 2, faster: 48, powerTicks: seconds(6.5), about: "Towers shoot 48% faster. Stops two enemies" },
+      { cost: 280, from: 8, damage: 90, health: 900, faster: 60, powerTicks: seconds(7.5), about: "Towers shoot 60% faster" },
+    ),
+  },
 };

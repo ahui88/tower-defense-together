@@ -36,8 +36,8 @@ export function towerUnder(sim: Sim, view: CameraView, px: number, py: number): 
   return undefined;
 }
 
-/** Whether the pointer is on the Warden, a little generously because he is small. */
-export function isOnWarden(at: { x: number; y: number; z: number }, view: CameraView, px: number, py: number): boolean {
+/** Whether the pointer is on a hero, a little generously because they are small. */
+export function isOnHero(at: { x: number; y: number; z: number }, view: CameraView, px: number, py: number): boolean {
   const feet = toScreen(view, at.x, at.y, at.z);
   const head = toScreen(view, at.x, at.y + 1.6, at.z);
   const tall = Math.max(22, feet.y - head.y);

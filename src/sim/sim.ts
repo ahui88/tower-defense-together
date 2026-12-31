@@ -8,8 +8,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WARDEN, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
-  type EnemyKind, type PathId, type TowerKind, type TowerStats,
+  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
+  type EnemyKind, type HeroId, type HeroLevel, type PathId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type Way, type MapId } from "../config/maps";
 import { UNREACHABLE, cellAt, cellX, cellY, centerOf, measureDistances, nextCell, spotOn, traceRoute, type Spot } from "./paths";
@@ -20,6 +20,8 @@ export interface MatchSetup {
   players: number;
   /** Per player: weaker enemies from their own gate. */
   easy?: boolean[];
+  /** Per player: who they bring. The Warden if nobody chose. */
+  heroes?: HeroId[];
 }
 
 export const SOLO: MatchSetup = { map: "open", players: 1 };
@@ -30,11 +32,12 @@ export type Command =
   | { type: "upgrade"; player: number; id: number; path?: PathId }
   | { type: "sell"; player: number; id: number }
   | { type: "callWave"; player: number }
-  /** Makes the Warden stronger. He guards everyone, so anyone may pay.
-   *  `level` is the one paid for, so two friends clicking at once buy it once. */
+  /** Makes your hero stronger. `level` is the one paid for, so two quick clicks buy it once. */
   | { type: "train"; player: number; level: number }
-  /** Sends the Warden to guard another cell. He is everyone's, so the last word counts. */
+  /** Sends your hero to guard another cell. */
   | { type: "move"; player: number; x: number; y: number }
+  /** Your hero's power, on a spot in field units. */
+  | { type: "power"; player: number; x: number; y: number }
   | { type: "give"; player: number; to: number; amount: number }
   /** Sent by the relay when someone's connection drops or returns, never by a player. */
   | { type: "away"; player: number; away: boolean };
@@ -57,6 +60,8 @@ export interface Tower {
   charge: number;
   /** The last enemy it fired at (0 = none), so the picture can turn the barrel. */
   aim: number;
+  /** Ticks it still shoots twice as fast, after a battle cry. */
+  rally: number;
 }
 
 export interface Enemy {
@@ -91,7 +96,7 @@ export interface Enemy {
   firm: number;
   shatter: number;
   stunned: number;
-  /** Ticks it stays where it is because the Warden holds it. */
+  /** Ticks it stays where it is because a hero holds it. */
   held: number;
   /** Ticks it still runs faster because a Warlord roared. */
   rush: number;
@@ -106,6 +111,8 @@ export interface Shot {
   path: PathId | null;
   /** The great spell of the last level. */
   isGreat: boolean;
+  /** Shot by a hero, whose own numbers count. */
+  hero: HeroId | null;
   target: number;
   fromX: number;
   fromY: number;
@@ -126,24 +133,51 @@ export interface Fire {
   ticksLeft: number;
 }
 
-/** He guards the crystal and fights whoever gets past the towers. */
-export interface Warden {
+/** Arrows raining on a spot. */
+export interface Rain {
+  id: number;
+  x: number;
+  y: number;
+  reach: number;
+  damage: number;
+  ticksLeft: number;
+}
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Guards a spot, and has a power to use now and then. */
+export interface Hero {
+  id: HeroId;
+  /** Whose hero it is. */
+  player: number;
   x: number;
   y: number;
   lastX: number;
   lastY: number;
   level: number;
   health: number;
-  /** Ticks until he stands again, 0 while he stands. */
+  /** Ticks until they stand again, 0 while they stand. */
   down: number;
-  /** Ticks until his next blow. */
+  /** Ticks until the next blow or shot. */
   wait: number;
   /** Blows since the last sweep. */
   blows: number;
-  /** Who he fights (0 = nobody). */
+  /** Who they fight (0 = nobody). */
   aim: number;
-  /** On his way to where a player sent him. Until he is there, he fights nobody. */
+  /** On the way to where the player sent them. Until they are there, they fight nobody. */
   isSent: boolean;
+  /** Ticks until the power is ready. */
+  recharge: number;
+  /** The spot they guard, in field units. */
+  post: Point;
+  /** In front of the crystal: the first post, and where they stand up again. */
+  readonly home: Point;
+  /** The way to the post, and to the last cell they had to walk around something for. Null = measure again. */
+  wayToPost: Int32Array | null;
+  wayRound: { to: number; way: Int32Array } | null;
 }
 
 interface ActiveWave {
@@ -166,11 +200,15 @@ export type SimEvent =
   | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean; path: PathId | null; level: number; isGreat: boolean }
   /** A frozen enemy bursts. */
   | { type: "burst"; x: number; y: number; isUp: boolean }
-  /** The Warden strikes. */
-  | { type: "blow"; x: number; y: number; struck: number[]; isSweep: boolean }
-  /** The Warden falls. With `isLastStand`, everyone close pays for it. */
-  | { type: "fall"; x: number; y: number; isLastStand: boolean }
-  | { type: "rise" }
+  /** A hero strikes. */
+  | { type: "blow"; player: number; x: number; y: number; struck: number[]; isSweep: boolean }
+  /** A hero falls. With `isLastStand`, everyone close pays for it. */
+  | { type: "fall"; player: number; x: number; y: number; isLastStand: boolean }
+  | { type: "rise"; player: number }
+  /** A hero uses their power. */
+  | { type: "power"; player: number; hero: HeroId; x: number; y: number; from: Point; struck: number[] }
+  /** One beat of a rain of arrows. */
+  | { type: "rain"; x: number; y: number; reach: number; struck: number[] }
   | { type: "roar"; id: number; x: number; y: number }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
@@ -180,7 +218,8 @@ export type SimEvent =
 
 export type Refusal =
   | "outside" | "road" | "theirLane" | "occupied" | "enemy" | "sealed" | "trapped" | "gold" | "over"
-  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "noWalls" | "tooEarly" | "spawning" | "lastWave" | "voted";
+  | "missing" | "notYours" | "maxLevel" | "choose" | "chosen" | "noWalls" | "tooEarly" | "spawning" | "lastWave" | "voted"
+  | "down" | "recharging" | "noWave";
 
 export const TOWER_SIZE = 2;
 
@@ -202,16 +241,11 @@ export class Sim {
   enemies: Enemy[] = [];
   shots: Shot[] = [];
   fires: Fire[] = [];
-  warden: Warden;
-  /** The spot he guards, in field units. Players move it. */
-  post: { x: number; y: number };
-  /** In front of the crystal: his first post, and where he stands up again. */
-  readonly home: { readonly x: number; readonly y: number };
-  /** Where towers and rocks keep him from walking. Unlike the enemies, he may leave the road. */
+  rains: Rain[] = [];
+  /** One per player, in their order. */
+  readonly heroes: Hero[];
+  /** Where towers and rocks keep heroes from walking. Unlike the enemies, they may leave the road. */
   private readonly walls: Uint8Array;
-  /** The way to his post, and to the last cell he had to walk around something for. Null = measure again. */
-  private wayToPost: Int32Array | null = null;
-  private wayRound: { to: number; way: Int32Array } | null = null;
   /** Who has lost their connection. */
   readonly away: boolean[];
   /** Who wants the next wave now. It starts when everyone present does. */
@@ -245,19 +279,24 @@ export class Sim {
     this.open = new Uint8Array(field.ground.length);
     this.airDistance = measureDistances(field, this.open);
     this.walls = field.ground.map((g) => (g === ROCK ? 1 : 0));
-    this.home = this.findHome();
-    const { x, y } = this.home;
-    this.post = { x, y };
-    this.warden = { x, y, lastX: x, lastY: y, level: 1, health: WARDEN.levels[0]!.health, down: 0, wait: 0, blows: 0, aim: 0, isSent: false };
+    this.heroes = this.gold.map((_, player): Hero => {
+      const id = setup.heroes?.[player] ?? "warden";
+      const home = this.findHome(player);
+      return {
+        id, player, ...home, lastX: home.x, lastY: home.y, level: 1, health: HEROES[id].levels[0]!.health,
+        down: 0, wait: 0, blows: 0, aim: 0, isSent: false, recharge: 0, post: home, home, wayToPost: null, wayRound: null,
+      };
+    });
   }
 
-  /** On the road, two cells in front of the core. On the open field one, where nobody can build. */
-  private findHome(): { x: number; y: number } {
+  /** On the road, two cells in front of the core. On the open field one, where nobody can build. Friends stand side by side. */
+  private findHome(player: number): Point {
     const { field } = this;
     const way = traceRoute(field, this.blocked, this.distance);
     const cell = way.find((c) => this.distance[c]! <= (field.isFixed ? 20 : 10)) ?? field.core[0]!;
     const x = field.core.reduce((sum, c) => sum + this.centerX(c), 0);
-    return { x: Math.trunc(x / field.core.length), y: this.centerY(cell) };
+    const aside = Math.trunc(((2 * player - this.players + 1) * CELL) / 2);
+    return { x: Math.trunc(x / field.core.length) + aside, y: this.centerY(cell) };
   }
 
   // ── Questions the screen may ask ───────────────────────────────────────────
@@ -357,21 +396,36 @@ export class Sim {
 
   whyNotTrain(player: number): Refusal | null {
     if (this.isOver) return "over";
-    const next = WARDEN.levels[this.warden.level];
+    const hero = this.heroes[player]!;
+    const next = HEROES[hero.id].levels[hero.level];
     if (!next) return "maxLevel";
     if (this.wave < next.from) return "tooEarly";
     return this.gold[player]! < next.cost ? "gold" : null;
   }
 
-  /** Why the Warden can't guard this cell. */
+  /** Why no hero can guard this cell. */
   whyNotMove(x: number, y: number): Refusal | null {
     if (this.isOver) return "over";
     const { field } = this;
     if (!isWhole(x) || !isWhole(y) || x < 0 || y < 0 || x >= field.width || y >= field.length) return "outside";
     const cell = cellAt(field, x, y);
     if (field.ground[cell] === ROCK) return "outside";
-    // For two on the open field, his first post is on the edge of the crystal's ground.
-    return this.taken[cell] || (field.core.includes(cell) && cell !== this.cellOf(this.home)) ? "occupied" : null;
+    // For two on the open field, the first post is on the edge of the crystal's ground.
+    return this.taken[cell] || (field.core.includes(cell) && !this.heroes.some((hero) => cell === this.cellOf(hero.home))) ? "occupied" : null;
+  }
+
+  /** Why the power can't be used, here or at all. */
+  whyNotPower(player: number, at?: Point): Refusal | null {
+    if (this.isOver) return "over";
+    const hero = this.heroes[player]!;
+    if (hero.down > 0) return "down";
+    if (hero.recharge > 0) return "recharging";
+    if (this.phase !== "wave") return "noWave";
+    if (!at) return null;
+    const { x, y } = at;
+    if (!isWhole(x) || !isWhole(y) || x < 0 || y < 0 || x >= this.field.width * CELL || y >= this.field.length * CELL) return "outside";
+    // The Warden has to land somewhere.
+    return hero.id === "warden" ? this.whyNotMove(Math.trunc(x / CELL), Math.trunc(y / CELL)) : null;
   }
 
   whyNotSell(player: number, id: number): Refusal | null {
@@ -425,7 +479,8 @@ export class Sim {
       this.landShots();
       this.sufferSpells();
       this.fireTowers();
-      this.guardCore();
+      this.roar();
+      for (const hero of this.heroes) this.guard(hero);
       this.advanceWaves();
     }
     this.tick += 1;
@@ -449,7 +504,7 @@ export class Sim {
           wall.spent += cost;
           return;
         }
-        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, path: null, spent: cost, wait: 0, charge: 0, aim: 0 });
+        this.towers.push({ id: this.nextId++, kind, owner: player, x, y, level: 1, path: null, spent: cost, wait: 0, charge: 0, aim: 0, rally: 0 });
         this.setGround(x, y, 1);
         return;
       }
@@ -477,20 +532,27 @@ export class Sim {
         this.startIfEveryoneIsReady();
         return;
       case "train": {
-        if (command.level !== this.warden.level + 1 || this.whyNotTrain(player)) return;
-        const { warden } = this;
-        const next = WARDEN.levels[warden.level]!;
+        const hero = this.heroes[player]!;
+        if (command.level !== hero.level + 1 || this.whyNotTrain(player)) return;
+        const { levels } = HEROES[hero.id];
+        const next = levels[hero.level]!;
         this.gold[player]! -= next.cost;
-        // He keeps his wounds, but the extra strength is there at once.
-        if (warden.down === 0) warden.health += next.health - WARDEN.levels[warden.level - 1]!.health;
-        warden.level += 1;
+        // They keep their wounds, but the extra strength is there at once.
+        if (hero.down === 0) hero.health += next.health - levels[hero.level - 1]!.health;
+        hero.level += 1;
         return;
       }
       case "move": {
         const { x, y } = command;
         if (this.whyNotMove(x, y)) return;
-        this.setPost(cellAt(this.field, x, y));
-        if (this.warden.down === 0) this.warden.isSent = true;
+        const hero = this.heroes[player]!;
+        this.setPost(hero, cellAt(this.field, x, y));
+        if (hero.down === 0) hero.isSent = true;
+        return;
+      }
+      case "power": {
+        const { x, y } = command;
+        if (!this.whyNotPower(player, { x, y })) this.usePower(this.heroes[player]!, x, y);
         return;
       }
       case "give": {
@@ -521,21 +583,23 @@ export class Sim {
       if (!this.field.isFixed) this.blocked[cell] = value;
     }
     if (!this.field.isFixed) this.distance = measureDistances(this.field, this.blocked);
-    this.wayToPost = this.wayRound = null;
-    if (this.taken[this.cellOf(this.post)]) this.setPost(this.nearestFree(this.post));
+    for (const hero of this.heroes) {
+      hero.wayToPost = hero.wayRound = null;
+      if (this.taken[this.cellOf(hero.post)]) this.setPost(hero, this.nearestFree(hero));
+    }
   }
 
-  private setPost(cell: number): void {
-    this.post = { x: this.centerX(cell), y: this.centerY(cell) };
-    this.wayToPost = null;
+  private setPost(hero: Hero, cell: number): void {
+    hero.post = { x: this.centerX(cell), y: this.centerY(cell) };
+    hero.wayToPost = null;
   }
 
-  /** Where he moves to when someone builds on his post. */
-  private nearestFree(from: { x: number; y: number }): number {
-    let best = this.cellOf(this.home);
+  /** Where they move to when someone builds on their post. */
+  private nearestFree({ post, home }: Hero): number {
+    let best = this.cellOf(home);
     let nearest = UNREACHABLE;
     for (let cell = 0; cell < this.walls.length; cell++) {
-      const gap = (this.centerX(cell) - from.x) ** 2 + (this.centerY(cell) - from.y) ** 2;
+      const gap = (this.centerX(cell) - post.x) ** 2 + (this.centerY(cell) - post.y) ** 2;
       if (gap >= nearest || this.whyNotMove(cellX(this.field, cell), cellY(this.field, cell))) continue;
       // Not into a corner of the maze that is closed off.
       if (!this.field.isFixed && this.distance[cell] === UNREACHABLE) continue;
@@ -710,7 +774,7 @@ export class Sim {
   }
 
   private land(shot: Shot): void {
-    const stats = statsOf(shot.kind, shot.level, shot.path);
+    const stats = statsFor(shot);
     const { isGreat } = shot;
     const damage = damageOf(shot);
     const target = this.enemyById.get(shot.target);
@@ -791,6 +855,16 @@ export class Sim {
     }
     this.fires = this.fires.filter((f) => f.ticksLeft > 0);
 
+    for (const rain of this.rains) {
+      rain.ticksLeft -= 1;
+      if (rain.ticksLeft % HERO.rainBeat !== 0) continue;
+      const { x, y, reach } = rain;
+      const struck = this.enemies.filter((e) => isWithin(e.x - x, e.y - y, reach));
+      this.events.push({ type: "rain", x, y, reach, struck: struck.map((e) => e.id) });
+      for (const enemy of struck) this.hurt(enemy, rain.damage);
+    }
+    this.rains = this.rains.filter((rain) => rain.ticksLeft > 0);
+
     if (isBeat) {
       // First see who is close to whom, then burn: the order they stand in must not matter.
       const caught: [Enemy, Enemy][] = [];
@@ -849,79 +923,142 @@ export class Sim {
 
   private fireTowers(): void {
     for (const tower of this.towers) {
+      const pace = tower.rally > 0 ? 2 : 1;
+      if (tower.rally > 0) tower.rally -= 1;
       if (tower.wait > 0) {
-        tower.wait -= 1;
+        tower.wait = Math.max(0, tower.wait - pace);
         continue;
       }
       if (tower.kind === "wall") continue;
       const stats = statsOf(tower.kind, tower.level, tower.path);
-      const targets = this.chooseTargets(tower, stats);
+      const [x, y] = [towerCenter(tower.x), towerCenter(tower.y)];
+      const targets = this.chooseTargets(x, y, stats, TOWERS[tower.kind].isGroundOnly);
       if (targets.length === 0) continue;
       const isGreat = stats.greatEvery > 0 && tower.charge >= stats.greatEvery - 1;
       tower.charge = isGreat || stats.greatEvery === 0 ? 0 : tower.charge + 1;
-      for (const target of targets) this.shoot(tower, stats, target, isGreat);
+      for (const target of targets) this.shoot(x, y, { kind: tower.kind, level: tower.level, path: tower.path, isGreat, hero: null }, stats, target);
       tower.aim = targets[0]!.id;
-      tower.wait = stats.cooldown - 1;
+      tower.wait = Math.trunc((stats.cooldown * 100) / (100 + this.fasterAt(x, y))) - 1;
     }
   }
 
-  /** The Warden goes to meet whoever comes close to his post, stops as many as he can, and strikes. */
-  private guardCore(): void {
-    this.roar();
-    const { warden, post, home } = this;
-    warden.lastX = warden.x;
-    warden.lastY = warden.y;
-    if (warden.down > 0) {
-      warden.down -= 1;
-      if (warden.down > 0) return;
-      Object.assign(warden, { ...home, lastX: home.x, lastY: home.y, health: this.wardenStats.health, wait: 0, blows: 0, aim: 0 });
-      this.events.push({ type: "rise" });
+  /** The help of the best Captain close by, in percent. */
+  private fasterAt(x: number, y: number): number {
+    let faster = 0;
+    for (const hero of this.heroes) {
+      if (hero.down === 0 && isWithin(hero.x - x, hero.y - y, HERO.aura)) faster = Math.max(faster, this.heroStats(hero).faster);
+    }
+    return faster;
+  }
+
+  /** One tick of a hero: they meet whoever comes close to their post, or shoot from it. */
+  private guard(hero: Hero): void {
+    const { post, home } = hero;
+    hero.lastX = hero.x;
+    hero.lastY = hero.y;
+    if (hero.recharge > 0) hero.recharge -= 1;
+    const stats = this.heroStats(hero);
+    if (hero.down > 0) {
+      hero.down -= 1;
+      if (hero.down > 0) return;
+      Object.assign(hero, { ...home, lastX: home.x, lastY: home.y, health: stats.health, wait: 0, blows: 0, aim: 0 });
+      this.events.push({ type: "rise", player: hero.player });
       return;
     }
-    const stats = this.wardenStats;
-    if (warden.wait > 0) warden.wait -= 1;
-    if (warden.isSent) {
-      warden.aim = 0;
-      if (warden.wait <= WARDEN.cooldown - WARDEN.swing) this.walkWarden(post);
-      warden.isSent = warden.x !== post.x || warden.y !== post.y;
+    if (hero.wait > 0) hero.wait -= 1;
+    const canWalk = hero.wait <= stats.cooldown - HERO.swing;
+    if (hero.isSent) {
+      hero.aim = 0;
+      if (canWalk) this.walk(hero, post);
+      hero.isSent = hero.x !== post.x || hero.y !== post.y;
       return;
     }
-    const coming = this.enemies.filter((e) => this.isHisToMeet(e))
+    if (HEROES[hero.id].shot) return this.shootFrom(hero, stats, canWalk);
+    const coming = this.enemies.filter((e) => this.isTheirsToMeet(hero, e))
       .sort((a, b) => this.wayLeft(a) - this.wayLeft(b) || a.id - b.id);
-    const near = coming.filter((e) => isWithin(e.x - warden.x, e.y - warden.y, WARDEN.reach));
-    warden.aim = (near[0] ?? coming[0])?.id ?? 0;
+    const near = coming.filter((e) => isWithin(e.x - hero.x, e.y - hero.y, stats.range));
+    hero.aim = (near[0] ?? coming[0])?.id ?? 0;
     if (near.length === 0) {
-      // He finishes his blow before he moves on.
-      if (warden.wait <= WARDEN.cooldown - WARDEN.swing) this.walkWarden(coming[0] ?? post);
+      // They finish their blow before they move on.
+      if (canWalk) this.walk(hero, coming[0] ?? post);
       if (coming.length === 0 && this.tick % BURN_BEAT === 0) {
-        warden.health = Math.min(stats.health, warden.health + Math.ceil(stats.health / 40));
+        hero.health = Math.min(stats.health, hero.health + Math.ceil(stats.health / 40));
       }
       return;
     }
-    for (const enemy of near.slice(0, stats.holds)) {
-      enemy.held = 2; // until he decides again on the next tick
+    // Two heroes side by side stop twice as many, not the same ones.
+    for (const enemy of near.filter((e) => e.held < 2).slice(0, stats.holds)) {
+      enemy.held = 2; // until they decide again on the next tick
       const isAwake = enemy.frozen === 0 && enemy.stunned === 0;
       if (isAwake && (this.tick + enemy.id) % TICKS_PER_SECOND === 0) {
-        warden.health -= Math.trunc((ENEMIES[enemy.kind].blow * (100 + BLOW_GROWTH * (enemy.wave - 1))) / 100);
+        hero.health -= Math.trunc((ENEMIES[enemy.kind].blow * (100 + BLOW_GROWTH * (enemy.wave - 1))) / 100);
       }
     }
-    if (warden.health <= 0) return this.fallWarden(stats.lastStand);
-    if (warden.wait > 0) return;
-    const isSweep = stats.sweepEvery > 0 && warden.blows >= stats.sweepEvery - 1;
-    warden.blows = isSweep || stats.sweepEvery === 0 ? 0 : warden.blows + 1;
-    warden.wait = WARDEN.cooldown;
-    const struck = isSweep ? this.closeToWarden() : [near[0]!];
-    this.events.push({ type: "blow", x: near[0]!.x, y: near[0]!.y, struck: struck.map((e) => e.id), isSweep });
+    if (hero.health <= 0) return this.fall(hero, stats.lastStand);
+    if (hero.wait > 0) return;
+    const isSweep = stats.sweepEvery > 0 && hero.blows >= stats.sweepEvery - 1;
+    hero.blows = isSweep || stats.sweepEvery === 0 ? 0 : hero.blows + 1;
+    hero.wait = stats.cooldown;
+    const struck = isSweep ? this.closeTo(hero) : [near[0]!];
+    this.events.push({ type: "blow", player: hero.player, x: near[0]!.x, y: near[0]!.y, struck: struck.map((e) => e.id), isSweep });
     for (const enemy of struck) this.hurt(enemy, stats.damage);
   }
 
-  private isHisToMeet(enemy: Enemy): boolean {
-    const { post, home } = this;
-    if (!isWithin(enemy.x - post.x, enemy.y - post.y, WARDEN.guards)) return false;
+  /** A bow or a staff reaches those who fly, too. */
+  private shootFrom(hero: Hero, stats: HeroLevel, canWalk: boolean): void {
+    if (canWalk && (hero.x !== hero.post.x || hero.y !== hero.post.y)) {
+      hero.aim = 0;
+      return this.walk(hero, hero.post);
+    }
+    if (hero.wait > 0) return;
+    const targets = this.chooseTargets(hero.x, hero.y, stats);
+    hero.aim = targets[0]?.id ?? 0;
+    if (targets.length === 0) return;
+    hero.wait = stats.cooldown;
+    const { kind, path } = HEROES[hero.id].shot!;
+    for (const target of targets) this.shoot(hero.x, hero.y, { kind, level: hero.level, path, isGreat: false, hero: hero.id }, stats, target);
+  }
+
+  private usePower(hero: Hero, x: number, y: number): void {
+    const { powerDamage, powerTicks } = this.heroStats(hero);
+    const { reach } = HEROES[hero.id].power;
+    const from = { x: hero.x, y: hero.y };
+    hero.recharge = HERO.recharge;
+    let struck: Enemy[] = [];
+    switch (hero.id) {
+      case "warden":
+        this.setPost(hero, this.cellOf({ x, y }));
+        ({ x, y } = hero.post);
+        Object.assign(hero, { x, y, lastX: x, lastY: y, isSent: false });
+        struck = this.enemies.filter((e) => !ENEMIES[e.kind].flies && isWithin(e.x - x, e.y - y, reach));
+        for (const e of struck) if (e.kind !== "boss") e.stunned = Math.max(e.stunned, powerTicks);
+        break;
+      case "huntress":
+        this.rains.push({ id: this.nextId++, x, y, reach, damage: powerDamage, ticksLeft: powerTicks });
+        break;
+      case "runekeeper":
+        struck = this.enemies.filter((e) => isWithin(e.x - x, e.y - y, reach));
+        for (const e of struck) {
+          if (e.kind !== "boss") e.frozen = Math.max(e.frozen, powerTicks);
+          else [e.slow, e.slowTicks] = [Math.max(e.slow, BOSS_SLOW_MOST), Math.max(e.slowTicks, powerTicks)];
+        }
+        break;
+      case "captain":
+        for (const tower of this.towers) {
+          if (isWithin(towerCenter(tower.x) - x, towerCenter(tower.y) - y, reach)) tower.rally = Math.max(tower.rally, powerTicks);
+        }
+    }
+    this.events.push({ type: "power", player: hero.player, hero: hero.id, x, y, from, struck: struck.map((e) => e.id) });
+    for (const enemy of struck) this.hurt(enemy, powerDamage);
+  }
+
+  private isTheirsToMeet(hero: Hero, enemy: Enemy): boolean {
+    const { post, home } = hero;
+    if (!isWithin(enemy.x - post.x, enemy.y - post.y, HERO.guards)) return false;
     // Those who fly only come down to the crystal.
-    if (ENEMIES[enemy.kind].flies) return isWithin(enemy.x - home.x, enemy.y - home.y, WARDEN.guards);
-    this.wayToPost ??= measureDistances(this.field, this.walls, [this.cellOf(post)]);
-    return this.wayToPost[this.cellOf(enemy)]! * (CELL / 10) <= WARDEN.detour;
+    if (ENEMIES[enemy.kind].flies) return isWithin(enemy.x - home.x, enemy.y - home.y, HERO.guards);
+    hero.wayToPost ??= measureDistances(this.field, this.walls, [this.cellOf(post)]);
+    return hero.wayToPost[this.cellOf(enemy)]! * (CELL / 10) <= HERO.detour;
   }
 
   /** Enemies of all running waves that aren't dead or through yet, with those still to come. */
@@ -934,25 +1071,23 @@ export class Sim {
     return this.enemies.some((e) => e.kind === "boss") || (this.phase === "wave" && hasBoss(this.wave));
   }
 
-  get wardenStats() {
-    return WARDEN.levels[this.warden.level - 1]!;
+  heroStats(hero: Hero): HeroLevel {
+    return HEROES[hero.id].levels[hero.level - 1]!;
   }
 
-  private closeToWarden(): Enemy[] {
-    const { x, y } = this.warden;
-    return this.enemies.filter((e) => isWithin(e.x - x, e.y - y, WARDEN.sweep));
+  private closeTo({ x, y }: Point): Enemy[] {
+    return this.enemies.filter((e) => isWithin(e.x - x, e.y - y, HERO.sweep));
   }
 
   /** Straight there if nothing is in the way, or else around it. */
-  private walkWarden(goal: { x: number; y: number }): void {
-    const { warden } = this;
-    const to = this.isClear(warden, goal) ? goal : this.wayAround(goal);
-    const [dx, dy] = [to.x - warden.x, to.y - warden.y];
+  private walk(hero: Hero, goal: Point): void {
+    const to = this.isClear(hero, goal) ? goal : this.wayAround(hero, goal);
+    const [dx, dy] = [to.x - hero.x, to.y - hero.y];
     const far = Math.floor(Math.sqrt(dx * dx + dy * dy));
     if (far === 0) return;
-    const step = Math.min(WARDEN.speed, far);
-    warden.x += Math.trunc((dx * step) / far);
-    warden.y += Math.trunc((dy * step) / far);
+    const step = Math.min(HERO.speed, far);
+    hero.x += Math.trunc((dx * step) / far);
+    hero.y += Math.trunc((dy * step) / far);
   }
 
   private isClear(from: { x: number; y: number }, to: { x: number; y: number }): boolean {
@@ -966,16 +1101,16 @@ export class Sim {
     return true;
   }
 
-  /** The middle of the next cell on his way. If towers have closed him in, he climbs straight over them. */
-  private wayAround(goal: { x: number; y: number }): { x: number; y: number } {
+  /** The middle of the next cell on their way. If towers have closed them in, they climb straight over them. */
+  private wayAround(hero: Hero, goal: Point): Point {
     const { field, walls } = this;
-    const here = this.cellOf(this.warden);
+    const here = this.cellOf(hero);
     const to = this.cellOf(goal);
     let way: Int32Array;
-    if (to === this.cellOf(this.post)) way = this.wayToPost ??= measureDistances(field, walls, [to]);
+    if (to === this.cellOf(hero.post)) way = hero.wayToPost ??= measureDistances(field, walls, [to]);
     else {
-      if (this.wayRound?.to !== to) this.wayRound = { to, way: measureDistances(field, walls, [to]) };
-      way = this.wayRound.way;
+      if (hero.wayRound?.to !== to) hero.wayRound = { to, way: measureDistances(field, walls, [to]) };
+      way = hero.wayRound.way;
     }
     const next = nextCell(field, walls, way, here);
     return next === here ? goal : { x: this.centerX(next), y: this.centerY(next) };
@@ -985,16 +1120,12 @@ export class Sim {
     return cellAt(this.field, Math.trunc(x / CELL), Math.trunc(y / CELL));
   }
 
-  private fallWarden(lastStand: number): void {
-    const { warden } = this;
-    warden.health = 0;
-    warden.aim = 0;
-    warden.isSent = false;
-    warden.down = WARDEN.downTicks;
-    this.events.push({ type: "fall", x: warden.x, y: warden.y, isLastStand: lastStand > 0 });
+  private fall(hero: Hero, lastStand: number): void {
+    Object.assign(hero, { health: 0, aim: 0, isSent: false, down: HERO.downTicks });
+    this.events.push({ type: "fall", player: hero.player, x: hero.x, y: hero.y, isLastStand: lastStand > 0 });
     if (lastStand === 0) return;
-    for (const enemy of this.closeToWarden()) {
-      if (enemy.kind !== "boss") enemy.stunned = Math.max(enemy.stunned, WARDEN.stunTicks);
+    for (const enemy of this.closeTo(hero)) {
+      if (enemy.kind !== "boss") enemy.stunned = Math.max(enemy.stunned, HERO.stunTicks);
       this.hurt(enemy, lastStand);
     }
   }
@@ -1008,14 +1139,12 @@ export class Sim {
     }
   }
 
-  private shoot(tower: Tower, stats: TowerStats, target: Enemy, isGreat: boolean): void {
-    const x = towerCenter(tower.x);
-    const y = towerCenter(tower.y);
+  private shoot(x: number, y: number, by: Pick<Shot, "kind" | "level" | "path" | "isGreat" | "hero">, stats: TowerStats, target: Enemy): void {
     // Square roots are exact enough to be the same everywhere; sines and cosines are not.
     const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
-    const ticks = isGreat ? stats.greatTicks : Math.max(1, Math.ceil(reach / stats.shotSpeed));
+    const ticks = by.isGreat ? stats.greatTicks : Math.max(1, Math.ceil(reach / stats.shotSpeed));
     const shot: Shot = {
-      id: this.nextId++, kind: tower.kind, level: tower.level, path: tower.path, isGreat, target: target.id,
+      id: this.nextId++, ...by, target: target.id,
       fromX: x, fromY: y, toX: target.x, toY: target.y, ticks, ticksLeft: ticks,
     };
     this.shots.push(shot);
@@ -1023,13 +1152,11 @@ export class Sim {
   }
 
   /** The enemies closest to the core, one per arrow. Fire and ice prefer those who don't burn or freeze yet. */
-  private chooseTargets(tower: Tower, { damage, range, burn, slow, slowMax, freezeAfter, arrows, arrowsPerEnemy }: TowerStats): Enemy[] {
-    const x = towerCenter(tower.x);
-    const y = towerCenter(tower.y);
+  private chooseTargets(x: number, y: number, { damage, range, burn, slow, slowMax, freezeAfter, arrows, arrowsPerEnemy }: TowerStats, isGroundOnly = false): Enemy[] {
     const near: { enemy: Enemy; score: number }[] = [];
     for (const enemy of this.enemies) {
       if (enemy.incoming >= enemy.health) continue;
-      if (TOWERS[tower.kind].isGroundOnly && ENEMIES[enemy.kind].flies) continue;
+      if (isGroundOnly && ENEMIES[enemy.kind].flies) continue;
       if (!isWithin(enemy.x - x, enemy.y - y, range)) continue;
       const isServed = (burn > 0 && enemy.burn >= burn && enemy.burnTicks > BURN_BEAT)
         || (slow > 0 && (enemy.frozen > 0 || (enemy.slow >= slowMax && (freezeAfter === 0 || enemy.firm > 0))));
@@ -1104,7 +1231,7 @@ export class Sim {
     for (const t of this.towers) {
       addText(t.kind);
       addText(t.path ?? "");
-      [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.charge, t.aim].forEach(add);
+      [t.id, t.owner, t.x, t.y, t.level, t.spent, t.wait, t.charge, t.aim, t.rally].forEach(add);
     }
     for (const e of this.enemies) {
       addText(e.kind);
@@ -1114,10 +1241,14 @@ export class Sim {
     for (const s of this.shots) {
       addText(s.kind);
       addText(s.path ?? "");
+      addText(s.hero ?? "");
       [s.id, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
-    const w = this.warden;
-    [w.x, w.y, this.post.x, this.post.y, w.level, w.health, w.down, w.wait, w.blows, w.aim, w.isSent ? 1 : 0].forEach(add);
+    for (const h of this.heroes) {
+      addText(h.id);
+      [h.x, h.y, h.post.x, h.post.y, h.level, h.health, h.down, h.wait, h.blows, h.aim, h.recharge, h.isSent ? 1 : 0].forEach(add);
+    }
+    for (const r of this.rains) [r.id, r.x, r.y, r.damage, r.ticksLeft].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left, ...w.open.map(Number)].forEach(add);
     return hash >>> 0;
@@ -1144,8 +1275,10 @@ export function upgradeCost(tower: Tower, path?: PathId): number {
   return statsOf(tower.kind, tower.level + 1, chosen).cost;
 }
 
+const statsFor = (shot: Shot): TowerStats => (shot.hero ? HEROES[shot.hero].levels[shot.level - 1]! : statsOf(shot.kind, shot.level, shot.path));
+
 function damageOf(shot: Shot): number {
-  const stats = statsOf(shot.kind, shot.level, shot.path);
+  const stats = statsFor(shot);
   return shot.isGreat ? stats.greatDamage : stats.damage;
 }
 

@@ -4,6 +4,24 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-31: Four heroes, each with a power you aim
+
+**Asked (Anthony):** choose a hero from the start, four of them, and always something to do. He picked Warden, Huntress, Runekeeper and Captain.
+
+**Built**
+- A hero choice in the menu and the lobby. Online, each player brings and trains their own; before, both shared one Warden.
+- Powers: press the button (or `C`), then pick the spot. The circle says how many it would catch.
+- Stand-in figures from the archer, the elf mage and the Warden. The Huntress runs with the Warden's steps, copied from bone to bone, and the Runekeeper got leg bones.
+
+**Measured with scripted players**
+- With the first numbers, a Huntress and a Runekeeper who kept moving won Switchback without a single tower. Both do less damage now. The QA pass then found single spots where a parked Huntress still won Spiral alone, so she was lowered again; now no spot on either river map wins for any hero.
+- Training a Runekeeper or a Captain was worse than buying towers. Their levels now give more.
+
+**Learned (concepts)**
+- *Cooldown as a question:* a power that is always ready is just clicking. 25 seconds makes you ask "now, or wait for something better?"
+
+---
+
 ## 2026-12-31: Join with a code
 
 **Asked (Anthony):** join by code. Every room already had an 8-character code inside its link. The lobby now shows it, and **Play with a friend** has a box to type it in. Small letters, spaces, dashes and a pasted link all work. The code has no I, L, O, 0 or 1, because they are easy to mix up.
