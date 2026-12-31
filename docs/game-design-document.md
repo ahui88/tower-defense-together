@@ -89,7 +89,9 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 - Gold is personal, and can be given to a teammate. **An enemy's gold goes to the player whose gate it came through, whoever stops it,** so covering for a friend never steals from them.
 - A wave starts early only when everyone present is ready.
 - Pause and speed count for both players. Either one can change them.
-- If someone drops out, their towers keep fighting, their kill gold goes to the teammate, and the teammate may build in their lane. They can rejoin by the same link.
+- If someone drops out, the wave that has begun goes on, and **no new wave comes through their gate until they're back**. Their towers keep fighting, their kill gold goes to the teammate, and the teammate may build in their lane. They can rejoin by the same link. (Anthony, 2026-12-30)
+- **Each player chooses Normal or Easy** for their own gate, before the match. Easy means 30% less health for every enemy there and the same gold. It works alone too. (Anthony, 2026-12-30)
+- More players means more enemies, not tougher ones: each gate gets the full wave.
 
 _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit afterwards: gold by lane, 10 extra lives, shared pause and speed._
 

@@ -62,7 +62,7 @@ export class Session {
 
   constructor(
     private readonly connect: () => Socket,
-    private readonly me: { name: string; token: string; version: string },
+    private readonly me: { name: string; token: string; version: string; isEasy: boolean },
     private readonly events: SessionEvents,
   ) {
     this.open();
@@ -169,8 +169,8 @@ export class Session {
   }
 
   private begin(): void {
-    const { map, players } = this.info!;
-    this.match = new Match({ map, players });
+    const { map, players, easy } = this.info!;
+    this.match = new Match({ map, players, easy });
     this.turns = [];
     this.nextTurn = 0;
     this.ticksLeft = 0;

@@ -4,20 +4,13 @@ GitHub Pages only hands out files, so it can't connect two players. The relay do
 
 **Cost:** Cloudflare's free plan is enough. It allows 100,000 requests and 13,000 GB-seconds a day, which is about 28 hours of matches a day by our estimate. Over the limit, online play stops until midnight UTC; nothing is charged. ([Pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), checked 2026-12-25)
 
-## Steps (Anthony, once)
+## Where it runs
 
-1. Make a free account at https://dash.cloudflare.com/sign-up. Stay on the free plan.
-2. Open **Workers & Pages**, then **Create application**, then **Get started** next to **Import a repository**.
-3. Connect GitHub and allow access to **only** `tower-defense-together`. Choose that repository.
-4. Fill in:
-   - **Project name:** `tower-defense-relay` (it has to match exactly)
-   - **Build command:** leave empty
-   - **Deploy command:** `npx wrangler deploy`
-   - **Root directory** (may be under advanced settings): `relay`
-5. **Save and Deploy**. After a minute you get an address like `tower-defense-relay.YOUR-NAME.workers.dev`. Open it: it should say "The relay is running."
-6. Send Claude that address. It goes into `src/config/online.ts`, and the **Play with a friend** button appears.
+In Jon's Cloudflare account, at `wss://tower-defense-relay.semperninjai.workers.dev`. Opened in a browser as https, it says "The relay is running." The game finds it through `src/config/online.ts`.
 
-From then on, every push updates the relay too. A relay update ends matches that are being played at that moment.
+The **Deploy to Cloudflare** workflow updates it on a push to `main`, with the same two secrets as the second address (`docs/cloudflare-hosting.md`). A relay update ends the matches being played at that moment, so the workflow first compares the code with what the running relay reports at `/build`, and leaves it alone when nothing changed. The relay contains `src/config/` too, so changing a tower's price also updates it.
+
+**Moving it to another account:** change the two secrets, push, and put the new address in `src/config/online.ts`.
 
 ## Limits to know
 - The match lives in the relay's memory. If both players lose their connection at once, it can be gone.

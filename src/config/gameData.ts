@@ -27,6 +27,8 @@ export const RULES = {
   refundDuringWave: 50,
   /** Enemy health grows by this many percent per wave. */
   healthGrowth: 35,
+  /** Percent of the normal health, for enemies from the gate of a player who chose Easy. */
+  easyHealth: 70,
   /** Percent of your unspent gold you earn after each wave, and the most it can be. */
   interest: 5,
   interestMost: 20,

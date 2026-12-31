@@ -43,8 +43,12 @@ async def main():
         check("names are shown as plain text", await a.locator(".seats b").count() == 0)
         await b.click('.lobby [data-map="open"]')
         await a.wait_for_function("""document.querySelector('.lobby [data-map="open"]').classList.contains('on')""")
+        await b.click('.lobby [data-easy="yes"]')
+        await a.wait_for_function("document.querySelectorAll('.seats li')[1].textContent.includes('Easy')")
+        await b.screenshot(path=f"{OUT}/d1-easy.png")
         await a.click(".together")
         for q in (a, b): await q.wait_for_function("game.sim.players === 2 && game.sim.tick > 5")
+        check("only Ben chose Easy", await a.evaluate("game.sim.setup.easy.join()") == "false,true" == await b.evaluate("game.sim.setup.easy.join()"))
         check("both are in, on different sides", [await a.evaluate("game.me"), await b.evaluate("game.me")] == [0, 1])
 
         async def build(q, key, x, y):

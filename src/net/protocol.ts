@@ -22,17 +22,21 @@ export interface LoggedTurn {
 export interface Seat {
   name: string;
   isHere: boolean;
+  /** Chose weaker enemies for their own gate. */
+  isEasy: boolean;
 }
 
 export interface MatchInfo {
   id: number;
   map: MapId;
   players: number;
+  easy: boolean[];
 }
 
 export type ToRelay =
-  | { t: "hello"; name: string; token: string; version: string }
+  | { t: "hello"; name: string; token: string; version: string; isEasy: boolean }
   | { t: "map"; map: MapId }
+  | { t: "easy"; isEasy: boolean }
   | { t: "start" }
   | { t: "cmd"; c: Command }
   | { t: "speed"; speed: number }

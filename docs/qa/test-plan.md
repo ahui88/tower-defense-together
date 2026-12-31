@@ -57,3 +57,12 @@ With a wall that has a door at each end, swapping which one is open makes a wave
 
 ## Not tested
 Pinch zoom, switching tabs, Firefox and Safari, frame rate on real hardware.
+
+## 2026-12-30: closing gates, Easy, and the relay online
+
+A separate pass: 60 random matches with players leaving and returning all finished, and their replays matched. Found and fixed: clicking Easy quickly could get you thrown out of the lobby, and a saved Easy could be lost when the host started at once.
+
+Known, not fixed:
+- Leaving just before each wave and coming back halves the enemies. It only cheats your own team.
+- A connection that drops silently takes up to 15 seconds to notice, so a wave can still open that gate.
+- Not tested: two real computers through the relay on Cloudflare.

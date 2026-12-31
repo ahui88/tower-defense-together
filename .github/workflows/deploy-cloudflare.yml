@@ -54,12 +54,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: relay
+        # Always the same wrangler, so its updates don't make the relay look different.
         run: |
-          npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/relay"
+          npx --yes wrangler@4.177.0 deploy --dry-run --outdir "$RUNNER_TEMP/relay"
           BUILD=$(cat "$RUNNER_TEMP/relay/worker.js" wrangler.jsonc | sha256sum | cut -c1-16)
-          ADDRESS=$(sed -n 's|^export const RELAY_URL = "wss:\(.*\)";|https:\1|p' ../src/config/online.ts)
-          if [ -n "$ADDRESS" ] && [ "$(curl -s --max-time 20 "$ADDRESS/build")" = "$BUILD" ]; then
+          ADDRESS=$(sed -n 's|^export const RELAY_URL: string = "wss:\(.*\)";|https:\1|p' ../src/config/online.ts)
+          if [ -n "$ADDRESS" ] && [ "$(curl -s --max-time 20 --retry 4 --retry-all-errors "$ADDRESS/build")" = "$BUILD" ]; then
             echo "The relay hasn't changed."
           else
-            npx --yes wrangler@4 deploy --var "BUILD:$BUILD"
+            npx --yes wrangler@4.177.0 deploy --var "BUILD:$BUILD"
           fi

@@ -24,6 +24,7 @@ export interface HudActions {
   togglePause(): void;
   chooseMap(map: MapId): void;
   chooseLight(light: MoodId | "any"): void;
+  chooseEasy(isEasy: boolean): void;
   playAlone(): void;
   /** Opens a new room, or joins the one in the link. */
   meet(name: string): void;
@@ -130,12 +131,17 @@ export class Hud {
         <fieldset class="light"><legend>Light</legend>
           ${(["any", ...MOOD_IDS] as const).map((id) => `<button data-light="${id}">${id === "any" ? "Surprise me" : MOODS[id].name}</button>`).join("")}
         </fieldset>
+        <fieldset class="light level"><legend>Your enemies</legend>
+          <button data-easy="no">Normal</button><button data-easy="yes" title="${100 - RULES.easyHealth}% less health">Easy</button>
+        </fieldset>
         <div class="row">
           <button class="play alone">Play alone</button>
           ${canMeet ? `<button class="play second friends">Play with a friend</button>` : ""}
         </div>
         <details><summary>How to play</summary>
           <ul>
+            <li>New here? Choose Easy: your enemies have ${100 - RULES.easyHealth}% less health. With a friend, each of you chooses for your own gate.</li>
+            <li>If your friend leaves, no new waves come through their gate until they're back.</li>
             <li>A Mage picks its element at level 2. Fire wears down tough enemies, ice stops them, and lightning jumps through crowds.</li>
             <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
@@ -164,6 +170,9 @@ export class Hud {
         <div class="maps">${MAP_IDS.map((map) => `
           <button class="map" data-map="${map}"><img alt="" src="${drawMap(map, 2)}" /><b>${MAPS[map].name}</b></button>`).join("")}
         </div>
+        <fieldset class="light level"><legend>Your gate</legend>
+          <button data-easy="no">Normal</button><button data-easy="yes" title="${100 - RULES.easyHealth}% less health">Easy</button>
+        </fieldset>
         <div class="row"><button class="play together">Start</button><button class="play second leave">Leave</button></div>
       </div></div>
       <div class="cover paused" hidden><div class="panel"><h1>Paused</h1><p></p>
@@ -191,6 +200,8 @@ export class Hud {
     });
     on(".alone", actions.playAlone);
     for (const id of ["any", ...MOOD_IDS] as const) on(`[data-light=${id}]`, () => actions.chooseLight(id));
+    on("[data-easy=no]", () => actions.chooseEasy(false));
+    on("[data-easy=yes]", () => actions.chooseEasy(true));
     on(".friends", () => this.askName(null));
     on(".together", actions.startTogether);
     on(".give", actions.give);
@@ -478,6 +489,10 @@ export class Hud {
     this.root.querySelectorAll<HTMLElement>("[data-light]").forEach((button) => button.setAttribute("aria-pressed", `${button.dataset.light === light}`));
   }
 
+  markEasy(isEasy: boolean): void {
+    this.root.querySelectorAll<HTMLElement>("[data-easy]").forEach((button) => button.setAttribute("aria-pressed", `${(button.dataset.easy === "yes") === isEasy}`));
+  }
+
   /** @param room the room in the link, or null to open a new one */
   askName(room: string | null, known = this.nameBox.value): void {
     this.set(".name h1", room ? "Join your friend" : "Play with a friend");
@@ -490,7 +505,7 @@ export class Hud {
     (this.find(".invite input") as HTMLInputElement).value = link;
     this.find(".seats").replaceChildren(...seats.map((seat, i) => {
       const item = document.createElement("li");
-      item.textContent = seat.name + (i === you ? " (you)" : ""); // other people's text, so never as HTML
+      item.textContent = seat.name + (i === you ? " (you)" : "") + (seat.isEasy ? " · Easy" : ""); // other people's text, so never as HTML
       return item;
     }));
     const isFull = seats.length > 1;

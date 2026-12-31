@@ -18,6 +18,8 @@ import { UNREACHABLE, cellAt, cellX, cellY, centerOf, measureDistances, nextCell
 export interface MatchSetup {
   map: MapId;
   players: number;
+  /** Per player: weaker enemies from their own gate. */
+  easy?: boolean[];
 }
 
 export const SOLO: MatchSetup = { map: "open", players: 1 };
@@ -152,6 +154,8 @@ interface ActiveWave {
   wait: number;
   /** Not yet dead or through, including those still to come. */
   left: number;
+  /** Per player, whether this wave comes through their gate. */
+  open: boolean[];
 }
 
 export type Phase = "ready" | "break" | "wave" | "won" | "lost";
@@ -547,8 +551,10 @@ export class Sim {
     this.phase = "wave";
     this.ready.fill(false);
     this.payEveryone(bonus);
-    const left = WAVES[this.wave - 1]!.reduce((sum, g) => sum + g.count, 0) * this.players;
-    this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, left });
+    // Nobody should lose because a friend had to go: the gate of someone who is away stays shut.
+    const open = this.away.map((isAway) => !isAway || !this.away.includes(false));
+    const left = WAVES[this.wave - 1]!.reduce((sum, g) => sum + g.count, 0) * open.filter(Boolean).length;
+    this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, left, open });
     this.events.push({ type: "waveStart", wave: this.wave, bonus });
   }
 
@@ -573,7 +579,7 @@ export class Sim {
         active.wait -= 1;
         continue;
       }
-      for (let lane = 0; lane < this.players; lane++) this.spawn(group.kind, active.wave, lane);
+      for (let lane = 0; lane < this.players; lane++) if (active.open[lane]) this.spawn(group.kind, active.wave, lane);
       active.sent += 1;
       active.wait = group.gap - 1;
       if (active.sent >= group.count) {
@@ -589,7 +595,8 @@ export class Sim {
     const cell = gate[Math.trunc(id / this.players) % gate.length]!;
     const map = MAPS[this.field.map];
     const percent = map.health[this.players - 1]! * (ENEMIES[kind].flies ? map.flyerHealth[this.players - 1]! : 100);
-    const health = Math.trunc((healthInWave(kind, wave) * percent) / 10_000);
+    const ease = this.setup.easy?.[lane] ? RULES.easyHealth : 100;
+    const health = Math.trunc((healthInWave(kind, wave) * percent * ease) / 1_000_000);
     const start = this.wayFor(kind, lane)?.points[0];
     const x = start?.x ?? this.centerX(cell);
     const y = start?.y ?? this.centerY(cell);
@@ -1112,7 +1119,7 @@ export class Sim {
     const w = this.warden;
     [w.x, w.y, this.post.x, this.post.y, w.level, w.health, w.down, w.wait, w.blows, w.aim, w.isSent ? 1 : 0].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
-    for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left].forEach(add);
+    for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left, ...w.open.map(Number)].forEach(add);
     return hash >>> 0;
   }
 }

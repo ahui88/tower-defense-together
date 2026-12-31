@@ -4,6 +4,31 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-30: Online play, and two fixes for uneven teams
+
+**Asked (Anthony):** put the relay online, close a gate when its player leaves, and let each player choose Normal or Easy.
+
+**Built**
+- The relay runs in Jon's Cloudflare account. **Play with a friend** now shows in the menu.
+- While someone is away, no new wave comes through their gate.
+- Easy gives the enemies from your own gate 30% less health. It's in the start menu, works alone too, and is remembered.
+
+**Measured with scripted players** (winning strategies only; they never help each other)
+
+| Team | Switchback | Spiral | Open field |
+|---|---|---|---|
+| Friend quits in wave 5, before | 1 of 11 | 1 of 11 | 0 of 7 |
+| Friend quits in wave 2, 5 or 8, now | 11 of 11 | 11 of 11 | 7 of 7 |
+| With a beginner on Normal | 2 of 11 | 4 of 11 | 0 of 7 |
+| With a beginner on Easy | 11 of 11 | 11 of 11 | 0 of 7 |
+
+On the open field Easy doesn't save a beginner who never builds a maze.
+
+**Learned (concepts)**
+- *Agree before the first tick:* Easy is part of the match's setup, like the map. Every computer starts from the same setup and the same commands, so they all get the same match.
+
+---
+
 ## 2026-12-30: Triple speed
 
 **Asked (Anthony):** a 3× speed option.

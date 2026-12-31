@@ -1,5 +1,4 @@
 // ONLINE: where the relay lives. Empty = online play isn't set up yet, and the game hides it.
-// After setting up the relay (see docs/relay-setup.md), put its address here, like
-// "wss://tower-defense-relay.YOUR-NAME.workers.dev".
+// It runs in Jon's Cloudflare account. See docs/relay-setup.md.
 
-export const RELAY_URL = "";
+export const RELAY_URL: string = "wss://tower-defense-relay.semperninjai.workers.dev";

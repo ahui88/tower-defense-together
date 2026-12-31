@@ -44,9 +44,9 @@ class Net {
   };
 }
 
-function join(net: Net, name: string, version = "1") {
+function join(net: Net, name: string, version = "1", isEasy = false) {
   const seen = { refused: null as RefusalReason | null, resyncs: 0, lobbies: 0 };
-  const session = new Session(net.socket, { name, token: `${name}-secret-secret-secret`, version }, {
+  const session = new Session(net.socket, { name, token: `${name}-secret-secret-secret`, version, isEasy }, {
     onLobby: () => (seen.lobbies += 1), onMatch: () => {}, onState: () => {}, onConnection: () => {},
     onRefused: (reason) => (seen.refused = reason), onResync: () => (seen.resyncs += 1),
   });
@@ -111,7 +111,7 @@ describe("two players", { timeout: 60_000 }, () => {
     const { a, b } = startTwo();
     expect(a.session.seats.map((s) => s.name)).toEqual(["Ann", "Ben"]);
     expect([a.session.you, b.session.you]).toEqual([0, 1]);
-    expect(b.session.match!.setup).toEqual({ map: "open", players: 2 });
+    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false] });
   });
 
   it("stay the same through a bad connection", () => {
@@ -136,6 +136,35 @@ describe("two players", { timeout: 60_000 }, () => {
     expect(a.session.match!.sim.away).toEqual([false, false]);
     expect(b.session.match).toBe(lost); // it went on where it was
     settle([a, b]);
+  });
+
+  it("each choose Normal or Easy before the match, and keep it after rejoining", () => {
+    const net = new Net(() => 40);
+    const a = join(net, "Ann");
+    const b = join(net, "Ben", "1", true); // chose it earlier
+    pass(300, [a, b]);
+    expect(a.session.seats.map((s) => s.isEasy)).toEqual([false, true]);
+    b.session.tell({ t: "easy", isEasy: false });
+    pass(300, [a, b]);
+    expect(a.session.seats.map((s) => s.isEasy)).toEqual([false, false]);
+    for (let i = 0; i < 41; i++) { // clicking like mad
+      b.session.tell({ t: "easy", isEasy: i % 2 === 0 });
+      pass(100, [a, b]);
+    }
+    expect(b.seen.refused).toBeNull();
+    pass(300, [a, b]);
+    expect(a.session.seats.map((s) => s.isEasy)).toEqual([false, true]);
+    a.session.tell({ t: "start" });
+    pass(500, [a, b]);
+    a.session.tell({ t: "easy", isEasy: true }); // too late
+    pass(20_000, [a, b], shop([a, b]));
+    b.session.close();
+    pass(1000, [a]);
+    const again = join(net, "Ben");
+    pass(3000, [a, again]);
+    for (const { session } of [a, again]) expect(session.match!.setup.easy).toEqual([false, true]);
+    settle([a, again]);
+    expect(a.seen.resyncs + again.seen.resyncs).toBe(0);
   });
 
   it("lets someone back in with an empty browser", () => {

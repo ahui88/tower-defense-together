@@ -25,12 +25,13 @@ export interface Result {
 export interface PlayOptions {
   map?: MapId;
   callEarly?: boolean;
+  easy?: boolean[];
 }
 
 /** Plays a whole match, with one plan per player. Bots shop every half second and never sell. */
 export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
   const team = Array.isArray(plans) ? plans : [plans];
-  const match = new Match({ map: options.map ?? "open", players: team.length });
+  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy });
   const { sim } = match;
   while (!sim.isOver && sim.tick < MAX_TICKS) {
     if (sim.tick % 10 === 0) {

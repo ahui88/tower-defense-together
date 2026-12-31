@@ -65,7 +65,7 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, train, selectWarden, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, playAlone, meet, startTogether, give, playAgain, leave,
+  pick, call, upgrade, train, selectWarden, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, playAlone, meet, startTogether, give, playAgain, leave,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
@@ -125,6 +125,16 @@ function chooseLight(next: MoodId | "any"): void {
   stage.setMood(light === "any" ? "day" : light);
 }
 
+/** Weaker enemies from your own gate. Online each player chooses for themselves. */
+let isEasy = false;
+
+function chooseEasy(next: boolean): void {
+  isEasy = next;
+  memory.write("easy", isEasy ? "yes" : "no");
+  hud.markEasy(isEasy);
+  session?.tell({ t: "easy", isEasy });
+}
+
 /** A surprise light. Online it follows from the room and the match, so friends see the same one. */
 function lightFor(): MoodId {
   if (light !== "any") return light;
@@ -136,7 +146,7 @@ function lightFor(): MoodId {
 }
 
 function playAlone(): void {
-  begin(new Match({ map, players: 1 }), 0);
+  begin(new Match({ map, players: 1, easy: [isEasy] }), 0);
 }
 
 function chooseMap(next: MapId): void {
@@ -175,7 +185,7 @@ function meet(typed: string): void {
   memory.write(`seat-${room}`, token);
   const code = room;
   session?.close();
-  session = new Session(() => new WebSocket(`${relay}/room/${code}`) as unknown as Socket, { name, token, version: __VERSION__ }, {
+  session = new Session(() => new WebSocket(`${relay}/room/${code}`) as unknown as Socket, { name, token, version: __VERSION__, get isEasy() { return isEasy; } }, {
     onLobby: () => {
       // The room's creator brings the map they picked in the menu.
       if (isNew && session!.map !== map) session!.tell({ t: "map", map });
@@ -198,7 +208,7 @@ function meet(typed: string): void {
       speed = session!.speed;
       seats.forEach((seat, i) => {
         const was = here[i] ?? true;
-        if (i !== you && was !== seat.isHere) hud.toast(seat.isHere ? `${seat.name} is back` : `${seat.name} lost the connection. Hold their lane!`, 3);
+        if (i !== you && was !== seat.isHere) hud.toast(seat.isHere ? `${seat.name} is back` : `${seat.name} lost the connection. Their gate stays shut from the next wave`, 3);
       });
       here = seats.map((seat) => seat.isHere);
     },
@@ -741,6 +751,7 @@ const wanted = memory.read("map");
 updateHud();
 resize();
 chooseMap(isMapId(wanted) ? wanted : "switchback");
+hud.markEasy((isEasy = memory.read("easy") === "yes"));
 const wantedLight = memory.read("light");
 chooseLight(isMoodId(wantedLight) ? wantedLight : "any");
 const roomInLink = (): string | null => {

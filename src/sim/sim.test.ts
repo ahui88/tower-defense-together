@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, TOWERS, WARDEN, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, TOWERS, WARDEN, WAVES, costOf, statsOf, type EnemyKind, type PathId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
 import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful } from "../bots/bots";
 import { replay } from "./match";
@@ -539,6 +539,39 @@ describe("two players", () => {
     for (let i = 0; i < 200; i++) sim.step();
     expect(sim.kills).toBeGreaterThan(kills);
     expect(sim.gold).toEqual([before[0], before[1]! + (sim.kills - kills) * 4]);
+  });
+
+  it("closes the gate of someone who left from the next wave, and opens it when they are back", () => {
+    const sim = new Sim(duo);
+    sim.lives = 1e6;
+    const start = () => sim.step([{ type: "callWave", player: 0 }, { type: "callWave", player: 1 }]);
+    const finish = () => {
+      const lanes = new Set<number>();
+      for (let i = 0; i < 4000 && sim.phase === "wave"; i++) {
+        sim.step();
+        sim.enemies.forEach((e) => lanes.add(e.lane));
+      }
+      expect(sim.phase).toBe("break");
+      return [...lanes].sort();
+    };
+    start();
+    sim.step([{ type: "away", player: 1, away: true }]);
+    expect(finish()).toEqual([0, 1]); // the wave that had begun goes on
+    sim.step([{ type: "callWave", player: 0 }]);
+    expect(sim.enemiesLeft).toBe(WAVES[1]!.reduce((sum, g) => sum + g.count, 0));
+    sim.step([{ type: "away", player: 1, away: false }]);
+    expect(finish()).toEqual([0]); // back too late for this one
+    start();
+    expect(finish()).toEqual([0, 1]);
+  });
+
+  it("choose Easy each for their own gate", () => {
+    const sim = new Sim({ ...duo, easy: [false, true] });
+    const both = new Sim(duo);
+    for (const s of [sim, both]) s.step([{ type: "callWave", player: 0 }, { type: "callWave", player: 1 }]);
+    const health = (s: Sim, lane: number) => s.enemies.find((e) => e.lane === lane)!.maxHealth;
+    expect(health(sim, 0)).toBe(health(both, 0));
+    expect(Math.abs(health(sim, 1) - health(both, 1) * 0.7)).toBeLessThan(1); // both are rounded
   });
 
   it("can give gold, but only gold they have", () => {

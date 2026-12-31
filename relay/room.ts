@@ -17,6 +17,7 @@ interface Player {
   /** A secret only this player's browser knows, to get the same seat back. */
   token: string;
   connection: Connection | null;
+  isEasy: boolean;
 }
 
 interface Guard {
@@ -151,7 +152,7 @@ export class Room {
     if (this.isPlaying) return this.refuse(connection, "started");
     if (this.players.length >= MAX_PLAYERS) return this.refuse(connection, "full");
     this.version = version;
-    this.players.push({ name: cleanName(hello.name), token, connection });
+    this.players.push({ name: cleanName(hello.name), token, connection, isEasy: hello.isEasy === true });
     this.tellLobby();
   }
 
@@ -160,6 +161,10 @@ export class Room {
       case "map":
         if (this.isPlaying || !isMapId(message.map)) return;
         this.map = message.map;
+        return this.tellLobby();
+      case "easy":
+        if (this.isPlaying) return;
+        this.players[seat]!.isEasy = message.isEasy === true;
         return this.tellLobby();
       case "start":
         if (!this.isPlaying && this.players.length > 1 && this.players.every((p) => p.connection)) this.start();
@@ -261,7 +266,7 @@ export class Room {
   }
 
   private get seats(): Seat[] {
-    return this.players.map((p) => ({ name: p.name, isHere: p.connection !== null }));
+    return this.players.map((p) => ({ name: p.name, isHere: p.connection !== null, isEasy: p.isEasy }));
   }
 
   private tell(connection: Connection, message: FromRelay): void {
@@ -290,7 +295,7 @@ export class Room {
     const { connection } = this.players[you]!;
     if (!connection) return;
     this.tell(connection, {
-      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length },
+      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy) },
       log: this.log, next: this.next, speed: this.speed, paused: this.paused,
     });
   }
