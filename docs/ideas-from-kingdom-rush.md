@@ -1,6 +1,6 @@
 # Ideas from Kingdom Rush
 
-_2026-12-31. Anthony asked for more research on Kingdom Rush and ideas he might like to build. Based on interviews with the makers, a level-by-level analysis, and reviews of the series up to Kingdom Rush 6: Genesis (autumn 2026). Nothing here is decided yet._
+_2026-12-31. Anthony asked for more research on Kingdom Rush and ideas he might like to build. Based on interviews with the makers, a level-by-level analysis, and reviews of the series up to Kingdom Rush 6: Genesis (autumn 2026). On hold since 2026-12-31 (Anthony): he wants other ideas first._
 
 We take ideas, never names, characters, art or layouts.
 
