@@ -143,7 +143,7 @@ _Decided 2026-12-31 (Anthony): four heroes to choose from before the match, each
 - Levels 3, 4 and 5 open in waves 3, 6 and 8. Without that, a hero would win the river maps without a single tower.
 - Only enemies a hero stops hit back, so the Huntress and the Runekeeper can't fall. A fallen hero is back at the crystal after 15 seconds.
 - Powers work only during a wave, anywhere on the map. A Warlord can't be stunned or frozen by them either.
-- With scripted players every hero helps about equally, training pays for each, and none wins alone.
+- With scripted players every hero helps about equally, and training pays for each. None wins alone, except a Warden who is sent after everyone without a pause: he scrapes through Spiral in about 1 match in 8.
 - The figures of the Huntress, Runekeeper and Captain are **stand-ins** made from ours (`art/build_heroes.py`), until they have character sheets of their own.
 - **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
 - **Interest:** 5% of unspent gold after each wave, 20 at most.
