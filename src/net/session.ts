@@ -169,8 +169,8 @@ export class Session {
   }
 
   private begin(): void {
-    const { map, players, easy, heroes } = this.info!;
-    this.match = new Match({ map, players, easy, heroes });
+    const { map, players, easy, heroes, seed } = this.info!;
+    this.match = new Match({ map, players, easy, heroes, seed });
     this.turns = [];
     this.nextTurn = 0;
     this.ticksLeft = 0;

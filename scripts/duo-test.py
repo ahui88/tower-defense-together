@@ -16,8 +16,13 @@ def check(name, ok, detail=""):
 async def same(a, b):
     """Pause, let both finish, compare fingerprints."""
     await a.evaluate("game.session.tell({t: 'pause', paused: true})")
-    await a.wait_for_timeout(2500)
-    x, y = [await p.evaluate("[game.sim.tick, game.sim.fingerprint()]") for p in (a, b)]
+    await a.wait_for_timeout(1500)
+    was = None
+    for _ in range(15):  # until both stand still on the same tick
+        x, y = [await p.evaluate("[game.sim.tick, game.sim.fingerprint()]") for p in (a, b)]
+        if x[0] == y[0] and [x, y] == was: break
+        was = [x, y]
+        await a.wait_for_timeout(700)
     await a.evaluate("game.session.tell({t: 'pause', paused: false})")
     await a.wait_for_timeout(500)
     return x == y, f"{x} {y}"

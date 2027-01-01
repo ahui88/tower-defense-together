@@ -4,7 +4,7 @@
 // lightning is gone before you can look at it. Everything has a limit, so a full field stays light.
 
 import { Color3, Color4, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, Vector3, VertexBuffer, type Scene } from "../core/babylon";
-import { CELL, statsOf } from "../config/gameData";
+import { CELL, statsOf, type EnemyKind } from "../config/gameData";
 import type { Enemy, Fire, Shot } from "../sim/sim";
 import { chance } from "./arrows";
 import { BUILDS, LAYER } from "./enemyArt";
@@ -49,6 +49,8 @@ interface Scorch {
   size: number;
   age: number;
 }
+
+const isHound = (kind: EnemyKind) => kind === "runner" || kind === "treasure";
 
 export class Spells {
   private readonly bolt: Copies;
@@ -375,9 +377,9 @@ export class Spells {
       // It shivers just before it breaks.
       const shake = enemy.frozen < 6 ? Math.sin(this.time * 90) * 0.02 : 0;
       ice.position.set(x + shake, y + bar * 0.42, z);
-      ice.rotation.y = facing + (kind === "runner" ? 0 : id);
+      ice.rotation.y = facing + (isHound(kind) ? 0 : id);
       // Around a hound it is long and low, around the others tall.
-      if (kind === "runner") {
+      if (isHound(kind)) {
         ice.position.y = y + 0.46;
         ice.scaling.set(1.5, 1.05, 3.6);
       } else {

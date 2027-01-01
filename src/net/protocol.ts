@@ -34,6 +34,8 @@ export interface MatchInfo {
   players: number;
   easy: boolean[];
   heroes: HeroId[];
+  /** Decides which relics are offered. */
+  seed: number;
 }
 
 export type ToRelay =

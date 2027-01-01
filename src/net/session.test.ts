@@ -111,7 +111,8 @@ describe("two players", { timeout: 60_000 }, () => {
     const { a, b } = startTwo();
     expect(a.session.seats.map((s) => s.name)).toEqual(["Ann", "Ben"]);
     expect([a.session.you, b.session.you]).toEqual([0, 1]);
-    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false], heroes: ["warden", "warden"] });
+    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false], heroes: ["warden", "warden"], seed: expect.any(Number) });
+    expect(a.session.match!.setup.seed).toBe(b.session.match!.setup.seed);
   });
 
   it("stay the same through a bad connection", () => {

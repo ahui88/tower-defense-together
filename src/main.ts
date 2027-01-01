@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { isOnHero, towerUnder } from "./view/pick";
-import { CELL, ENEMIES, HEROES, REACTIONS, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, statsOf, type HeroId, type PathId, type ReactionId, type TowerKind } from "./config/gameData";
+import { CELL, ENEMIES, HEROES, REACTIONS, RELICS, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, statsOf, type HeroId, type PathId, type ReactionId, type RelicId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -65,11 +65,13 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, train, selectHero, aimPower, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, chooseHero, playAlone, meet, startTogether, give, playAgain, leave,
+  pick, call, upgrade, train, selectHero, aimPower, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, chooseHero, playAlone, meet, startTogether, give, playAgain, leave, chooseRelic, openOffer,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
 function send(command: Command): void {
+  // Time stands still, so nothing would show until later.
+  if (!session && command.type !== "relic" && isOfferOpen()) return hud.toast("First choose a relic, or put it off");
   if (!session) return match.send(command);
   session.command(command);
   if (command.type === "build") pending.push({ kind: command.kind, x: command.x, y: command.y, until: performance.now() + 1500 });
@@ -100,6 +102,8 @@ function begin(next: Match, seat: number): void {
   map = next.setup.map;
   isPlaying = true;
   lessons.length = 0;
+  offerMode = "auto";
+  sentRelic = null;
   isPaused = false;
   endShown = false;
   selected = 0;
@@ -158,7 +162,7 @@ function lightFor(): MoodId {
 }
 
 function playAlone(): void {
-  begin(new Match({ map, players: 1, easy: [isEasy], heroes: [heroChoice] }), 0);
+  begin(new Match({ map, players: 1, easy: [isEasy], heroes: [heroChoice], seed: Math.floor(Math.random() * 2 ** 31) }), 0);
 }
 
 function chooseMap(next: MapId): void {
@@ -341,6 +345,31 @@ function raise(kind: TowerKind): void {
   const refusal = match.sim.whyNotBuild(me, kind, wall.x, wall.y);
   if (refusal) hud.toast(REFUSALS[refusal]);
   else send({ type: "build", player: me, kind, x: wall.x, y: wall.y });
+}
+
+/** `auto`: it opens by itself between waves. Otherwise you opened it, or put it off. */
+let offerMode: "auto" | "open" | "later" = "auto";
+/** The choice on its way, so the panel doesn't ask twice. */
+let sentRelic: { offer: string; at: number } | null = null;
+
+const isOfferWaiting = (): boolean => {
+  const offer = match.sim.offers[me]!.join();
+  if (!isPlaying || match.sim.isOver || !offer) return false;
+  return sentRelic?.offer !== offer || performance.now() - sentRelic.at > 8000;
+};
+const isOfferOpen = (): boolean =>
+  isOfferWaiting() && !isPaused && !wallStart && !isAiming && (offerMode === "open" || (offerMode === "auto" && match.sim.isBetweenWaves));
+
+function openOffer(isOpen: boolean): void {
+  offerMode = isOpen ? "open" : "later";
+}
+
+function chooseRelic(id: RelicId): void {
+  const offer = match.sim.offers[me]!;
+  if (!isOfferOpen() || !offer.includes(id)) return;
+  sentRelic = { offer: offer.join(), at: performance.now() };
+  offerMode = "auto";
+  send({ type: "relic", player: me, id });
 }
 
 let trainedAt = 0;
@@ -688,6 +717,14 @@ window.addEventListener("keydown", (event) => {
   held.add(event.code);
   if (event.repeat) return;
   const digit = /^(?:Digit|Numpad)([1-4])$/.exec(event.code);
+  if (isOfferOpen()) {
+    // Meant for the towers, or for pausing: the panel has only just appeared.
+    if (hud.isOfferNew && (digit || event.code === "Escape")) return;
+    const id = digit && match.sim.offers[me]![Number(digit[1]) - 1];
+    if (id) return chooseRelic(id);
+    if (event.code === "Escape") return openOffer(false);
+    if (digit || (!session && event.code === "Space")) return; // it waits for your choice
+  }
   if (digit) return pick(TOWER_KINDS[Number(digit[1]) - 1]!);
   switch (event.code) {
     case "Space": return call();
@@ -749,6 +786,14 @@ function afterTick(): void {
       if (event.lane === me) hud.float(`+${event.gold}`, at.x, at.y);
     } else if (event.type === "reaction") {
       showReaction(event.id, event.x, event.y);
+    } else if (event.type === "offer") {
+      offerMode = "auto";
+      if (!match.sim.isBetweenWaves) hud.toast("A relic is waiting for you", 3);
+    } else if (event.type === "relic") {
+      const { name, about } = RELICS[event.id];
+      hud.toast(event.player === me ? `${name}: ${about}` : `${session?.seats[event.player]?.name ?? "Your friend"} chose the ${name}`, event.player === me ? 4 : 3);
+    } else if (event.type === "escape") {
+      if (event.lane === me) hud.toast("The Treasure hound got away with its gold");
     } else if (event.type === "waveStart") {
       hud.toast(`${hasBoss(event.wave) ? "A Warlord is coming! " : ""}Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
     } else if (event.type === "waveClear") {
@@ -867,6 +912,7 @@ function stepsInReach(kind: TowerKind, at: Spot): number {
 
 function updateHud(): void {
   const { sim } = match;
+  hud.showRelics(sim, me, isOfferOpen(), isOfferWaiting());
   const friend = session && sim.players > 1 ? 1 - me : -1;
   hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), selected === HERO_ID, isAiming, speed, friend < 0 ? null : {
     name: session!.seats[friend]?.name ?? "Friend", gold: sim.gold[friend]!, isHere: !sim.away[friend], isReady: sim.ready[friend]!,
@@ -880,7 +926,8 @@ function frame(now: number): void {
   last = now;
   // Online the relay decides about time, so keep up with it even while paused.
   if (session) alpha = session.advance(seconds, afterTick);
-  else if (isPlaying && !isPaused) alpha = loop.advance(seconds * speed);
+  // Alone, time waits while you choose a relic.
+  else if (isPlaying && !isPaused && !isOfferOpen()) alpha = loop.advance(seconds * speed);
   const { sim } = match;
   if (selected > 0 && !sim.towers.some((t) => t.id === selected)) selected = 0;
   if (pending.length) pending = pending.filter((p) => now < p.until && sim.towerAt(p.x, p.y)?.kind !== p.kind);

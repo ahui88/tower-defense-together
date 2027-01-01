@@ -4,6 +4,30 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-31: Relics and the Treasure hound
+
+**Asked (Anthony):** the third step toward endless combinations: choose one of three random bonuses, three times a match.
+
+**Built**
+- 12 relics, offered after waves 2, 5 and 8. One of the three always helps a tower you have.
+- The Treasure hound: fast, 30 gold, no lives lost. The hound's model in gold.
+- A seed in every match. The relay hands it out, so both computers draw the same relics.
+
+**Measured with scripted players**
+- At first Giant's powder and the Alchemist's stone did nothing, and Mason's seal (20% off) did too much. The stone now makes reactions explode, and the seal gives 10%.
+- Three relics made every match easier. With enemies growing 37% per wave instead of 35%, players with relics do about as well as players without did before.
+
+**Found by the separate QA pass, fixed**
+- Pressing `1` for a tower just as the panel opened took a relic for good. Keys now wait a moment, like clicks did.
+- Alone, upgrades and towers still went through unseen while time waited. Now a message says to choose first.
+- A wasted Laurel wreath, Ice towers that stopped too early with Heart of winter, and a Huntress' rain that ignored relics.
+- Beginners without relics could lose on Easy, so Easy is now 35% less health.
+
+**Learned (concepts)**
+- *Seeded randomness:* the dice are part of the match. Same seed, same rolls, so luck and multiplayer go together.
+
+---
+
 ## 2026-12-31: Towers that react to each other
 
 **Asked (Anthony):** always something to do, strategy, and endless combinations. This is the second step, after the heroes.

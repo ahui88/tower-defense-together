@@ -5,7 +5,7 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, VertexData, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, HERO, HEROES, ROAR, TICKS_PER_SECOND, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, HERO, HEROES, RELIC, ROAR, TICKS_PER_SECOND, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
 import { MAX_PLAYERS, ROAD, ROCK, type Field, type Way } from "../config/maps";
 import { cellX, cellY, spotOn, type Spot } from "../sim/paths";
 import { towerCenter, type Enemy, type Hero, type Sim, type Shot, type SimEvent } from "../sim/sim";
@@ -403,7 +403,8 @@ export class Stage {
       } else if (event.type === "hit" && event.kind === "mage") {
         if (this.hasModels) this.landSpell(event);
       } else if (event.type === "hit") {
-        this.explode(event.x, event.y, statsOf("cannon", 1, null).splash / CELL);
+        const first = event.struck.length ? this.enemies.spotOf(event.struck[0]!) : undefined;
+        this.explode(event.x, event.y, event.reach / CELL, true, first && ENEMIES[first.kind].flies ? first.y : this.low);
       } else if (event.type === "burst") {
         if (this.hasModels) this.spells.burst(worldX(this.field, event.x), event.isUp ? FLIGHT : this.low, worldZ(this.field, event.y));
       } else if (event.type === "kill") {
@@ -437,6 +438,8 @@ export class Stage {
         this.explode(event.x, event.y, 1.5, false);
       } else if (event.type === "reaction") {
         if (this.hasModels) this.showReaction(event);
+      } else if (event.type === "blast") {
+        this.explode(event.x, event.y, RELIC.stoneReach / CELL, false);
       } else if (event.type === "roar") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         this.effects.push({ kind: "roar", x, z, y: this.low, age: 0, reach: ROAR.reach / CELL });
@@ -488,14 +491,14 @@ export class Stage {
     for (const id of struck) this.enemies.struck(id, 0.8, 1.1, id, true);
   }
 
-  private explode(atX: number, atY: number, reach: number, hasRing = true): void {
+  private explode(atX: number, atY: number, reach: number, hasRing = true, y = this.low): void {
     const [x, z] = [worldX(this.field, atX), worldZ(this.field, atY)];
-    this.effects.push({ kind: "splash", x, z, y: this.low, age: 0, reach, hasRing });
+    this.effects.push({ kind: "splash", x, z, y, age: 0, reach, hasRing });
     for (let i = 0; i < 6; i++) {
       const angle = i * 1.05 + x * 5;
       const out = reach * 1.5;
       this.smoke.add({
-        x, y: this.low + 0.25, z, dx: Math.cos(angle) * out, dy: 0.5, dz: Math.sin(angle) * out,
+        x, y: y + 0.25, z, dx: Math.cos(angle) * out, dy: 0.5, dz: Math.sin(angle) * out,
         size: 0.3, grow: reach * 0.53, life: 0.85, color: i % 2 ? SOOT : DUST, alpha: 0.7,
       });
     }
@@ -823,7 +826,7 @@ export class Stage {
       const t = Math.min(1, (shot.ticks - shot.ticksLeft + alpha) / shot.ticks);
       if (this.hasModels) {
         if (shot.kind === "bolt") this.drawArrow(sim, shot, t);
-        else if (shot.kind === "cannon") this.drawLob(shot, t);
+        else if (shot.kind === "cannon") this.drawLob(sim, shot, t);
         else this.drawSpell(sim, shot, t);
         continue;
       }
@@ -865,10 +868,12 @@ export class Stage {
   }
 
   /** An iron ball trailing smoke. */
-  private drawLob(shot: Shot, t: number): void {
+  private drawLob(sim: Sim, shot: Shot, t: number): void {
+    const target = sim.enemy(shot.target);
+    const flyer = target && ENEMIES[target.kind].flies ? this.enemies.spotOf(target.id) : undefined;
     const [towerX, towerZ] = [worldX(this.field, shot.fromX), worldZ(this.field, shot.fromY)];
     const [ox, oy, oz] = this.towers.originOf(towerX, towerZ, shot.id);
-    const [toX, toY, toZ] = [worldX(this.field, shot.toX), this.low + 0.3, worldZ(this.field, shot.toY)];
+    const [toX, toY, toZ] = [worldX(this.field, shot.toX), (flyer?.y ?? this.low) + 0.3, worldZ(this.field, shot.toY)];
     const x = towerX + ox + (toX - towerX - ox) * t;
     const y = oy + (toY - oy) * t + Math.sin(t * Math.PI) * 1.1;
     const z = towerZ + oz + (toZ - towerZ - oz) * t;

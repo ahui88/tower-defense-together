@@ -81,7 +81,7 @@ export class Models {
       mage: levels.map((level) => ({ base: this.base("mage", level, "#b4b0c6"), head: this.mageHead(level) })),
       wall: levels.map((level) => ({ base: this.painted3d(`wallBase${level}`, [[this.box(1.96, 0.7, 1.96), "#8b8474", 0, 0.35]]), head: this.painted3d(`wallHead${level}`, [[this.box(0.5, 0.2, 0.5), "#9b9484", 0, 0]]) })),
     };
-    this.enemies = { walker: this.walker(), runner: this.runner(), brute: this.brute(), boss: this.brute(), flyer: this.painted3d("flyer", [[this.box(0.3, 0.25, 0.9), "#4a3f3c", 0, 0.8], [this.box(1.7, 0.06, 0.5), "#7a3b33", 0, 0.9]]) };
+    this.enemies = { walker: this.walker(), runner: this.runner(), brute: this.brute(), boss: this.brute(), treasure: this.runner(), flyer: this.painted3d("flyer", [[this.box(0.3, 0.25, 0.9), "#4a3f3c", 0, 0.8], [this.box(1.7, 0.06, 0.5), "#7a3b33", 0, 0.9]]) };
     this.shots = {
       bolt: this.solid("boltShot", this.sphere(0.24), "#ffd83d"),
       cannon: this.solid("cannonShot", this.sphere(0.42), "#33302e"),

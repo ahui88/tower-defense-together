@@ -2,7 +2,7 @@
 // commands in order. It knows no game rules: it only checks that a message has the right
 // shape. No Cloudflare and no Node in here, so it can be tested without a network.
 
-import { TOWERS, TOWER_KINDS, isHeroId, type HeroId } from "../src/config/gameData";
+import { RELIC_IDS, TOWERS, TOWER_KINDS, isHeroId, type HeroId } from "../src/config/gameData";
 import { MAX_PLAYERS, isMapId, type MapId } from "../src/config/maps";
 import { SPEEDS, cleanName, type FromRelay, type LoggedTurn, type Seat, type ToRelay } from "../src/net/protocol";
 import type { Command } from "../src/sim/sim";
@@ -52,6 +52,7 @@ export class Room {
   private version = "";
   private map: MapId = "switchback";
   private matchId = 0;
+  private seed = 0;
   private isPlaying = false;
   private log: LoggedTurn[] = [];
   private next = 0;
@@ -217,6 +218,7 @@ export class Room {
   private start(): void {
     this.isPlaying = true;
     this.matchId += 1;
+    this.seed = Math.floor(Math.random() * 2 ** 31);
     this.log = [];
     this.next = 0;
     this.waiting = [];
@@ -305,7 +307,7 @@ export class Room {
     const { connection } = this.players[you]!;
     if (!connection) return;
     this.tell(connection, {
-      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy), heroes: this.players.map((p) => p.hero) },
+      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy), heroes: this.players.map((p) => p.hero), seed: this.seed },
       log: this.log, next: this.next, speed: this.speed, paused: this.paused,
     });
   }
@@ -329,6 +331,10 @@ export function cleanCommand(value: unknown, player: number): Command | null {
       if (!whole(id)) return null;
       const known = TOWER_KINDS.flatMap((k) => TOWERS[k].paths).find((p) => p.id === path)?.id;
       return known ? { type, player, id, path: known } : { type, player, id };
+    }
+    case "relic": {
+      const known = RELIC_IDS.find((r) => r === id);
+      return known ? { type, player, id: known } : null;
     }
     case "sell":
       return whole(id) ? { type, player, id } : null;

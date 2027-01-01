@@ -20,6 +20,7 @@ A co-op tower defense in the browser, in the spirit of the Warcraft III custom m
 | Train him | `T` |
 | Call the next wave | `Space` |
 | Your hero's power: press, then pick the spot | `C` |
+| Choose a relic after waves 2, 5 and 8 | `1` `2` `3`, or `Esc` to put it off |
 | Speed (1×, 2×, 3×), pause | `F`, `P` |
 | Look around, zoom | `W` `A` `S` `D`, wheel |
 

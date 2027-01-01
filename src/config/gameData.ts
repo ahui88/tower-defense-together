@@ -26,13 +26,16 @@ export const RULES = {
   refundBetweenWaves: 100,
   refundDuringWave: 50,
   /** Enemy health grows by this many percent per wave. */
-  healthGrowth: 35,
+  healthGrowth: 37,
   /** Percent of the normal health, for enemies from the gate of a player who chose Easy. */
-  easyHealth: 70,
+  easyHealth: 65,
   /** Percent of your unspent gold you earn after each wave, and the most it can be. */
   interest: 5,
   interestMost: 20,
   clearBonus: (wave: number) => 10 + 3 * wave,
+  /** After these waves everyone chooses a relic, one of so many. */
+  relicWaves: [2, 5, 8],
+  relicChoices: 3,
 };
 
 /** A wall doesn't shoot. It is the cheap brick of a maze, and can become any real tower later. */
@@ -265,7 +268,63 @@ export const REACT = {
   flameLeap: cells(1.5),
 };
 
-export type EnemyKind = "walker" | "runner" | "brute" | "flyer" | "boss";
+// ── Relics ───────────────────────────────────────────────────────────────────
+
+/** A lasting bonus for one player's towers, hero or gold. Nobody gets the same one twice. */
+export type RelicId = "hunter" | "powder" | "falcon" | "oil" | "winter" | "glass" | "stone" | "horn" | "laurel" | "purse" | "coin" | "seal";
+
+export interface RelicData {
+  name: string;
+  about: string;
+  /** The towers it makes better. Empty: it helps whatever you build. */
+  suits: (TowerKind | PathId)[];
+}
+
+export const RELIC = {
+  /** Percent of an arrow's damage to an enemy nobody has hurt yet. */
+  hunter: 200,
+  /** Percent of a blast's reach, and of its damage. */
+  powder: 150,
+  powderHurt: 130,
+  /** Percent of how long fire burns, and how long ice slows and freezes. */
+  oil: 200,
+  winter: 200,
+  /** Percent of how much fire hurts, and how much more ice can slow. */
+  oilHurt: 150,
+  winterSlow: 15,
+  /** Extra jumps, which also lose no strength. */
+  glass: 2,
+  /** The explosion after a reaction. */
+  stone: 40,
+  stoneReach: cells(1.5),
+  /** Ticks until a power is back. */
+  horn: seconds(15),
+  /** Percent of interest, and the most it can be. */
+  purse: 10,
+  purseMost: 60,
+  /** Gold on top for every enemy from your gate. */
+  coin: 1,
+  /** Percent of the price of upgrades. */
+  seal: 90,
+};
+
+export const RELICS: Record<RelicId, RelicData> = {
+  hunter: { name: "Hunter's eye", about: "Your arrows do double damage to enemies nobody has hurt yet", suits: ["bolt"] },
+  powder: { name: "Giant's powder", about: "Your Cannon blasts reach half as far again and hurt more", suits: ["cannon"] },
+  falcon: { name: "Falcon mount", about: "Your Cannons can hit flyers", suits: ["cannon"] },
+  oil: { name: "Lamp oil", about: "Your fire burns hotter and twice as long", suits: ["fire"] },
+  winter: { name: "Heart of winter", about: "Your ice slows more, and its cold lasts twice as long", suits: ["ice"] },
+  glass: { name: "Storm glass", about: `Your lightning jumps ${RELIC.glass} more times and loses no strength`, suits: ["storm"] },
+  stone: { name: "Alchemist's stone", about: "Every reaction your towers set off also explodes", suits: [] },
+  horn: { name: "War horn", about: `Your hero's power is back in ${RELIC.horn / TICKS_PER_SECOND} seconds instead of 25`, suits: [] },
+  laurel: { name: "Laurel wreath", about: "Your hero gains a level at once, for free", suits: [] },
+  purse: { name: "Deep purse", about: `${RELIC.purse}% interest after each wave instead of ${RULES.interest}%, up to ${RELIC.purseMost} gold`, suits: [] },
+  coin: { name: "Toll coin", about: "1 extra gold for every enemy stopped from your gate", suits: [] },
+  seal: { name: "Mason's seal", about: `Your tower upgrades cost ${100 - RELIC.seal}% less`, suits: [] },
+};
+export const RELIC_IDS = Object.keys(RELICS) as RelicId[];
+
+export type EnemyKind = "walker" | "runner" | "brute" | "flyer" | "boss" | "treasure";
 
 export interface EnemyData {
   name: string;
@@ -294,6 +353,8 @@ export const ENEMIES: Record<EnemyKind, EnemyData> = {
   brute: { name: "Brute", health: 120, speed: cellsPerSecond(1), gold: 12, lives: 3, blow: 18 },
   flyer: { name: "Flyer", health: 15, speed: cellsPerSecond(1.6), gold: 5, lives: 1, blow: 6, flies: true },
   boss: { name: "Warlord", health: 250, speed: cellsPerSecond(0.8), gold: 60, lives: 10, blow: 40 },
+  /** Takes no lives, only the gold you could have had. */
+  treasure: { name: "Treasure hound", health: 45, speed: cellsPerSecond(3), gold: 30, lives: 0, blow: 0 },
 };
 
 export interface WaveGroup {
@@ -307,19 +368,20 @@ const walkers = (count: number): WaveGroup => ({ kind: "walker", count, gap: sec
 const runners = (count: number): WaveGroup => ({ kind: "runner", count, gap: seconds(0.5) });
 const brutes = (count: number): WaveGroup => ({ kind: "brute", count, gap: seconds(2) });
 const flyers = (count: number): WaveGroup => ({ kind: "flyer", count, gap: seconds(1.1) });
+const treasure: WaveGroup = { kind: "treasure", count: 1, gap: seconds(1) };
 const boss: WaveGroup = { kind: "boss", count: 1, gap: seconds(3) };
 
 /** Groups arrive one after another. */
 export const WAVES: WaveGroup[][] = [
   [walkers(10)],
   [walkers(14)],
-  [runners(14)],
+  [runners(14), treasure],
   [flyers(5), walkers(10)],
   [brutes(2), boss, walkers(8)],
-  [walkers(22)],
+  [walkers(22), treasure],
   [runners(14), flyers(8)],
   [brutes(8), runners(8)],
-  [walkers(18), flyers(9), brutes(5)],
+  [walkers(18), treasure, flyers(9), brutes(5)],
   [runners(12), walkers(20), boss, brutes(8)],
 ];
 

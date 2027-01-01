@@ -1,7 +1,7 @@
 // BOTS: scripted players. They measure balance, not fun: which plan wins too easily, and on
 // the open field, is a maze really worth more than the same gold spent without one?
 
-import { CELL, ENEMIES, HEROES, costOf, maxLevel, statsOf, type HeroId, type PathId, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, HEROES, RELICS, costOf, maxLevel, statsOf, type HeroId, type PathId, type RelicId, type TowerKind } from "../config/gameData";
 import type { MapId } from "../config/maps";
 import { Match } from "../sim/match";
 import { cellAt, cellX, cellY, centerOf, traceRoute, type Spot } from "../sim/paths";
@@ -29,18 +29,23 @@ export interface PlayOptions {
   heroes?: HeroId[];
   /** Use the heroes' powers whenever it's worth it. */
   powers?: boolean;
+  /** Choose relics this way. Left out, they never choose. */
+  relics?: RelicTaste;
+  seed?: number;
 }
 
 /** Plays a whole match, with one plan per player. Bots shop every half second and never sell. */
 export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
   const team = Array.isArray(plans) ? plans : [plans];
-  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy, heroes: options.heroes });
+  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy, heroes: options.heroes, seed: options.seed });
   const { sim } = match;
   while (!sim.isOver && sim.tick < MAX_TICKS) {
     if (sim.tick % 10 === 0) {
       team.forEach((plan, me) => {
         const power = options.powers ? usePower(sim, me) : null;
         if (power) match.send(power);
+        const relic = options.relics ? chooseRelic(sim, me, options.relics) : null;
+        if (relic) match.send(relic);
         const wish = plan(sim, me);
         if (wish) match.send(wish);
         else if (sim.phase === "ready" || (options.callEarly && !sim.whyNotCall(me))) {
@@ -54,6 +59,21 @@ export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
     match, won: sim.phase === "won", wave: sim.wave, lives: sim.lives,
     route: sim.routeLength(), towers: sim.towers.length, seconds: Math.round(sim.tick / 20),
   };
+}
+
+/** `best`: whatever suits the most of their towers. `first`: the first one they see. Or always the same one, for tests. */
+export type RelicTaste = "best" | "first" | RelicId;
+function chooseRelic(sim: Sim, me: number, taste: RelicTaste): Command | null {
+  const offer = sim.offers[me]!;
+  if (offer.length === 0) return null;
+  const own = sim.towers.filter((t) => t.owner === me);
+  const worth = (id: RelicId) => {
+    if (id === taste) return 1e9;
+    const { suits } = RELICS[id];
+    return suits.length === 0 ? 6 : own.filter((t) => suits.includes(t.kind) || (t.path && suits.includes(t.path))).reduce((sum, t) => sum + t.level, 0);
+  };
+  const id = taste === "first" ? offer[0]! : offer.reduce((a, b) => (worth(b) > worth(a) ? b : a));
+  return { type: "relic", player: me, id };
 }
 
 /** Where a power does the most: where the enemies crowd, or for a Captain where the most towers have someone to shoot at. */
@@ -73,7 +93,7 @@ function usePower(sim: Sim, me: number): Command | null {
     for (const { x, y } of busy) consider({ x, y }, busy.reduce((sum, at) => sum + (isNear(at, { x, y }, reach) ? at.t.level : 0), 0));
   } else {
     const isBlind = hero.id === "warden";
-    const worth = { walker: 1, runner: 1, flyer: 1, brute: 2, boss: hero.id === "huntress" ? 4 : 1 };
+    const worth = { walker: 1, runner: 1, flyer: 1, brute: 2, treasure: 2, boss: hero.id === "huntress" ? 4 : 1 };
     for (const { x, y } of sim.enemies) consider({ x, y }, sim.enemies.reduce((sum, e) => sum + (isNear(e, { x, y }, reach) && !(isBlind && ENEMIES[e.kind].flies) ? worth[e.kind] : 0), 0));
   }
   return best && { type: "power", player: me, x: (best as Spot).x, y: (best as Spot).y };

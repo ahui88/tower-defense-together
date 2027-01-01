@@ -3,10 +3,11 @@
 import "./style.css";
 import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { BURN_BEAT, ENEMIES, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type HeroId, type HeroLevel, type PathId, type ReactionData, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RELICS, RELIC_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type HeroId, type HeroLevel, type PathId, type ReactionData, type RelicId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
+import { relicIcon } from "./relicIcons";
 import { showCode, type RefusalReason, type Seat } from "../net/protocol";
-import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
+import { hasChoice, type Refusal, type Sim, type Tower } from "../sim/sim";
 
 export interface HudActions {
   pick(kind: TowerKind): void;
@@ -18,6 +19,9 @@ export interface HudActions {
   selectHero(): void;
   /** Starts or stops picking a spot for your hero's power. */
   aimPower(): void;
+  chooseRelic(id: RelicId): void;
+  /** Opens the choice again, or puts it off. */
+  openOffer(isOpen: boolean): void;
   /** Turns the selected wall into a real tower. */
   raise(kind: TowerKind): void;
   sell(): void;
@@ -92,6 +96,9 @@ export class Hud {
   private shownLevel = "";
   private levelSince = 0;
   private justChose = false;
+  private shownOffer = "";
+  private offerSince = 0;
+  private shownRelics = "";
 
   constructor(root: HTMLElement, actions: HudActions, canMeet: boolean) {
     this.root = root;
@@ -116,6 +123,8 @@ export class Hud {
       <div class="toast panel" role="status" style="opacity:0"></div>
       <div class="tower panel" hidden></div>
       <div class="hint" hidden></div>
+      <div class="offer panel" role="dialog" aria-label="Choose a relic" hidden></div>
+      <div class="side"><div class="relics" aria-label="Your relics"></div><button class="relic-call panel" hidden>Choose a relic</button></div>
       <button class="power panel"><i></i><b></b><small></small><kbd class="mouse-only">C</kbd></button>
       <div class="bottom">
         ${TOWER_KINDS.map((kind, i) => `
@@ -158,6 +167,8 @@ export class Hud {
             <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
             <li>Towers react to each other, and to your friend's. In the middle you can build side by side:
               <ul>${REACTION_IDS.map((id) => `<li><b>${REACTIONS[id].name}.</b> ${REACTIONS[id].about}.</li>`).join("")}</ul></li>
+            <li>After waves ${RULES.relicWaves.join(", ").replace(/, (?=\d+$)/, " and ")} you choose one of three relics. Each lasts the whole match, and no two matches offer the same. There are ${RELIC_IDS.length}.</li>
+            <li>The golden Treasure hound is worth ${ENEMIES.treasure.gold} gold. It runs fast, but takes no lives if it gets away.</li>
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
             <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
             <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them. Where they fly in a curve, a faint line shows the way.</li>
@@ -212,6 +223,18 @@ export class Hud {
     on(".hero", actions.selectHero);
     on(".power", actions.aimPower);
     for (const id of HERO_IDS) on(`[data-hero=${id}]`, () => actions.chooseHero(id));
+    on(".relic-call", () => actions.openOffer(true));
+    this.find(".offer").addEventListener("click", (event) => {
+      const { relic, do: action } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
+      // It can open right under a click that was meant for the map.
+      if (this.isOfferNew) return;
+      if (relic) actions.chooseRelic(relic as RelicId);
+      if (action === "later") actions.openOffer(false);
+    });
+    this.find(".relics").addEventListener("click", (event) => {
+      const id = (event.target as HTMLElement).closest("button")?.dataset.own as RelicId | undefined;
+      if (id) this.toast(`${RELICS[id].name}: ${RELICS[id].about}`, 4);
+    });
     on(".call", actions.call);
     on(".speed", actions.toggleSpeed);
     on(".pause", actions.togglePause);
@@ -343,6 +366,32 @@ export class Hud {
     });
   }
 
+  get isOfferNew(): boolean {
+    return performance.now() - this.offerSince < 600;
+  }
+
+  /** The relics you have, and those you can choose from. */
+  showRelics(sim: Sim, me: number, isOpen: boolean, isWaiting: boolean): void {
+    const own = sim.relics[me]!.join();
+    if (own !== this.shownRelics) {
+      this.shownRelics = own;
+      this.find(".relics").innerHTML = sim.relics[me]!.map((id) => `<button data-own="${id}" title="${RELICS[id].name}: ${RELICS[id].about}" aria-label="${RELICS[id].name}">${relicIcon(id)}</button>`).join("");
+    }
+    this.find(".relic-call").hidden = !isWaiting || isOpen;
+    const box = this.find(".offer");
+    const key = isOpen ? sim.offers[me]!.join() : "";
+    if (key === this.shownOffer) return;
+    this.shownOffer = key;
+    box.hidden = !isOpen;
+    if (!isOpen) return;
+    this.offerSince = performance.now();
+    box.innerHTML = `<h2>Choose a relic</h2><div class="cards">${sim.offers[me]!.map((id, i) => {
+      const { name, about, suits } = RELICS[id];
+      const fits = sim.towers.filter((t) => t.owner === me && (suits.includes(t.kind) || (t.path && suits.includes(t.path)))).length;
+      return `<button data-relic="${id}">${relicIcon(id)}<span><b>${name} <kbd class="mouse-only">${i + 1}</kbd></b><small>${about}</small>${fits ? `<em>Helps ${fits} of your towers</em>` : ""}</span></button>`;
+    }).join("")}</div><button class="later" data-do="later">Later <kbd class="mouse-only">Esc</kbd></button>`;
+  }
+
   /** The button in the top bar, and the big one for the power. */
   private updateHero(sim: Sim, me: number, isOn: boolean, isAiming: boolean): void {
     const hero = sim.heroes[me]!;
@@ -363,7 +412,7 @@ export class Hud {
     if (big.title !== `${power.about} (C)`) big.title = `${power.about} (C)`;
     this.set(".power b", power.name);
     this.set(".power small", isAiming ? "pick a spot" : hero.down > 0 ? "down" : hero.recharge ? `${Math.ceil(hero.recharge / TICKS_PER_SECOND)} s` : "ready");
-    this.fill(".power i", "height", 1 - hero.recharge / HERO.recharge);
+    this.fill(".power i", "height", 1 - hero.recharge / sim.rechargeOf(me));
   }
 
   private fill(selector: string, side: "width" | "height", part: number): void {
@@ -418,13 +467,13 @@ export class Hud {
       return;
     }
     if (tower.kind === "wall") return this.showWall(sim, me, tower);
-    const cost = upgradeCost(tower);
+    const cost = sim.upgradePrice(tower);
     const isMax = tower.level >= maxLevel(tower.kind);
     const refund = sim.refundFor(tower);
     const canPay = sim.gold[me]! >= cost;
     const isMine = tower.owner === me;
     // Rebuild only on a change, or a click could land on a button that was just replaced.
-    const key = [tower.id, tower.level, refund, canPay].join();
+    const key = [tower.id, tower.level, refund, canPay, sim.relics[tower.owner]!.length].join();
     if (key === this.shownTower) return;
     this.shownTower = key;
     const level = `${tower.id} ${tower.level}`;
@@ -446,7 +495,7 @@ export class Hud {
       const first = path.levels[0]!;
       return `
       <button class="path" data-do="upgrade" data-path="${path.id}" ${canPay ? "" : "disabled"}>
-        <span><b>${path.name}</b> <kbd class="mouse-only">${key}</kbd><small>${first.arrows > 1 ? `${first.arrows} × ` : ""}${first.damage} damage. ${first.about}</small></span><span>−${first.cost}</span></button>`;
+        <span><b>${path.name}</b> <kbd class="mouse-only">${key}</kbd><small>${first.arrows > 1 ? `${first.arrows} × ` : ""}${first.damage} damage. ${first.about}</small></span><span>−${sim.upgradePrice(tower, path.id)}</span></button>`;
     };
     const upgrades = choice ? data.paths.map((path, i) => option(path, PATH_KEYS[i]!)).join("")
       : `<button class="path" data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : `Upgrade <kbd class="mouse-only">U</kbd>${next?.about ? `<small>${next.about}</small>` : ""}`}</span><span>${isMax ? "" : `−${cost}`}</span></button>`;
@@ -464,6 +513,7 @@ export class Hud {
         <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
       </dl>
       ${reactionsOf(tower).map(([other, { name, about }]) => `<p class="reacts"><b>With ${other}: ${name}</b> <span>${about}</span></p>`).join("")}
+      ${sim.relics[tower.owner]!.filter((id) => RELICS[id].suits.some((it) => it === tower.kind || it === tower.path)).map((id) => `<p class="reacts"><b>Relic: ${RELICS[id].name}</b> <span>${RELICS[id].about}</span></p>`).join("")}
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
       <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
     box.hidden = false;
@@ -617,7 +667,7 @@ export class Hud {
     const minutes = Math.max(1, Math.round(sim.tick / TICKS_PER_SECOND / 60));
     this.set(".end h1", sim.phase === "won" ? "The core is safe!" : `The core fell in wave ${sim.wave}`);
     this.set(".end p", `${sim.kills} enemies stopped with ${sim.towers.length} towers in ${minutes} min. ` +
-      `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}` + reactionsIn(sim));
+      `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}` + reactionsIn(sim) + (sim.relics[me]!.length ? ` Your relics: ${sim.relics[me]!.map((id) => RELICS[id].name).join(", ")}.` : ""));
   }
 }
 
@@ -639,7 +689,7 @@ function reactionsIn(sim: Sim): string {
 }
 
 function describeWave(wave: number): string {
-  return WAVES[wave - 1]!.map((g) => (g.kind === "boss" ? "a Warlord" : `${g.count} ${ENEMIES[g.kind].name}s`)).join(", ");
+  return WAVES[wave - 1]!.map((g) => (g.kind === "boss" ? "a Warlord" : g.kind === "treasure" ? "a Treasure hound" : `${g.count} ${ENEMIES[g.kind].name}s`)).join(", ");
 }
 
 /** A little picture of a map, drawn from the real thing. */

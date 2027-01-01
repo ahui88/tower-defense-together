@@ -41,6 +41,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal); replaced 2026-12-29 by the simpler Mage above |
 | Heroes, Warlords and interest | One of four heroes per player, with a power you aim. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 | **Decided** 2026-12-31 (Anthony) |
 | Tower reactions | Four pairs of towers do something extra together, also between friends. See 4.7b | **Decided** 2026-12-31 (Anthony) |
+| Relics | After waves 2, 5 and 8 you choose one of three lasting bonuses, out of 12. See 4.7c | **Decided** 2026-12-31 (Anthony) |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
 | Splash screen | The logo over the live map when the page opens. Any key, click or tap opens the menu. An invitation link skips it | Added 2026-12-30 (Jon) |
@@ -91,7 +92,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 - A wave starts early only when everyone present is ready.
 - Pause and speed count for both players. Either one can change them.
 - If someone drops out, the wave that has begun goes on, and **no new wave comes through their gate until they're back**. Their towers keep fighting, their kill gold goes to the teammate, and the teammate may build in their lane. They can rejoin by the same link. (Anthony, 2026-12-30)
-- **Each player chooses Normal or Easy** for their own gate, before the match. Easy means 30% less health for every enemy there and the same gold. It works alone too. (Anthony, 2026-12-30)
+- **Each player chooses Normal or Easy** for their own gate, before the match. Easy means 35% less health for every enemy there and the same gold. It works alone too. (Anthony, 2026-12-30)
 - More players means more enemies, not tougher ones: each gate gets the full wave.
 
 _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit afterwards: gold by lane, 10 extra lives, shared pause and speed._
@@ -144,7 +145,7 @@ _Decided 2026-12-31 (Anthony): four heroes to choose from before the match, each
 - **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
 - **Interest:** 5% of unspent gold after each wave, 20 at most.
 
-**Next (Anthony, 2026-12-31):** relics after each Warlord. Towers that react to each other are live, see 4.7b. A treasure runner comes with one of them.
+Towers that react to each other are in 4.7b, relics and the Treasure hound in 4.7c.
 
 ### 4.7b Towers that react to each other
 
@@ -159,6 +160,30 @@ Two kinds of towers near the same enemies do something extra. It doesn't matter 
 
 - Passed-on fire never lasts longer than the fire it came from, so it always dies out.
 - The name shows where it happens, at most every 4 seconds per reaction. The very first time, a message says what it does. A tower's panel lists its reactions, and the end of a match counts them.
+
+### 4.7c Relics and the Treasure hound
+
+After waves 2, 5 and 8 every player chooses **one of three relics**, which lasts the whole match. Nobody gets the same one twice. One of the three helps a tower you have, as long as there is such a relic left. Alone, time waits while you choose. Together it doesn't, but a choice never runs out. Numbers are in `RELIC` in `src/config/gameData.ts`.
+
+| Relic | What it does |
+|---|---|
+| Hunter's eye | Arrows do double damage to enemies nobody has hurt yet |
+| Giant's powder | Cannon blasts reach 50% farther and hurt 30% more |
+| Falcon mount | Cannons can hit flyers |
+| Lamp oil | Fire burns 50% hotter and twice as long |
+| Heart of winter | Ice slows 15 points more, and its cold lasts twice as long |
+| Storm glass | Lightning jumps 2 more times and loses no strength |
+| Alchemist's stone | Every reaction your towers set off also explodes: 40 damage within 1.5 cells |
+| War horn | Your hero's power is back in 15 seconds instead of 25 |
+| Laurel wreath | Your hero gains a level at once |
+| Deep purse | 10% interest instead of 5%, up to 60 gold |
+| Toll coin | 1 extra gold for every enemy stopped from your gate |
+| Mason's seal | Tower upgrades cost 10% less |
+
+- They count for their owner's towers and hero. A hero's arrows and ice count too, except that Deep frost lasts as long as ever.
+- The draw comes from a seed that the relay hands out, so friends see the same match.
+- **The Treasure hound** comes at the end of waves 3 and 6, and in wave 9. It is fast, pays 30 gold, and takes no lives if it gets away.
+- Enemies now grow 37% per wave instead of 35%, which makes up for the relics. Easy is 35% less health instead of 30%, for the same reason.
 
 ### 4.8 Walls and flyers
 
@@ -214,7 +239,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 | Flyer | 15 | 1.6 | 5 | 1 |
 | Warlord | 250 | 0.8 | 60 | 10 |
 
-- Health grows 35% per wave.
+- Health grows 37% per wave.
 - Clearing a wave pays 10 gold plus 3 per wave. Calling a wave early pays 1 gold per second skipped, up to 20.
 - The first wave waits until you call it.
 - Runners first appear in wave 3, Flyers in 4, 7 and 9, Brutes in wave 5. Warlords come in 5 and 10.

@@ -148,3 +148,27 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .tower .reacts { grid-column: 1 / -1; margin: 0; font-size: 12.5px; } .tower .reacts span { display: none; }
   #hud:has(.tower:not([hidden]) [data-do=sell]) .power { visibility: hidden; }
 }
+
+/* Relics */
+.offer { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, calc(100vw - 20px)); max-height: calc(100vh - 20px); overflow: auto; padding: 14px 16px; pointer-events: auto; z-index: 1; text-align: center; box-shadow: 0 10px 40px rgba(43, 34, 51, .45); }
+.offer h2 { margin: 0 0 10px; font-size: 20px; }
+.offer .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.offer .cards button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 10px; border-radius: 10px; border: 3px solid var(--line); background: #fffdf6; }
+.offer .cards button:hover { border-color: #c9962b; background: #fff6dc; }
+.offer svg { width: 52px; height: 52px; flex: none; color: #8a5a10; }
+.offer b { display: block; font-size: 16px; } .offer small { display: block; margin-top: 3px; font-size: 14px; line-height: 1.3; } .offer em { display: block; margin-top: 6px; font-size: 13px; font-style: normal; font-weight: 600; color: var(--go); }
+.offer .later { margin-top: 10px; border: 0; background: none; font-weight: 600; padding: 6px 14px; }
+.side { position: absolute; left: 10px; bottom: calc(172px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.relics { display: flex; gap: 5px; }
+.relics button { width: 34px; height: 34px; padding: 4px; border-radius: 9px; border: 2px solid #c9962b; background: #fff6dc; color: #8a5a10; line-height: 0; }
+#hud .relic-call { padding: 7px 12px; font-weight: 700; border-color: #c9962b; animation: call-you 1.6s ease-in-out infinite; }
+@keyframes call-you { 50% { box-shadow: 0 0 0 5px rgba(255, 210, 87, .6); } }
+@media (prefers-reduced-motion: reduce) { #hud .relic-call { animation: none; } }
+#hud:has(.splash:not([hidden])) .side, #hud:has(.offer:not([hidden])) :is(.side, .power, .tower) { visibility: hidden; }
+@media (max-width: 560px) {
+  .offer .cards { grid-template-columns: 1fr; gap: 7px; }
+  .offer .cards button { flex-direction: row; text-align: left; padding: 9px 11px; gap: 12px; }
+  .offer svg { width: 38px; height: 38px; }
+}
+@media (max-height: 480px) { .offer { padding: 8px 12px; } .offer h2 { font-size: 16px; margin-bottom: 6px; } .offer svg { width: 34px; height: 34px; } .offer .cards button { padding: 8px; gap: 4px; } .offer .later { margin-top: 2px; } .side { bottom: calc(150px + env(safe-area-inset-bottom)); } }
+@media (max-width: 1000px), (max-height: 560px) { #hud:has(.tower:not([hidden])) .side { visibility: hidden; } }

@@ -8,8 +8,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, REACT, REACTION_IDS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
-  type EnemyKind, type HeroId, type HeroLevel, type PathId, type ReactionId, type TowerKind, type TowerStats,
+  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, REACT, REACTION_IDS, RELIC, RELICS, RELIC_IDS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
+  type EnemyKind, type HeroId, type HeroLevel, type PathId, type ReactionId, type RelicId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type Way, type MapId } from "../config/maps";
 import { UNREACHABLE, cellAt, cellX, cellY, centerOf, measureDistances, nextCell, spotOn, traceRoute, type Spot } from "./paths";
@@ -22,6 +22,8 @@ export interface MatchSetup {
   easy?: boolean[];
   /** Per player: who they bring. The Warden if nobody chose. */
   heroes?: HeroId[];
+  /** Any whole number. It decides which relics are offered. */
+  seed?: number;
 }
 
 export const SOLO: MatchSetup = { map: "open", players: 1 };
@@ -38,6 +40,8 @@ export type Command =
   | { type: "move"; player: number; x: number; y: number }
   /** Your hero's power, on a spot in field units. */
   | { type: "power"; player: number; x: number; y: number }
+  /** Takes one of the relics you are offered. */
+  | { type: "relic"; player: number; id: RelicId }
   | { type: "give"; player: number; to: number; amount: number }
   /** Sent by the relay when someone's connection drops or returns, never by a player. */
   | { type: "away"; player: number; away: boolean };
@@ -113,6 +117,8 @@ export interface Shot {
   isGreat: boolean;
   /** Shot by a hero, whose own numbers count. */
   hero: HeroId | null;
+  /** Whose tower or hero fired it: their relics count. */
+  owner: number;
   target: number;
   fromX: number;
   fromY: number;
@@ -141,6 +147,8 @@ export interface Rain {
   reach: number;
   damage: number;
   ticksLeft: number;
+  /** Whose hero called it: their relics count. */
+  player: number;
 }
 
 interface Point {
@@ -197,7 +205,7 @@ export type Phase = "ready" | "break" | "wave" | "won" | "lost";
 /** Things worth showing. Never read by the rules. */
 export type SimEvent =
   /** `struck`: the enemies it hurt, for lightning in the order it jumped. With `isThrough`, it flew on past the target. */
-  | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; isThrough: boolean; path: PathId | null; level: number; isGreat: boolean }
+  | { type: "hit"; kind: TowerKind; shot: number; x: number; y: number; from: { x: number; y: number }; struck: number[]; /** How far a blast reaches. */ reach: number; isThrough: boolean; path: PathId | null; level: number; isGreat: boolean }
   /** A frozen enemy bursts. */
   | { type: "burst"; x: number; y: number; isUp: boolean }
   /** A hero strikes. */
@@ -214,6 +222,13 @@ export type SimEvent =
   | { type: "roar"; id: number; x: number; y: number }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
+  /** Everyone may choose a relic. */
+  | { type: "offer" }
+  | { type: "relic"; player: number; id: RelicId }
+  /** A reaction explodes, with the Alchemist's stone. */
+  | { type: "blast"; x: number; y: number }
+  /** The treasure got away. */
+  | { type: "escape"; lane: number }
   | { type: "gift"; from: number; to: number; amount: number }
   | { type: "waveStart"; wave: number; bonus: number }
   | { type: "waveClear"; wave: number; bonus: number; interest: number[] };
@@ -246,6 +261,12 @@ export class Sim {
   rains: Rain[] = [];
   /** How often each reaction happened, for the end of the match. */
   readonly reactions: Record<ReactionId, number> = { current: 0, icebreaker: 0, wildfire: 0, flaming: 0 };
+  /** Per player: the relics they have, those they can choose from now, and how many choices wait after that. */
+  readonly relics: RelicId[][];
+  readonly offers: RelicId[][];
+  private readonly owed: number[];
+  /** The state of the dice. Only offers roll them. */
+  private luck: number;
   /** One per player, in their order. */
   readonly heroes: Hero[];
   /** Where towers and rocks keep heroes from walking. Unlike the enemies, they may leave the road. */
@@ -276,6 +297,10 @@ export class Sim {
     this.lives = this.startLives = RULES.startLives + RULES.livesPerExtraPlayer * (players - 1);
     this.gold = Array.from({ length: players }, () => RULES.startGold);
     this.away = this.gold.map(() => false);
+    this.relics = this.gold.map(() => []);
+    this.offers = this.gold.map(() => []);
+    this.owed = this.gold.map(() => 0);
+    this.luck = (setup.seed ?? 0) >>> 0;
     this.ready = this.gold.map(() => false);
     this.taken = new Uint8Array(field.ground.length);
     this.blocked = field.ground.map((g) => (g === ROCK || (field.isFixed && g !== ROAD) ? 1 : 0));
@@ -395,7 +420,7 @@ export class Sim {
     if (hasChoice(tower) && !pathOf(tower.kind, path ?? null)) return "choose";
     // A second click on a choice, sent before the first one arrived, must not buy the next level.
     if (path && !hasChoice(tower)) return "chosen";
-    return this.gold[player]! < upgradeCost(tower, path) ? "gold" : null;
+    return this.gold[player]! < this.upgradePrice(tower, path) ? "gold" : null;
   }
 
   whyNotTrain(player: number): Refusal | null {
@@ -405,6 +430,16 @@ export class Sim {
     if (!next) return "maxLevel";
     if (this.wave < next.from) return "tooEarly";
     return this.gold[player]! < next.cost ? "gold" : null;
+  }
+
+  hasRelic(player: number, id: RelicId): boolean {
+    return this.relics[player]!.includes(id);
+  }
+
+  /** What the next level costs its owner. Before a choice is made, of the first one. */
+  upgradePrice(tower: Tower, path?: PathId): number {
+    const cost = upgradeCost(tower, path);
+    return this.hasRelic(tower.owner, "seal") ? Math.trunc((cost * RELIC.seal) / 100) : cost;
   }
 
   /** Why no hero can guard this cell. */
@@ -515,7 +550,7 @@ export class Sim {
       case "upgrade": {
         if (this.whyNotUpgrade(player, command.id, command.path)) return;
         const tower = this.towers.find((t) => t.id === command.id)!;
-        const cost = upgradeCost(tower, command.path);
+        const cost = this.upgradePrice(tower, command.path);
         this.gold[player]! -= cost;
         tower.spent += cost;
         if (hasChoice(tower)) tower.path = command.path!;
@@ -538,12 +573,12 @@ export class Sim {
       case "train": {
         const hero = this.heroes[player]!;
         if (command.level !== hero.level + 1 || this.whyNotTrain(player)) return;
-        const { levels } = HEROES[hero.id];
-        const next = levels[hero.level]!;
-        this.gold[player]! -= next.cost;
-        // They keep their wounds, but the extra strength is there at once.
-        if (hero.down === 0) hero.health += next.health - levels[hero.level - 1]!.health;
-        hero.level += 1;
+        this.gold[player]! -= HEROES[hero.id].levels[hero.level]!.cost;
+        grow(hero);
+        // A wreath would be wasted now, so another relic takes its place.
+        const at = this.offers[player]!.indexOf("laurel");
+        const others = this.poolFor(player).filter((id) => !this.offers[player]!.includes(id));
+        if (at >= 0 && !this.poolFor(player).includes("laurel") && others.length > 0) this.offers[player]![at] = others[this.roll(others.length)]!;
         return;
       }
       case "move": {
@@ -557,6 +592,17 @@ export class Sim {
       case "power": {
         const { x, y } = command;
         if (!this.whyNotPower(player, { x, y })) this.usePower(this.heroes[player]!, x, y);
+        return;
+      }
+      case "relic": {
+        const { id } = command;
+        if (this.isOver || !this.offers[player]!.includes(id)) return;
+        this.relics[player]!.push(id);
+        this.offers[player] = [];
+        if (id === "laurel") grow(this.heroes[player]!);
+        if (id === "horn") this.heroes[player]!.recharge = Math.min(this.heroes[player]!.recharge, RELIC.horn);
+        this.events.push({ type: "relic", player, id });
+        this.offerRelics();
         return;
       }
       case "give": {
@@ -573,6 +619,38 @@ export class Sim {
         // Whoever stays decides again, so a short dropout never starts a wave by surprise.
         this.ready.fill(false);
     }
+  }
+
+  /** What a player could still use. */
+  private poolFor(player: number): RelicId[] {
+    const { id: hero, level } = this.heroes[player]!;
+    return RELIC_IDS.filter((id) => !this.hasRelic(player, id) && !(id === "laurel" && !HEROES[hero].levels[level]));
+  }
+
+  /** Draws for everyone who may choose and has nothing in front of them. */
+  private offerRelics(): void {
+    this.owed.forEach((owed, player) => {
+      if (owed === 0 || this.offers[player]!.length > 0) return;
+      this.owed[player]! -= 1;
+      const own = new Set<TowerKind | PathId>(this.towers.filter((t) => t.owner === player).flatMap((t) => (t.path ? [t.kind, t.path] : [t.kind])));
+      const pool = this.poolFor(player);
+      const draw = (from: RelicId[]) => {
+        const id = from[this.roll(from.length)]!;
+        pool.splice(pool.indexOf(id), 1);
+        return id;
+      };
+      // One is always for a tower you have, so there is never nothing to like.
+      const fitting = pool.filter((id) => RELICS[id].suits.some((it) => own.has(it)));
+      const offer = fitting.length > 0 ? [draw(fitting)] : [];
+      while (offer.length < RULES.relicChoices && pool.length > 0) offer.splice(this.roll(offer.length + 1), 0, draw(pool));
+      this.offers[player] = offer;
+    });
+  }
+
+  /** The same dice on every computer. */
+  private roll(sides: number): number {
+    this.luck = (Math.imul(this.luck, 1103515245) + 12345) >>> 0;
+    return (this.luck >>> 8) % sides;
   }
 
   private startIfEveryoneIsReady(): void {
@@ -721,7 +799,7 @@ export class Sim {
     for (const enemy of through) {
       const lives = ENEMIES[enemy.kind].lives;
       this.lives -= lives;
-      this.events.push({ type: "leak", lives, lane: enemy.lane });
+      this.events.push(lives > 0 ? { type: "leak", lives, lane: enemy.lane } : { type: "escape", lane: enemy.lane });
       this.remove(enemy);
     }
   }
@@ -778,14 +856,16 @@ export class Sim {
   }
 
   private land(shot: Shot): void {
-    const stats = statsFor(shot);
+    const stats = this.withRelics(shot);
     const { isGreat } = shot;
-    const damage = damageOf(shot);
+    // What was announced when it was fired. Relics come on top when it lands.
     const target = this.enemyById.get(shot.target);
-    if (target) target.incoming -= damage;
+    if (target) target.incoming -= damageOf(shot);
+    const damage = isGreat ? stats.greatDamage : stats.damage;
+    const before = this.events.length;
 
     const splash = isGreat ? stats.greatSplash : stats.splash;
-    const isLow = TOWERS[shot.kind].isGroundOnly;
+    const isLow = this.isLow(shot.kind, shot.owner);
     const struck = splash > 0 ? this.enemies.filter((e) => !(isLow && ENEMIES[e.kind].flies) && isWithin(e.x - shot.toX, e.y - shot.toY, splash))
       : stats.jumps > 0 ? this.jump(shot, target, stats)
       : stats.pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, stats.range, stats.pierce))
@@ -793,17 +873,49 @@ export class Sim {
     const isBroken = this.react(shot, struck);
     this.events.push({
       type: "hit", kind: shot.kind, shot: shot.id, x: shot.toX, y: shot.toY, from: { x: shot.fromX, y: shot.fromY },
-      struck: struck.map((e) => e.id), isThrough: stats.pierce > 0, path: shot.path, level: shot.level, isGreat,
+      struck: struck.map((e) => e.id), reach: splash, isThrough: stats.pierce > 0, path: shot.path, level: shot.level, isGreat,
     });
     if (isGreat && stats.groundTicks > 0) {
       this.fires.push({ id: this.nextId++, x: shot.toX, y: shot.toY, reach: splash, burn: stats.burn, ticksLeft: stats.groundTicks });
     }
+    const hasReacted = this.events.slice(before).some((e) => e.type === "reaction");
     let hurt = damage;
     for (const enemy of struck) {
+      const isFresh = shot.kind === "bolt" && enemy.health === enemy.maxHealth && this.hasRelic(shot.owner, "hunter");
       this.enchant(enemy, stats, isGreat);
-      this.hurt(enemy, isBroken.includes(enemy) ? Math.trunc((hurt * REACT.icebreaker) / 100) : hurt);
-      if (stats.jumps > 0 && !isGreat) hurt = Math.trunc((hurt * JUMP_KEEPS) / 100);
+      const percent = isFresh ? RELIC.hunter : isBroken.includes(enemy) ? REACT.icebreaker : 100;
+      this.hurt(enemy, Math.trunc((hurt * percent) / 100));
+      if (stats.jumps > 0 && !isGreat && !this.hasRelic(shot.owner, "glass")) hurt = Math.trunc((hurt * JUMP_KEEPS) / 100);
     }
+    if (hasReacted) this.explode(shot.owner, shot.toX, shot.toY);
+  }
+
+  /** After a reaction, with the Alchemist's stone. */
+  private explode(owner: number, x: number, y: number): void {
+    if (!this.hasRelic(owner, "stone")) return;
+    const close = this.enemies.filter((e) => isWithin(e.x - x, e.y - y, RELIC.stoneReach));
+    this.events.push({ type: "blast", x, y });
+    for (const enemy of close) this.hurt(enemy, RELIC.stone);
+  }
+
+  /** What a shot does with the relics of whoever fired it. */
+  private withRelics(shot: Shot): TowerStats {
+    const stats = statsFor(shot);
+    const times = (value: number, percent: number) => Math.trunc((value * percent) / 100);
+    if (shot.kind === "cannon" && this.hasRelic(shot.owner, "powder")) return { ...stats, splash: times(stats.splash, RELIC.powder), damage: times(stats.damage, RELIC.powderHurt) };
+    if (stats.burn > 0 && this.hasRelic(shot.owner, "oil")) return { ...stats, burn: times(stats.burn, RELIC.oilHurt), burnTicks: times(stats.burnTicks, RELIC.oil), groundTicks: times(stats.groundTicks, RELIC.oil) };
+    if (stats.slow > 0 && this.hasRelic(shot.owner, "winter")) return { ...stats, slowMax: stats.slowMax + RELIC.winterSlow, slowTicks: times(stats.slowTicks, RELIC.winter), freezeTicks: times(stats.freezeTicks, RELIC.winter) };
+    if (stats.jumps > 0 && this.hasRelic(shot.owner, "glass")) return { ...stats, jumps: stats.jumps + RELIC.glass };
+    return stats;
+  }
+
+  /** How far their ice can slow, so it isn't done with an enemy too early. */
+  private slowing<T extends TowerStats>(stats: T, owner: number): T {
+    return stats.slow > 0 && this.hasRelic(owner, "winter") ? { ...stats, slowMax: stats.slowMax + RELIC.winterSlow } : stats;
+  }
+
+  private isLow(kind: TowerKind, owner: number): boolean {
+    return TOWERS[kind].isGroundOnly === true && !this.hasRelic(owner, "falcon");
   }
 
   /** What a hit does together with what other towers left behind. Returns the frozen enemies a blast breaks. */
@@ -931,7 +1043,9 @@ export class Sim {
         ignite(fresh[0], fire.burn, fire.burnTicks, 0);
         this.reacted("flaming", fresh[0].x, fresh[0].y, fresh);
       }
-      for (const enemy of struck) this.hurt(enemy, rain.damage);
+      const isHunting = this.hasRelic(rain.player, "hunter");
+      for (const enemy of struck) this.hurt(enemy, isHunting && enemy.health === enemy.maxHealth ? Math.trunc((rain.damage * RELIC.hunter) / 100) : rain.damage);
+      if (fire && fresh[0]) this.explode(rain.player, fresh[0].x, fresh[0].y);
     }
     this.rains = this.rains.filter((rain) => rain.ticksLeft > 0);
 
@@ -982,7 +1096,7 @@ export class Sim {
   }
 
   private kill(enemy: Enemy): void {
-    const gold = ENEMIES[enemy.kind].gold;
+    const gold = ENEMIES[enemy.kind].gold + (this.hasRelic(enemy.lane, "coin") ? RELIC.coin : 0);
     this.kills += 1;
     if (this.away[enemy.lane] && this.away.includes(false)) this.shareAmongPresent(gold);
     else this.gold[enemy.lane]! += gold;
@@ -1002,11 +1116,11 @@ export class Sim {
       if (tower.kind === "wall") continue;
       const stats = statsOf(tower.kind, tower.level, tower.path);
       const [x, y] = [towerCenter(tower.x), towerCenter(tower.y)];
-      const targets = this.chooseTargets(x, y, stats, TOWERS[tower.kind].isGroundOnly);
+      const targets = this.chooseTargets(x, y, this.slowing(stats, tower.owner), this.isLow(tower.kind, tower.owner));
       if (targets.length === 0) continue;
       const isGreat = stats.greatEvery > 0 && tower.charge >= stats.greatEvery - 1;
       tower.charge = isGreat || stats.greatEvery === 0 ? 0 : tower.charge + 1;
-      for (const target of targets) this.shoot(x, y, { kind: tower.kind, level: tower.level, path: tower.path, isGreat, hero: null }, stats, target);
+      for (const target of targets) this.shoot(x, y, { kind: tower.kind, level: tower.level, path: tower.path, isGreat, hero: null, owner: tower.owner }, stats, target);
       tower.aim = targets[0]!.id;
       tower.wait = Math.trunc((stats.cooldown * 100) / (100 + this.fasterAt(x, y))) - 1;
     }
@@ -1081,19 +1195,24 @@ export class Sim {
       return this.walk(hero, hero.post);
     }
     if (hero.wait > 0) return;
-    const targets = this.chooseTargets(hero.x, hero.y, stats);
+    const targets = this.chooseTargets(hero.x, hero.y, this.slowing(stats, hero.player));
     hero.aim = targets[0]?.id ?? 0;
     if (targets.length === 0) return;
     hero.wait = stats.cooldown;
     const { kind, path } = HEROES[hero.id].shot!;
-    for (const target of targets) this.shoot(hero.x, hero.y, { kind, level: hero.level, path, isGreat: false, hero: hero.id }, stats, target);
+    for (const target of targets) this.shoot(hero.x, hero.y, { kind, level: hero.level, path, isGreat: false, hero: hero.id, owner: hero.player }, stats, target);
+  }
+
+  /** How long a player's power takes to come back. */
+  rechargeOf(player: number): number {
+    return this.hasRelic(player, "horn") ? RELIC.horn : HERO.recharge;
   }
 
   private usePower(hero: Hero, x: number, y: number): void {
     const { powerDamage, powerTicks } = this.heroStats(hero);
     const { reach } = HEROES[hero.id].power;
     const from = { x: hero.x, y: hero.y };
-    hero.recharge = HERO.recharge;
+    hero.recharge = this.rechargeOf(hero.player);
     let struck: Enemy[] = [];
     switch (hero.id) {
       case "warden":
@@ -1104,7 +1223,7 @@ export class Sim {
         for (const e of struck) if (e.kind !== "boss") e.stunned = Math.max(e.stunned, powerTicks);
         break;
       case "huntress":
-        this.rains.push({ id: this.nextId++, x, y, reach, damage: powerDamage, ticksLeft: powerTicks });
+        this.rains.push({ id: this.nextId++, x, y, reach, damage: powerDamage, ticksLeft: powerTicks, player: hero.player });
         break;
       case "runekeeper":
         struck = this.enemies.filter((e) => isWithin(e.x - x, e.y - y, reach));
@@ -1209,7 +1328,7 @@ export class Sim {
     }
   }
 
-  private shoot(x: number, y: number, by: Pick<Shot, "kind" | "level" | "path" | "isGreat" | "hero">, stats: TowerStats, target: Enemy): void {
+  private shoot(x: number, y: number, by: Pick<Shot, "kind" | "level" | "path" | "isGreat" | "hero" | "owner">, stats: TowerStats, target: Enemy): void {
     // Square roots are exact enough to be the same everywhere; sines and cosines are not.
     const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
     const ticks = by.isGreat ? stats.greatTicks : Math.max(1, Math.ceil(reach / stats.shotSpeed));
@@ -1262,10 +1381,18 @@ export class Sim {
     for (const active of this.active) {
       if (active.left > 0) continue;
       const bonus = RULES.clearBonus(active.wave);
-      const interest = this.gold.map((gold) => Math.min(RULES.interestMost, Math.trunc((gold * RULES.interest) / 100)));
+      const interest = this.gold.map((gold, player) => {
+        const [percent, most] = this.hasRelic(player, "purse") ? [RELIC.purse, RELIC.purseMost] : [RULES.interest, RULES.interestMost];
+        return Math.min(most, Math.trunc((gold * percent) / 100));
+      });
       interest.forEach((extra, i) => (this.gold[i]! += extra));
       this.payEveryone(bonus);
       this.events.push({ type: "waveClear", wave: active.wave, bonus, interest });
+      if (RULES.relicWaves.includes(active.wave)) {
+        this.owed.forEach((_, player) => (this.owed[player]! += 1));
+        this.offerRelics();
+        this.events.push({ type: "offer" });
+      }
     }
     this.active = this.active.filter((w) => w.left > 0);
 
@@ -1297,6 +1424,11 @@ export class Sim {
     add(this.tick);
     addText(this.phase);
     [this.lives, this.wave, this.breakLeft, this.kills, this.nextId, ...this.gold, ...REACTION_IDS.map((id) => this.reactions[id])].forEach(add);
+    add(this.luck);
+    this.relics.forEach((all, i) => {
+      add(this.owed[i]!);
+      addText([...all, "/", ...this.offers[i]!].join());
+    });
     this.away.forEach((a, i) => add((a ? 2 : 0) + (this.ready[i] ? 1 : 0)));
     for (const t of this.towers) {
       addText(t.kind);
@@ -1312,13 +1444,13 @@ export class Sim {
       addText(s.kind);
       addText(s.path ?? "");
       addText(s.hero ?? "");
-      [s.id, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
+      [s.id, s.owner, s.level, s.isGreat ? 1 : 0, s.target, s.fromX, s.fromY, s.toX, s.toY, s.ticksLeft].forEach(add);
     }
     for (const h of this.heroes) {
       addText(h.id);
       [h.x, h.y, h.post.x, h.post.y, h.level, h.health, h.down, h.wait, h.blows, h.aim, h.recharge, h.isSent ? 1 : 0].forEach(add);
     }
-    for (const r of this.rains) [r.id, r.x, r.y, r.damage, r.ticksLeft].forEach(add);
+    for (const r of this.rains) [r.id, r.player, r.x, r.y, r.damage, r.ticksLeft].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
     for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left, ...w.open.map(Number)].forEach(add);
     return hash >>> 0;
@@ -1374,15 +1506,18 @@ const hotter = (a: Flame | undefined, b: Flame): Flame | undefined =>
 
 /** The one that flames leap to: the closest who isn't burning, if there is one. */
 function closestUnlit(enemies: Enemy[], x: number, y: number, reach: number): Enemy[] {
-  let best: Enemy | undefined;
-  let nearest = UNREACHABLE;
-  for (const enemy of enemies) {
-    const gap = (enemy.x - x) ** 2 + (enemy.y - y) ** 2;
-    if (enemy.burnTicks > 0 || gap >= nearest || !isWithin(enemy.x - x, enemy.y - y, reach)) continue;
-    nearest = gap;
-    best = enemy;
-  }
-  return best ? [best] : [];
+  const gapTo = (e: Enemy) => (e.x - x) ** 2 + (e.y - y) ** 2;
+  return enemies.filter((e) => e.burnTicks === 0 && isWithin(e.x - x, e.y - y, reach))
+    .sort((p, q) => gapTo(p) - gapTo(q) || p.id - q.id).slice(0, 1);
+}
+
+/** One level up. They keep their wounds, but the extra strength is there at once. */
+function grow(hero: Hero): void {
+  const { levels } = HEROES[hero.id];
+  const next = levels[hero.level];
+  if (!next) return;
+  if (hero.down === 0) hero.health += next.health - levels[hero.level - 1]!.health;
+  hero.level += 1;
 }
 
 /** Whether a shot's straight way comes this close to a spot. Whole numbers only. */

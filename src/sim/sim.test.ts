@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, REACT, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, statsOf, type EnemyKind, type HeroId, type PathId, type ReactionId, type TowerStats } from "../config/gameData";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, REACT, RELICS, RELIC_IDS, RELIC, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, statsOf, type EnemyKind, type HeroId, type PathId, type ReactionId, type RelicId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
 import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful, withWarden, type Plan } from "../bots/bots";
 import { Match, replay } from "./match";
@@ -353,7 +353,7 @@ describe("choices and spells", { timeout: 30_000 }, () => {
       const before = sim.enemies.map((e) => ({ e, health: e.health }));
       const { id, x, y } = sim.enemies[0]!;
       sim.events = [];
-      (sim as unknown as { land(shot: object): void }).land({ id: 9999, kind, level: 1, path: null, isGreat: false, hero: null, target: id, fromX: x - from, fromY: y, toX: x, toY: y });
+      (sim as unknown as { land(shot: object): void }).land({ id: 9999, kind, level: 1, path: null, isGreat: false, hero: null, owner: 0, target: id, fromX: x - from, fromY: y, toX: x, toY: y });
       return before.map(({ e, health }) => health - e.health);
     }
 
@@ -418,7 +418,7 @@ describe("choices and spells", { timeout: 30_000 }, () => {
       const sim = scene("fire", [[2000, 0], [2400, 0], [2800, 0], [9000, 0]]);
       const { x, y } = sim.enemies[0]!;
       const beat = () => {
-        sim.rains = [{ x, y, reach: 2000, damage: 1, ticksLeft: HERO.rainBeat }] as Sim["rains"];
+        sim.rains = [{ x, y, reach: 2000, damage: 1, ticksLeft: HERO.rainBeat, player: 0 }] as Sim["rains"];
         sim.events = [];
         suffer(sim, HERO.rainBeat);
         return [reactions(sim).length, sim.enemies.filter((e) => e.burnTicks > 0).length];
@@ -716,7 +716,7 @@ describe("two players", () => {
     for (const s of [sim, both]) s.step([{ type: "callWave", player: 0 }, { type: "callWave", player: 1 }]);
     const health = (s: Sim, lane: number) => s.enemies.find((e) => e.lane === lane)!.maxHealth;
     expect(health(sim, 0)).toBe(health(both, 0));
-    expect(Math.abs(health(sim, 1) - health(both, 1) * 0.7)).toBeLessThan(1); // both are rounded
+    expect(Math.abs(health(sim, 1) - (health(both, 1) * RULES.easyHealth) / 100)).toBeLessThan(1); // both are rounded
   });
 
   it("can give gold, but only gold they have", () => {
@@ -1172,6 +1172,130 @@ describe("heroes and their powers", { timeout: 120_000 }, () => {
     }
     expect(play([onlyWarden, onlyWarden], { map: "switchback", heroes: ["warden", "huntress"], powers: true }).won).toBe(false);
   });
+});
+
+describe("relics", { timeout: 60_000 }, () => {
+  /** A match that goes on by itself, up to the first offer. */
+  function offered(setup: MatchSetup = { map: "switchback", players: 1, seed: 5 }, kind: "bolt" | "cannon" = "bolt"): Sim {
+    const sim = rich(setup);
+    sim.lives = 1e6;
+    if (kind === "cannon") sim.step([build(8, 8, "cannon")]);
+    while (sim.offers.every((o) => o.length === 0) && !sim.isOver) {
+      sim.step(sim.whyNotCall(0) ? [] : Array.from({ length: setup.players }, (_, player): Command => ({ type: "callWave", player })));
+    }
+    return sim;
+  }
+  const take = (sim: Sim, id: RelicId, player = 0) => {
+    sim.offers[player] = [id];
+    sim.step([{ type: "relic", player, id }]);
+  };
+
+  it("offers three different ones after the listed waves, one of them for a tower you have", () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const sim = offered({ map: "switchback", players: 1, seed }, "cannon");
+      expect(sim.wave).toBeGreaterThanOrEqual(RULES.relicWaves[0]!);
+      const offer = sim.offers[0]!;
+      expect(new Set(offer).size).toBe(RULES.relicChoices);
+      expect(offer.some((id) => RELICS[id].suits.includes("cannon"))).toBe(true);
+    }
+  });
+
+  it("the seed decides, and friends are offered their own", () => {
+    const draw = (seed: number) => offered({ map: "switchback", players: 2, seed }).offers.map((o) => o.join());
+    expect(draw(3)).toEqual(draw(3));
+    expect(new Set([1, 2, 3, 4, 5].map((n) => draw(n).join("|"))).size).toBeGreaterThan(3);
+    expect([1, 2, 3, 4, 5].some((n) => draw(n)[0] !== draw(n)[1])).toBe(true);
+  });
+
+  it("takes one, only from your offer, only once, and never offers it again", () => {
+    const sim = offered();
+    const [id] = sim.offers[0] as [RelicId];
+    const other = RELIC_IDS.find((r) => !sim.offers[0]!.includes(r))!;
+    sim.step([{ type: "relic", player: 0, id: other }, { type: "relic", player: 0, id: "toString" as RelicId }]);
+    expect(sim.relics[0]).toEqual([]);
+    sim.step([{ type: "relic", player: 0, id }, { type: "relic", player: 0, id }]);
+    expect(sim.relics[0]).toEqual([id]);
+    expect(sim.offers[0]).toEqual([]);
+    while (sim.wave < RULES.waves && !sim.isOver) {
+      sim.step(sim.whyNotCall(0) ? [] : [{ type: "callWave", player: 0 }]);
+      expect(sim.offers[0]).not.toContain(id);
+    }
+  });
+
+  it("a choice waits for you, and the next one comes after it", () => {
+    const sim = offered();
+    const first = [...sim.offers[0]!];
+    while (sim.phase === "wave" || sim.wave < 6) sim.step(sim.whyNotCall(0) || sim.wave >= 6 ? [] : [{ type: "callWave", player: 0 }]);
+    expect(sim.offers[0]).toEqual(first);
+    sim.step([{ type: "relic", player: 0, id: first[0]! }]);
+    expect(sim.offers[0]).toHaveLength(RULES.relicChoices);
+    expect(sim.offers[0]).not.toContain(first[0]);
+  });
+
+  it("changes prices, interest, the hero and their power", () => {
+    const sim = offered(undefined, "cannon");
+    const tower = sim.towers[0]!;
+    const price = sim.upgradePrice(tower);
+    take(sim, "seal");
+    expect(sim.upgradePrice(tower)).toBe(Math.trunc((price * RELIC.seal) / 100));
+    const { gold } = sim;
+    const had = gold[0]!;
+    sim.step([{ type: "upgrade", player: 0, id: tower.id }]);
+    expect(had - sim.gold[0]!).toBe(Math.trunc((price * RELIC.seal) / 100));
+    const { level } = sim.heroes[0]!;
+    take(sim, "laurel");
+    expect(sim.heroes[0]!.level).toBe(level + 1);
+    expect(sim.rechargeOf(0)).toBe(HERO.recharge);
+    take(sim, "horn");
+    expect(sim.rechargeOf(0)).toBe(RELIC.horn);
+  });
+
+  it("never wastes a wreath: trained to the top, another relic takes its place", () => {
+    const sim = offered();
+    sim.offers[0] = ["laurel", "coin", "horn"];
+    while (sim.wave < 8 || sim.phase === "wave") sim.step(sim.whyNotCall(0) || sim.wave >= 8 ? [] : [{ type: "callWave", player: 0 }]);
+    for (let level = 2; level <= 5; level++) sim.step([{ type: "train", player: 0, level }]);
+    expect(sim.heroes[0]!.level).toBe(5);
+    expect(sim.offers[0]).not.toContain("laurel");
+    expect(new Set(sim.offers[0]).size).toBe(3);
+  });
+
+  it("counts for the towers of its owner only", () => {
+    for (const id of ["powder", "falcon"] as const) {
+      const sim = offered({ map: "switchback", players: 2, seed: 1 });
+      take(sim, id, 1);
+      const inside = sim as unknown as { withRelics(shot: object): TowerStats; isLow(kind: string, owner: number): boolean };
+      const shot = (owner: number) => ({ kind: "cannon", level: 1, path: null, hero: null, owner });
+      if (id === "falcon") expect([inside.isLow("cannon", 0), inside.isLow("cannon", 1)]).toEqual([true, false]);
+      else expect(inside.withRelics(shot(1)).splash).toBeGreaterThan(inside.withRelics(shot(0)).splash);
+    }
+  });
+
+  it("no relic leaves towers waiting for a shot that never lands, and matches replay", () => {
+    for (const [i, id] of RELIC_IDS.entries()) {
+      const plan: Plan = (sim, me) => {
+        if (sim.offers[me]!.length > 0 && !sim.hasRelic(me, id) && sim.offers[me]!.includes(id)) return { type: "relic", player: me, id };
+        return thoughtful(MIX, false)(sim, me);
+      };
+      const { match } = play(plan, { map: "switchback", relics: id, seed: i, powers: true });
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint(), id).toBe(match.sim.fingerprint());
+      expect(match.sim.relics[0]!.length, id).toBeGreaterThan(0);
+    }
+  });
+});
+
+it("a treasure hound costs no lives when it gets away, and pays well when it doesn't", () => {
+  const sim = rich({ map: "switchback", players: 1 });
+  let escaped = 0;
+  while (sim.wave < 4) {
+    sim.lives = 1000;
+    sim.step(sim.whyNotCall(0) ? [] : [{ type: "callWave", player: 0 }]);
+    for (const e of sim.events) if (e.type === "escape") escaped += 1;
+    for (const e of sim.events) if (e.type === "leak") expect(e.lives).toBeGreaterThan(0);
+  }
+  for (let i = 0; i < 1500; i++) { sim.step(); for (const e of sim.events) if (e.type === "escape") escaped += 1; }
+  expect(escaped).toBe(1);
+  expect(ENEMIES.treasure.gold).toBeGreaterThan(5 * ENEMIES.runner.gold);
 });
 
 describe("balance", { timeout: 60_000 }, () => {
