@@ -75,3 +75,7 @@ Known, not fixed:
 - Online, a power that arrives just after the wave ended or the hero fell is dropped without a word. It isn't used up.
 - The Huntress and the Runekeeper can't be hurt, so where they stand costs nothing.
 - Not tested: smoothness on real phones.
+
+## 2026-12-31: tower reactions
+
+In the browser: `scripts/reaction-test.py` plays each pair of towers and checks the label, the first message, the tower panel and the end screen.

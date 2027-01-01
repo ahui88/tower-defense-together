@@ -40,6 +40,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Look: the rest | Cannon: a low round bastion with a gun and its crew. Enemies: one warband in bone masks (raider, hound, troll with stone growing on its back). A broken gatehouse and a stone shrine with the crystal | **Live** since 2026-12-27 |
 | Look: Mage | A slim round tower, open at the top. Fire blackens and cracks it, ice splits it with a giant shard, lightning lifts its top into the air under a storm cloud | **Decided** 2026-12-26 (Anthony took the proposal); replaced 2026-12-29 by the simpler Mage above |
 | Heroes, Warlords and interest | One of four heroes per player, with a power you aim. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 | **Decided** 2026-12-31 (Anthony) |
+| Tower reactions | Four pairs of towers do something extra together, also between friends. See 4.7b | **Decided** 2026-12-31 (Anthony) |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
 | Splash screen | The logo over the live map when the page opens. Any key, click or tap opens the menu. An invitation link skips it | Added 2026-12-30 (Jon) |
@@ -143,7 +144,21 @@ _Decided 2026-12-31 (Anthony): four heroes to choose from before the match, each
 - **The Warlord** comes in waves 5 and 10, one per player. It can't be frozen or stunned, slows by 20% at most, costs 10 lives, and roars every 6 seconds: everyone within 3 cells runs 40% faster for 3 seconds.
 - **Interest:** 5% of unspent gold after each wave, 20 at most.
 
-**Next (Anthony, 2026-12-31):** towers that react to each other, then relics after each Warlord. A treasure runner comes with one of them.
+**Next (Anthony, 2026-12-31):** relics after each Warlord. Towers that react to each other are live, see 4.7b. A treasure runner comes with one of them.
+
+### 4.7b Towers that react to each other
+
+Two kinds of towers near the same enemies do something extra. It doesn't matter whose towers they are, and heroes' shots count too: the Huntress shoots arrows, the Runekeeper casts ice. Numbers are in `REACTIONS` and `REACT` in `src/config/gameData.ts`.
+
+| Reaction | Towers | What happens |
+|---|---|---|
+| Cold current | Ice + Lightning | Between two chilled enemies lightning jumps 3.5 cells instead of 2, and two of those jumps are free |
+| Icebreaker | Ice (level 3) + Cannon | A blast hurts frozen enemies twice as much |
+| Wildfire | Fire + Cannon | A blast on a burning enemy sets everyone it hits on fire |
+| Flaming arrows | Fire + Bolt | An arrow that passes fire on its way sets whoever it hits on fire. If they burn already, the flames leap to one more close by. The Huntress' rain carries fire to one more per beat |
+
+- Passed-on fire never lasts longer than the fire it came from, so it always dies out.
+- The name shows where it happens, at most every 4 seconds per reaction. The very first time, a message says what it does. A tower's panel lists its reactions, and the end of a match counts them.
 
 ### 4.8 Walls and flyers
 

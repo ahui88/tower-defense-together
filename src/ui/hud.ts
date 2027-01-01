@@ -3,7 +3,7 @@
 import "./style.css";
 import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { BURN_BEAT, ENEMIES, HERO, HEROES, HERO_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type HeroId, type HeroLevel, type PathId, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type HeroId, type HeroLevel, type PathId, type ReactionData, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import { showCode, type RefusalReason, type Seat } from "../net/protocol";
 import { hasChoice, upgradeCost, type Refusal, type Sim, type Tower } from "../sim/sim";
@@ -156,6 +156,8 @@ export class Hud {
             <li>If your friend leaves, no new waves come through their gate until they're back.</li>
             <li>A Mage picks its element at level 2. Fire wears down tough enemies, ice stops them, and lightning jumps through crowds.</li>
             <li>Cannon and an ice Mage work well together: slowed enemies bunch up.</li>
+            <li>Towers react to each other, and to your friend's. In the middle you can build side by side:
+              <ul>${REACTION_IDS.map((id) => `<li><b>${REACTIONS[id].name}.</b> ${REACTIONS[id].about}.</li>`).join("")}</ul></li>
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
             <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
             <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them. Where they fly in a curve, a faint line shows the way.</li>
@@ -461,6 +463,7 @@ export class Hud {
         <dt>Range</dt><dd>${now.range / 1000}</dd>
         <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
       </dl>
+      ${reactionsOf(tower).map(([other, { name, about }]) => `<p class="reacts"><b>With ${other}: ${name}</b> <span>${about}</span></p>`).join("")}
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
       <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
     box.hidden = false;
@@ -504,17 +507,22 @@ export class Hud {
     this.toastUntil = performance.now() + seconds * 1000;
   }
 
+  /** What the message says now, or null. */
+  get message(): string | null {
+    return this.held ?? (this.toastUntil ? this.find(".toast").textContent : null);
+  }
+
   /** A little number that rises from a spot on the screen. */
-  float(text: string, x: number, y: number): void {
+  float(text: string, x: number, y: number, look = ""): void {
     if (this.floats.length > 24) return;
     const el = document.createElement("div");
-    el.className = "float";
+    el.className = `float ${look}`;
     el.textContent = text;
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
     this.root.prepend(el);
-    el.animate?.([{ opacity: 1 }, { opacity: 0, marginTop: "-34px" }], { duration: 800, easing: "ease-out" });
-    this.floats.push({ el, until: performance.now() + 780 });
+    el.animate?.([{ opacity: 1 }, { opacity: 0, marginTop: "-34px" }], { duration: look ? 1500 : 800, easing: look ? "ease-in" : "ease-out" });
+    this.floats.push({ el, until: performance.now() + (look ? 1480 : 780) });
   }
 
   /** Shows one full-screen card, or none. */
@@ -609,12 +617,26 @@ export class Hud {
     const minutes = Math.max(1, Math.round(sim.tick / TICKS_PER_SECOND / 60));
     this.set(".end h1", sim.phase === "won" ? "The core is safe!" : `The core fell in wave ${sim.wave}`);
     this.set(".end p", `${sim.kills} enemies stopped with ${sim.towers.length} towers in ${minutes} min. ` +
-      `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}`);
+      `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}` + reactionsIn(sim));
   }
+}
+
+/** What a tower does together with others, and with which. */
+function reactionsOf({ kind, path }: Tower): [string, ReactionData][] {
+  const own = kind === "mage" ? path : kind;
+  return REACTION_IDS.map((id) => REACTIONS[id]).filter(({ of }) => own !== null && of.includes(own)).map((reaction) => {
+    const other = reaction.of.find((it) => it !== own)!;
+    return [other in TOWERS ? TOWERS[other as TowerKind].name : pathOf("mage", other as PathId)!.name, reaction];
+  });
 }
 
 /** All the damage of one fire, from first to last. */
 const perBurn = (stats: { burn: number; burnTicks: number }) => (stats.burn * stats.burnTicks) / BURN_BEAT;
+
+function reactionsIn(sim: Sim): string {
+  const seen = REACTION_IDS.filter((id) => sim.reactions[id] > 0);
+  return seen.length === 0 ? "" : ` Your towers reacted: ${seen.map((id) => `${REACTIONS[id].name} ${sim.reactions[id]}×`).join(", ")}.`;
+}
 
 function describeWave(wave: number): string {
   return WAVES[wave - 1]!.map((g) => (g.kind === "boss" ? "a Warlord" : `${g.count} ${ENEMIES[g.kind].name}s`)).join(", ");

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, statsOf, type EnemyKind, type HeroId, type PathId, type TowerStats } from "../config/gameData";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, REACT, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, statsOf, type EnemyKind, type HeroId, type PathId, type ReactionId, type TowerStats } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
 import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful, withWarden, type Plan } from "../bots/bots";
-import { replay } from "./match";
+import { Match, replay } from "./match";
 import { UNREACHABLE, cellAt, cellX, cellY, traceRoute } from "./paths";
 import { Sim, footprintOf, type Command, type Enemy, type Hero, type MatchSetup } from "./sim";
 
@@ -344,6 +344,151 @@ describe("choices and spells", { timeout: 30_000 }, () => {
     expect(hurt.filter((d) => d > 0)).toHaveLength(1 + jumps + riverJumps); // Switchback is a river
     expect(hurt[0]).toBe(damage);
     for (let i = 1; i <= jumps + riverJumps; i++) expect(hurt[i]).toBe(Math.trunc((hurt[i - 1]! * 85) / 100));
+  });
+
+  describe("reactions", () => {
+    const reactions = (sim: Sim) => sim.events.filter((e) => e.type === "reaction").map((e) => e.id as ReactionId);
+    /** One shot straight into the first enemy. */
+    function hit(sim: Sim, kind: "bolt" | "cannon", from = 4000): number[] {
+      const before = sim.enemies.map((e) => ({ e, health: e.health }));
+      const { id, x, y } = sim.enemies[0]!;
+      sim.events = [];
+      (sim as unknown as { land(shot: object): void }).land({ id: 9999, kind, level: 1, path: null, isGreat: false, hero: null, target: id, fromX: x - from, fromY: y, toX: x, toY: y });
+      return before.map(({ e, health }) => health - e.health);
+    }
+
+    it("Icebreaker: a blast hurts frozen enemies twice as much", () => {
+      const sim = scene("ice", [[2000, 0], [2500, 0]]);
+      sim.enemies[0]!.frozen = 5;
+      const { damage } = statsOf("cannon", 1, null);
+      expect(hit(sim, "cannon")).toEqual([damage * 2, damage]);
+      expect(reactions(sim)).toEqual(["icebreaker"]);
+      sim.enemies[0]!.frozen = 0;
+      expect(hit(sim, "cannon")).toEqual([damage, damage]);
+      expect(reactions(sim)).toEqual([]);
+    });
+
+    it("Wildfire: a blast on a burning enemy sets everyone it hits alight", () => {
+      const sim = scene("fire", [[2000, 0], [2900, 0], [5000, 0]]);
+      hit(sim, "cannon");
+      expect(sim.enemies.map((e) => e.burnTicks)).toEqual([0, 0, 0]);
+      Object.assign(sim.enemies[0]!, { burn: 12, burnTicks: 17, spread: 1100 });
+      hit(sim, "cannon");
+      expect(sim.enemies.map((e) => [e.burn, e.burnTicks, e.spread])).toEqual([[12, 17, 1100], [12, 17, 0], [0, 0, 0]]);
+      expect(reactions(sim)).toEqual(["wildfire"]);
+      hit(sim, "cannon"); // everyone burns already
+      expect(reactions(sim)).toEqual([]);
+      // Fire that is almost out isn't worth passing on.
+      Object.assign(sim.enemies[0]!, { burn: 18, burnTicks: 1 });
+      Object.assign(sim.enemies[1]!, { burn: 0, burnTicks: 0 });
+      hit(sim, "cannon");
+      expect(reactions(sim)).toEqual([]);
+    });
+
+    it("Flaming arrows: only those that fly over burning ground", () => {
+      const sim = scene("fire", [[6000, 0]]);
+      const { x, y } = sim.enemies[0]!;
+      for (const [fx, fy, isLit] of [[x - 2000, y + 900, true], [x - 2000, y + 1100, false], [x - 5500, y, false], [x + 1500, y, false]] as const) {
+        Object.assign(sim.enemies[0]!, { burn: 0, burnTicks: 0 });
+        sim.fires = [{ id: 1, x: fx, y: fy, reach: 1000, burn: 18, ticksLeft: 20 }];
+        hit(sim, "bolt");
+        expect(reactions(sim), `${fx - x} ${fy - y}`).toEqual(isLit ? ["flaming"] : []);
+        expect(sim.enemies[0]!.burn).toBe(isLit ? 18 : 0);
+      }
+    });
+
+    it("Flaming arrows: past a burning enemy too, for no longer than it burns itself", () => {
+      const sim = scene("fire", [[6000, 0], [4000, 900], [4000, 2000]]);
+      Object.assign(sim.enemies[2]!, { burn: 12, burnTicks: 19 });
+      hit(sim, "bolt");
+      expect(sim.enemies[0]!.burnTicks).toBe(0);
+      Object.assign(sim.enemies[1]!, { burn: 6, burnTicks: 19 });
+      hit(sim, "bolt");
+      expect([sim.enemies[0]!.burn, sim.enemies[0]!.burnTicks]).toEqual([6, 19]);
+      hit(sim, "bolt"); // it burns already, and no one is close
+      expect(reactions(sim)).toEqual([]);
+      const { x, y } = sim.enemies[0]!;
+      Object.assign(sim.enemies[2]!, { x: x + 1400, y, burn: 0, burnTicks: 0 });
+      hit(sim, "bolt"); // now someone is
+      expect(reactions(sim)).toEqual(["flaming"]);
+      expect([sim.enemies[2]!.burn, sim.enemies[2]!.burnTicks]).toEqual([6, 19]);
+    });
+
+    it("Flaming arrows: the Huntress' rain carries fire to one more per beat", () => {
+      const sim = scene("fire", [[2000, 0], [2400, 0], [2800, 0], [9000, 0]]);
+      const { x, y } = sim.enemies[0]!;
+      const beat = () => {
+        sim.rains = [{ x, y, reach: 2000, damage: 1, ticksLeft: HERO.rainBeat }] as Sim["rains"];
+        sim.events = [];
+        suffer(sim, HERO.rainBeat);
+        return [reactions(sim).length, sim.enemies.filter((e) => e.burnTicks > 0).length];
+      };
+      expect(beat()).toEqual([0, 0]);
+      Object.assign(sim.enemies[0]!, { burn: 6, burnTicks: 60 });
+      expect(beat()).toEqual([1, 2]);
+      expect(beat()).toEqual([1, 3]);
+      expect(beat()).toEqual([0, 3]);
+    });
+
+    it("Cold current: lightning jumps farther, and more often, between chilled enemies", () => {
+      const { jumps, riverJumps } = statsOf("mage", 2, "storm");
+      const go = (gap: number, isCold: (i: number) => boolean) => {
+        const sim = scene("storm", Array.from({ length: 8 }, (_, i): [number, number] => [1000 + i * gap, 0]), 1000, 2);
+        sim.enemies.forEach((e, i) => Object.assign(e, { incoming: i ? 1000 : 0, slowTicks: isCold(i) ? 99 : 0 }));
+        return [salvo(sim).filter((d) => d > 0).length, sim.reactions.current];
+      };
+      expect(riverJumps).toBe(0);
+      expect(go(1000, () => false)).toEqual([1 + jumps, 0]);
+      expect(go(1000, () => true)).toEqual([1 + jumps + REACT.currentJumps, 1]);
+      expect(go(3000, () => false)).toEqual([1, 0]);
+      expect(go(3000, (i) => i < 2)).toEqual([2, 1]); // only as far as the cold goes
+      expect(go(3000, () => true)).toEqual([1 + jumps + REACT.currentJumps, 1]);
+    });
+
+    it("works between the towers of two friends in the middle they share", () => {
+      const pairs: [ReactionId, PathId | null, PathId | null, "mage", "mage" | "cannon" | "bolt"][] = [
+        ["icebreaker", "ice", null, "mage", "cannon"], ["wildfire", "fire", null, "mage", "cannon"],
+        ["current", "ice", "storm", "mage", "mage"], ["flaming", "fire", null, "mage", "bolt"],
+      ];
+      for (const map of ["switchback", "spiral"] as const) for (const [id, mine, theirs, a, b] of pairs) {
+        const match = new Match({ map, players: 2 });
+        const { sim } = match;
+        sim.gold.fill(1_000_000);
+        sim.lives = 1_000_000;
+        // Spots that both may build on, the ones that see most of the first player's road.
+        const way = sim.routeSpots(0);
+        const sees = (x: number, y: number) => way.filter((s) => (s.x - (x + 1) * CELL) ** 2 + (s.y - (y + 1) * CELL) ** 2 <= (4 * CELL) ** 2).length;
+        const spots = Array.from(sim.field.lane, (_, i) => [cellX(sim.field, i), cellY(sim.field, i)] as const)
+          .filter(([x, y]) => !sim.whyNotBuild(0, "mage", x, y) && !sim.whyNotBuild(1, "mage", x, y))
+          .sort((p, q) => sees(...q) - sees(...p));
+        for (let i = 0; i < 6; i++) {
+          const player = i % 2;
+          const [x, y] = spots.find(([sx, sy]) => !sim.whyNotBuild(player, "mage", sx, sy))!;
+          match.send({ type: "build", player, kind: player ? b : a, x, y });
+          match.step();
+          const tower = sim.towers.at(-1)!;
+          const path = player ? theirs : mine;
+          for (let level = 2; level <= 3; level++) {
+            match.send({ type: "upgrade", player, id: tower.id, ...(level === 2 && path ? { path } : {}) });
+            match.step();
+          }
+        }
+        for (let i = 0; i < 20 * 400 && sim.reactions[id] === 0; i++) {
+          if (!sim.whyNotCall(0)) match.send({ type: "callWave", player: 0 });
+          if (!sim.whyNotCall(1)) match.send({ type: "callWave", player: 1 });
+          match.step();
+        }
+        expect(sim.reactions[id], `${map} ${id}`).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  it("replays to the same fingerprint with every reaction in it", () => {
+    for (const [mix, ids] of [[["ice", "storm"], ["current"]], [["fire", "bolt"], ["flaming"]], [["cannon", "cannon", "fire"], ["wildfire"]]] as const) {
+      const { match } = play(thoughtful([...mix], false), { map: "switchback" });
+      for (const id of ids) expect(match.sim.reactions[id], id).toBeGreaterThan(0);
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint()).toBe(match.sim.fingerprint());
+    }
   });
 
   it("casts the great spell every fifth time", () => {

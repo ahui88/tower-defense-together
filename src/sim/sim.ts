@@ -8,8 +8,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
-  type EnemyKind, type HeroId, type HeroLevel, type PathId, type TowerKind, type TowerStats,
+  BLOW_GROWTH, BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, REACT, REACTION_IDS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
+  type EnemyKind, type HeroId, type HeroLevel, type PathId, type ReactionId, type TowerKind, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type Way, type MapId } from "../config/maps";
 import { UNREACHABLE, cellAt, cellX, cellY, centerOf, measureDistances, nextCell, spotOn, traceRoute, type Spot } from "./paths";
@@ -209,6 +209,8 @@ export type SimEvent =
   | { type: "power"; player: number; hero: HeroId; x: number; y: number; from: Point; struck: number[] }
   /** One beat of a rain of arrows. */
   | { type: "rain"; x: number; y: number; reach: number; struck: number[] }
+  /** Two kinds of towers did something together. `struck`: who felt it. */
+  | { type: "reaction"; id: ReactionId; x: number; y: number; struck: number[] }
   | { type: "roar"; id: number; x: number; y: number }
   | { type: "kill"; kind: EnemyKind; x: number; y: number; gold: number; lane: number }
   | { type: "leak"; lives: number; lane: number }
@@ -242,6 +244,8 @@ export class Sim {
   shots: Shot[] = [];
   fires: Fire[] = [];
   rains: Rain[] = [];
+  /** How often each reaction happened, for the end of the match. */
+  readonly reactions: Record<ReactionId, number> = { current: 0, icebreaker: 0, wildfire: 0, flaming: 0 };
   /** One per player, in their order. */
   readonly heroes: Hero[];
   /** Where towers and rocks keep heroes from walking. Unlike the enemies, they may leave the road. */
@@ -786,6 +790,7 @@ export class Sim {
       : stats.jumps > 0 ? this.jump(shot, target, stats)
       : stats.pierce > 0 ? this.enemies.filter((e) => e === target || isOnLine(e, shot, stats.range, stats.pierce))
       : target ? [target] : [];
+    const isBroken = this.react(shot, struck);
     this.events.push({
       type: "hit", kind: shot.kind, shot: shot.id, x: shot.toX, y: shot.toY, from: { x: shot.fromX, y: shot.fromY },
       struck: struck.map((e) => e.id), isThrough: stats.pierce > 0, path: shot.path, level: shot.level, isGreat,
@@ -796,30 +801,88 @@ export class Sim {
     let hurt = damage;
     for (const enemy of struck) {
       this.enchant(enemy, stats, isGreat);
-      this.hurt(enemy, hurt);
+      this.hurt(enemy, isBroken.includes(enemy) ? Math.trunc((hurt * REACT.icebreaker) / 100) : hurt);
       if (stats.jumps > 0 && !isGreat) hurt = Math.trunc((hurt * JUMP_KEEPS) / 100);
     }
+  }
+
+  /** What a hit does together with what other towers left behind. Returns the frozen enemies a blast breaks. */
+  private react(shot: Shot, struck: Enemy[]): Enemy[] {
+    if (shot.kind === "cannon") {
+      const heat = struck.reduce<Flame | undefined>((most, e) => hotter(most, e), undefined);
+      const fresh = struck.filter((e) => e.burnTicks === 0);
+      if (heat && fresh.length > 0) {
+        for (const enemy of fresh) ignite(enemy, heat.burn, heat.burnTicks, 0);
+        this.reacted("wildfire", shot.toX, shot.toY, fresh);
+      }
+      const frozen = struck.filter((e) => e.frozen > 0);
+      if (frozen.length > 0) this.reacted("icebreaker", shot.toX, shot.toY, frozen);
+      return frozen;
+    }
+    if (shot.kind === "bolt" && struck.length > 0) {
+      const fire = this.flameOn(shot);
+      let fresh = fire ? struck.filter((e) => e.burnTicks === 0) : [];
+      if (fire && fresh.length === 0) fresh = closestUnlit(this.enemies, shot.toX, shot.toY, REACT.flameLeap);
+      if (fire && fresh.length > 0) {
+        for (const enemy of fresh) ignite(enemy, fire.burn, fire.burnTicks, 0);
+        this.reacted("flaming", shot.toX, shot.toY, fresh);
+      }
+    }
+    return [];
+  }
+
+  private reacted(id: ReactionId, x: number, y: number, struck: Enemy[]): void {
+    this.reactions[id] += 1;
+    this.events.push({ type: "reaction", id, x, y, struck: struck.map((e) => e.id) });
+  }
+
+  /** The hottest fire on an arrow's way: burning ground, or a burning enemy it flies past or hits. */
+  flameOn(shot: Shot): Flame | undefined {
+    let hottest: Flame | undefined;
+    for (const { x, y, reach, burn, ticksLeft } of this.fires) {
+      if (isPassing(shot, x, y, reach)) hottest = hotter(hottest, { burn, burnTicks: ticksLeft });
+    }
+    for (const enemy of this.enemies) {
+      if (enemy.burnTicks > 0 && isPassing(shot, enemy.x, enemy.y, REACT.flameReach)) hottest = hotter(hottest, enemy);
+    }
+    return hottest;
   }
 
   /** Lightning: from the target to the nearest one it hasn't touched yet, and on from there. */
   private jump(shot: Shot, target: Enemy | undefined, { jumps, riverJumps, jumpRange }: TowerStats): Enemy[] {
     const struck: Enemy[] = target ? [target] : [];
     // On the fixed maps the road is a river, and everyone in it is wet.
-    const most = 1 + jumps + (this.field.isFixed ? riverJumps : 0);
+    let left = jumps + (this.field.isFixed ? riverJumps : 0) + (target ? 0 : 1);
+    let free = REACT.currentJumps;
+    const usual = struck.length + left;
+    const cold: Enemy[] = [];
+    let isFar = false;
     let [x, y] = [shot.toX, shot.toY];
-    while (struck.length < most) {
+    while (left > 0 || free > 0) {
+      const from = struck.at(-1);
+      const isCold = from !== undefined && isChilled(from);
       let next: Enemy | undefined;
-      let nearest = jumpRange * jumpRange + 1;
+      let nearest = UNREACHABLE;
       for (const enemy of this.enemies) {
         const gap = (enemy.x - x) ** 2 + (enemy.y - y) ** 2;
         if (gap >= nearest || struck.includes(enemy)) continue;
+        const isCurrent = isCold && isChilled(enemy);
+        if (!isWithin(enemy.x - x, enemy.y - y, isCurrent ? REACT.currentRange : jumpRange)) continue;
+        if (left === 0 && !isCurrent) continue;
         nearest = gap;
         next = enemy;
       }
       if (!next) break;
+      const isCurrent = isCold && isChilled(next);
+      if (isCurrent) cold.push(next);
+      if (!isWithin(next.x - x, next.y - y, jumpRange)) isFar = true;
+      if (isCurrent && free > 0) free -= 1;
+      else left -= 1;
       struck.push(next);
       [x, y] = [next.x, next.y];
     }
+    // Only when the cold really made a difference.
+    if (isFar || struck.length > usual) this.reacted("current", shot.toX, shot.toY, cold);
     return struck;
   }
 
@@ -861,6 +924,13 @@ export class Sim {
       const { x, y, reach } = rain;
       const struck = this.enemies.filter((e) => isWithin(e.x - x, e.y - y, reach));
       this.events.push({ type: "rain", x, y, reach, struck: struck.map((e) => e.id) });
+      // Each beat carries fire from someone who burns under the rain to one who doesn't.
+      const fire = struck.reduce<Flame | undefined>((most, e) => hotter(most, e), undefined);
+      const fresh = fire ? closestUnlit(struck, x, y, reach) : [];
+      if (fire && fresh[0]) {
+        ignite(fresh[0], fire.burn, fire.burnTicks, 0);
+        this.reacted("flaming", fresh[0].x, fresh[0].y, fresh);
+      }
       for (const enemy of struck) this.hurt(enemy, rain.damage);
     }
     this.rains = this.rains.filter((rain) => rain.ticksLeft > 0);
@@ -1226,7 +1296,7 @@ export class Sim {
     };
     add(this.tick);
     addText(this.phase);
-    [this.lives, this.wave, this.breakLeft, this.kills, this.nextId, ...this.gold].forEach(add);
+    [this.lives, this.wave, this.breakLeft, this.kills, this.nextId, ...this.gold, ...REACTION_IDS.map((id) => this.reactions[id])].forEach(add);
     this.away.forEach((a, i) => add((a ? 2 : 0) + (this.ready[i] ? 1 : 0)));
     for (const t of this.towers) {
       addText(t.kind);
@@ -1296,6 +1366,36 @@ export function healthInWave(kind: EnemyKind, wave: number): number {
   for (let i = 1; i < wave; i++) health = Math.trunc((health * (100 + RULES.healthGrowth)) / 100);
   return Math.trunc(health / 100);
 }
+
+interface Flame { burn: number; burnTicks: number }
+/** The fire with the most left to give. One that is almost out would do nothing. */
+const hotter = (a: Flame | undefined, b: Flame): Flame | undefined =>
+  b.burnTicks >= BURN_BEAT && (!a || b.burn * b.burnTicks > a.burn * a.burnTicks) ? { burn: b.burn, burnTicks: b.burnTicks } : a;
+
+/** The one that flames leap to: the closest who isn't burning, if there is one. */
+function closestUnlit(enemies: Enemy[], x: number, y: number, reach: number): Enemy[] {
+  let best: Enemy | undefined;
+  let nearest = UNREACHABLE;
+  for (const enemy of enemies) {
+    const gap = (enemy.x - x) ** 2 + (enemy.y - y) ** 2;
+    if (enemy.burnTicks > 0 || gap >= nearest || !isWithin(enemy.x - x, enemy.y - y, reach)) continue;
+    nearest = gap;
+    best = enemy;
+  }
+  return best ? [best] : [];
+}
+
+/** Whether a shot's straight way comes this close to a spot. Whole numbers only. */
+function isPassing({ fromX, fromY, toX, toY }: Shot, x: number, y: number, reach: number): boolean {
+  const [dx, dy, ax, ay] = [toX - fromX, toY - fromY, x - fromX, y - fromY];
+  const length = dx * dx + dy * dy;
+  const along = Math.max(0, Math.min(length, ax * dx + ay * dy));
+  const [px, py] = length === 0 ? [0, 0] : [Math.trunc((dx * along) / length), Math.trunc((dy * along) / length)];
+  return isWithin(ax - px, ay - py, reach);
+}
+
+/** Slowed or frozen. */
+const isChilled = (enemy: Enemy) => enemy.slowTicks > 0 || enemy.frozen > 0;
 
 const isWithin = (dx: number, dy: number, reach: number) => dx * dx + dy * dy <= reach * reach;
 

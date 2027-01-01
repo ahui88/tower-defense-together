@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { isOnHero, towerUnder } from "./view/pick";
-import { CELL, ENEMIES, HEROES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, statsOf, type HeroId, type PathId, type TowerKind } from "./config/gameData";
+import { CELL, ENEMIES, HEROES, REACTIONS, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, statsOf, type HeroId, type PathId, type ReactionId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -99,6 +99,7 @@ function begin(next: Match, seat: number): void {
   me = seat;
   map = next.setup.map;
   isPlaying = true;
+  lessons.length = 0;
   isPaused = false;
   endShown = false;
   selected = 0;
@@ -746,6 +747,8 @@ function afterTick(): void {
     if (event.type === "kill") {
       const at = toScreen(view, worldX(field, event.x), 1, worldZ(field, event.y));
       if (event.lane === me) hud.float(`+${event.gold}`, at.x, at.y);
+    } else if (event.type === "reaction") {
+      showReaction(event.id, event.x, event.y);
     } else if (event.type === "waveStart") {
       hud.toast(`${hasBoss(event.wave) ? "A Warlord is coming! " : ""}Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
     } else if (event.type === "waveClear") {
@@ -761,6 +764,42 @@ function afterTick(): void {
       const { seats } = session;
       hud.toast(event.to === me ? `${seats[event.from]?.name ?? "Your friend"} gave you ${event.amount} gold` : `You gave ${event.amount} gold`);
     }
+  }
+}
+
+/** Names a reaction where it happens, now and then. */
+const namedAt: Partial<Record<ReactionId, number>> = {};
+let lastName = { at: -Infinity, x: 0, y: 0 };
+function showReaction(id: ReactionId, x: number, y: number): void {
+  const now = performance.now();
+  if (now - (namedAt[id] ?? -Infinity) < 4000) return;
+  namedAt[id] = now;
+  const at = toScreen(view, worldX(match.sim.field, x), 2, worldZ(match.sim.field, y));
+  // Two at the same moment stand above each other.
+  if (now - lastName.at < 400 && Math.abs(at.x - lastName.x) < 120 && Math.abs(at.y - lastName.y) < 18) at.y = lastName.y - 20;
+  lastName = { at: now, x: at.x, y: at.y };
+  hud.float(REACTIONS[id].name, at.x, at.y, `reaction ${id}`);
+  if (!knownReactions.has(id) && !lessons.includes(id)) lessons.push(id);
+}
+
+/** The first time ever, a message also says what a reaction does. It waits for other messages, and counts only once it could be read. */
+const knownReactions = new Set(memory.read("reactions").split(","));
+const lessons: ReactionId[] = [];
+let lessonSince: number | null = null;
+function teach(): void {
+  const id = lessons[0];
+  if (!id) return;
+  const text = `${REACTIONS[id].name}! ${REACTIONS[id].about}`;
+  const now = performance.now();
+  if (hud.message === text) {
+    if (lessonSince === null || now - lessonSince < 2500) return;
+    knownReactions.add(id);
+    memory.write("reactions", [...knownReactions].filter(Boolean).join());
+    lessons.shift();
+    lessonSince = null;
+  } else if (hud.message === null) {
+    hud.toast(text, 5);
+    lessonSince = now;
   }
 }
 
@@ -848,6 +887,7 @@ function frame(now: number): void {
   if (isPlaying && !isPaused) moveCamera(seconds);
   if (isAiming && (sim.isOver || (sim.whyNotPower(me) !== null))) stopAiming(); // the wave ended, or the hero fell
   updateGhost();
+  teach();
   updateHud();
   stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected, pending, me,
     isAiming && target && !isPaused ? { ...target, reach: myHero().power.reach / CELL, isAllowed: sim.whyNotPower(me, target) === null } : null);

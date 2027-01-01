@@ -435,12 +435,25 @@ export class Stage {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         if (this.hasModels) this.spells.strike([new Vector3(...this.shrine.spot).addInPlaceFromFloats(0, 1.4, 0), new Vector3(x, this.low + 0.4, z)], 2.4, true);
         this.explode(event.x, event.y, 1.5, false);
+      } else if (event.type === "reaction") {
+        if (this.hasModels) this.showReaction(event);
       } else if (event.type === "roar") {
         const [x, z] = [worldX(this.field, event.x), worldZ(this.field, event.y)];
         this.effects.push({ kind: "roar", x, z, y: this.low, age: 0, reach: ROAR.reach / CELL });
       } else if (event.type === "leak") {
         this.coreHurt = 1;
       }
+    }
+  }
+
+  /** A short extra on top of the hit itself, on a few enemies at most. */
+  private showReaction({ id, struck }: SimEvent & { type: "reaction" }): void {
+    for (const enemy of struck.slice(0, 5)) {
+      const spot = this.enemies.spotOf(enemy);
+      if (!spot) continue;
+      if (id === "icebreaker") this.spells.burst(spot.x, spot.y, spot.z);
+      else if (id === "current") this.spells.landIce(spot.x, spot.y, spot.z, 0.5);
+      else this.spells.landFire(spot.x, spot.y + 0.5, spot.z, id === "wildfire" ? 2 : 1);
     }
   }
 
@@ -839,7 +852,9 @@ export class Stage {
     const spot = target && this.enemies.spotOf(target.id);
     const isUp = target && ENEMIES[target.kind].flies;
     const high = shot.path === "pierce" && !isUp ? this.pierceHeight : (isUp && spot ? spot.y : this.low) + (target ? this.enemies.chestOf(target.kind) : 0.2);
-    this.arrows.drawShot(shot, t, this.startOf(sim, shot), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
+    const at = this.arrows.drawShot(shot, t, this.startOf(sim, shot), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
+    // It catches fire on the way, so not straight from the bow.
+    if (at && t > 0.35 && sim.flameOn(shot)) this.spells.flame(at.x, at.y - 0.12, at.z, 0.5, shot.id);
   }
 
   private drawSpell(sim: Sim, shot: Shot, t: number): void {

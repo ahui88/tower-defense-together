@@ -169,7 +169,7 @@ export class Spells {
 
   // ── Building blocks ───────────────────────────────────────────────────────
 
-  private flame(x: number, y: number, z: number, size: number, seed: number, isLow = false): void {
+  flame(x: number, y: number, z: number, size: number, seed: number, isLow = false): void {
     if (this.used.flames++ < MOST.flames) this.towers.glows.push({ x, y, z, isMagic: false, isFlame: true, seed, size, isLow, glare: 0.6 } satisfies Glow);
   }
 

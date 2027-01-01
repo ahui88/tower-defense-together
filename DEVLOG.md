@@ -4,6 +4,29 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-31: Towers that react to each other
+
+**Asked (Anthony):** always something to do, strategy, and endless combinations. This is the second step, after the heroes.
+
+**Built**
+- Four reactions: Cold current, Icebreaker, Wildfire and Flaming arrows. They also work between friends' towers and with the Huntress' and the Runekeeper's shots.
+- Names over the enemies, a message the first time, lines in the tower panel, and a count at the end.
+
+**Measured with scripted players**
+- In the first version two of the four never happened in 39 matches: freezing and burning ground came too late. Flaming arrows now also take fire from burning enemies.
+- Even then, one Fire mage and three Bolts hardly ever did it, because everyone shoots the leader, who burns already. Now the arrow passes the flames on to the next one.
+- In 320 matches with five mixes, 299 were won, against 293 without reactions. So they help a little, and no mix became a sure win.
+- Scripted friends never build near each other, so a test places their towers in the shared middle on purpose.
+
+**Found by the separate QA pass, fixed**
+- Messages wiped each other, so an explanation could be lost for good. It now waits for its turn and counts only once it could be read.
+- Two names at one spot, a tall tower panel on phones, nearly burnt-out fire that was still passed on, and a Huntress' rain that lit everyone at once.
+
+**Learned (concepts)**
+- *Test for "does it ever happen", not only "is it correct":* every rule passed its test while two of them were invisible in play.
+
+---
+
 ## 2026-12-31: Four heroes, each with a power you aim
 
 **Asked (Anthony):** choose a hero from the start, four of them, and always something to do. He picked Warden, Huntress, Runekeeper and Captain.

@@ -60,6 +60,9 @@ async def main():
         check("only Ben chose Easy", await a.evaluate("game.sim.setup.easy.join()") == "false,true" == await b.evaluate("game.sim.setup.easy.join()"))
         check("both are in, on different sides", [await a.evaluate("game.me"), await b.evaluate("game.me")] == [0, 1])
 
+        async def until(q, what):  # a slow computer may take a few seconds; the check after it decides
+            try: await q.wait_for_function(what, timeout=15000)
+            except Exception: pass
         async def build(q, key, x, y):
             await q.keyboard.press(key)
             s = await q.evaluate(f"game.screenOf({x + 1}, {y + 1})")
@@ -69,12 +72,13 @@ async def main():
         await a.wait_for_timeout(500)
         ta, tb = await a.evaluate(towers), await b.evaluate(towers)
         check("both see both towers, and lanes are private", ta == tb and len(ta.split()) == 2, ta)
-        await b.click(".give"); await a.wait_for_timeout(700)
+        await b.click(".give")
+        await until(a, "game.sim.gold[0] === 205")
         check("gold can be given", await a.evaluate("game.sim.gold[0]") == 205, await a.evaluate("game.sim.gold.join()"))
         await a.keyboard.press("Space"); await a.wait_for_timeout(700)
         check("one player alone doesn't start the wave", await a.evaluate("game.sim.wave") == 0, await a.text_content(".call"))
         await b.screenshot(path=f"{OUT}/d2-ready.png")
-        await b.keyboard.press("Space"); await a.wait_for_timeout(1000)
+        await b.keyboard.press("Space"); await until(a, "game.sim.wave === 1")
         check("both together do", await a.evaluate("game.sim.wave") == 1)
         await b.keyboard.press("c")
         at = await b.evaluate("game.screenOf(10, 12)")

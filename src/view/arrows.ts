@@ -114,12 +114,12 @@ export class Arrows {
   }
 
   /** @param t how far along it is, 0 to 1 */
-  drawShot(shot: Pick<Shot, "id" | "path">, t: number, from: Vector3, to: Vector3): void {
+  drawShot(shot: Pick<Shot, "id" | "path">, t: number, from: Vector3, to: Vector3): Vector3 | undefined {
     const { id, path } = shot;
     const style = STYLES[path === "pierce" || path === "volley" ? path : "single"];
     // The archers of a volley don't let go at quite the same moment, but their arrows land together.
     const late = path === "volley" ? chance(id) * 0.3 : 0;
-    if (t < late) return;
+    if (t < late) return undefined;
     const now = (t - late) / (1 - late);
     const way = to.subtract(from);
     const reach = Math.max(0.01, way.length());
@@ -135,6 +135,7 @@ export class Arrows {
     arrow.rotation.set(pitch + quiver * 0.5, Math.atan2(way.x, way.z) + quiver, flown * style.spin * Math.PI * 2);
     arrow.scaling.set(this.thick, this.thick, 1 + (this.thick - 1) * 0.3);
     this.drawWake(at, now, Math.min(1, (style.wake * this.strong) / reach), style, path === "pierce");
+    return arrow.position;
   }
 
   /** The heavy arrow after its first victim: on in a straight line, slowly falling. */

@@ -233,6 +233,38 @@ export const BURN_BEAT = seconds(0.5);
 export const FIRM_TICKS = seconds(5);
 export const SHATTER_REACH = cells(1.5);
 
+// ── Reactions ────────────────────────────────────────────────────────────────
+
+/** What towers of two kinds do together, whoever they belong to. Heroes' shots count as the tower's they look like. */
+export type ReactionId = "current" | "icebreaker" | "wildfire" | "flaming";
+export const REACTION_IDS: ReactionId[] = ["current", "icebreaker", "wildfire", "flaming"];
+
+export interface ReactionData {
+  name: string;
+  about: string;
+  /** The two that make it, as kinds or paths of towers. */
+  of: [TowerKind | PathId, TowerKind | PathId];
+}
+
+export const REACTIONS: Record<ReactionId, ReactionData> = {
+  current: { name: "Cold current", about: "Lightning jumps farther and more often between chilled enemies", of: ["ice", "storm"] },
+  icebreaker: { name: "Icebreaker", about: "Cannon blasts hurt frozen enemies twice as much. Ice freezes from level 3", of: ["ice", "cannon"] },
+  wildfire: { name: "Wildfire", about: "A Cannon blast on a burning enemy sets everyone it hits on fire", of: ["fire", "cannon"] },
+  flaming: { name: "Flaming arrows", about: "Arrows that meet fire on their way, or hit a burning enemy, pass the flames on to another", of: ["fire", "bolt"] },
+};
+
+export const REACT = {
+  /** Between two chilled enemies: how far lightning jumps, and how many of those jumps are free. */
+  currentRange: cells(3.5),
+  currentJumps: 2,
+  /** Percent of a blast's damage to whoever is frozen. */
+  icebreaker: 200,
+  /** How close to a burning enemy an arrow has to fly. */
+  flameReach: cells(1),
+  /** How far the flames leap from someone who burns already to one who does not. */
+  flameLeap: cells(1.5),
+};
+
 export type EnemyKind = "walker" | "runner" | "brute" | "flyer" | "boss";
 
 export interface EnemyData {
