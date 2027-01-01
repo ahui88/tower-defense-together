@@ -830,7 +830,10 @@ function afterTick(): void {
         hud.float("Thrown off!", at.x, at.y, "reaction freed");
       }
     } else if (event.type === "lesson") {
-      news.unshift({ text: `The Warlord has watched you. In wave ${LESSON.strikes} his army comes in ${GEAR[event.craft].name}. ${GEAR[event.craft].about}`, seconds: 7 });
+      const { name, about } = GEAR[event.craft];
+      news.unshift({ seconds: 7, text: event.instead
+        ? `The Warlord looked again and changed his mind. In wave ${LESSON.strikes} his army comes in ${name}, not ${GEAR[event.instead].name}. ${about}`
+        : `The Warlord has watched you. In wave ${LESSON.strikes} his army comes in ${name}. ${about}. He will look once more, and nobody knows when` });
     } else if (event.type === "escape") {
       if (event.lane === me) hud.toast("The Treasure hound got away with its gold");
     } else if (event.type === "waveStart") {
@@ -880,7 +883,8 @@ function tellNews(): void {
   if (!next) return;
   const now = performance.now();
   if (hud.message === next.text) {
-    if (newsSince === null || now - newsSince < 2500) return;
+    // Long messages need longer. Whoever is interrupted before that is told again.
+    if (newsSince === null || now - newsSince < next.seconds * 700) return;
     next.isRead?.();
     news.shift();
     newsSince = null;

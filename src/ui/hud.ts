@@ -184,7 +184,7 @@ export class Hud {
             <li>Your hero guards a spot. Select them, then pick a place on the map to send them there. They start at your crystal, and that's where they stand up again after a fall.</li>
             <li>Train your hero with gold. Everyone who gets past your hero and your towers costs lives.</li>
             <li>From wave ${SABOTAGE.from} on, saboteurs can hide in any wave. They leave the road, climb a tower near it and keep it from shooting for ${SABOTAGE.least / TICKS_PER_SECOND} to ${SABOTAGE.most / TICKS_PER_SECOND} seconds. Nobody knows when they come or how many, and your most valuable towers are in the most danger. Your hero throws them off and comes back: click the sign over the tower. A hero who already stands beside it does it at once.</li>
-            <li>The Warlord's scouts watch how you fight in waves ${LESSON.from} to ${LESSON.until}. In wave ${LESSON.strikes} he comes back with an army that is ready for whatever hurt it most, so don't rely on one kind of tower. Or fool him.</li>
+            <li>The Warlord's scouts watch how you fight in waves ${LESSON.from} to ${LESSON.until}. In wave ${LESSON.strikes} he comes back with an army that is ready for whatever hurt it most, so don't rely on one kind of tower. Or fool him, but not for too short a time: in one secret wave from ${LESSON.again[0]} to ${LESSON.again.at(-1)} he looks again, and can change his mind.</li>
             <li>With weather on, the signs under the wave show what's coming. Click them to read what it does.</li>
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
@@ -340,7 +340,7 @@ export class Hud {
     const raids = sim.wave >= RULES.waves && !sim.enemiesLeft ? [] : [sim.wave < SABOTAGE.from ? `Saboteurs from wave ${SABOTAGE.from}` : "Saboteurs any time"];
     this.set(".wave .soon", [...[["Flyers", hasFlyers], ["Warlord", hasBoss]].flatMap(([name, has]) => {
       const at = nextWith(has as (wave: number) => boolean, sim.wave);
-      const gear = has === hasBoss && at === LESSON.strikes && sim.lesson ? `, ${GEAR[sim.lesson].name}` : "";
+      const gear = has === hasBoss && at === LESSON.strikes && sim.lesson ? `, ${GEAR[sim.lesson].name}${sim.isLessonFinal ? "" : " so far"}` : "";
       return at ? [`${name as string} ${at === sim.wave + 1 ? "next" : `in ${at - sim.wave}`}${gear}`] : [];
     }), ...raids].join(" · "));
     this.showForecast(sim);
@@ -554,7 +554,7 @@ export class Hud {
     const canPay = sim.gold[me]! >= cost;
     const isMine = tower.owner === me;
     // Rebuild only on a change, or a click could land on a button that was just replaced.
-    const key = [tower.id, tower.level, refund, canPay, sim.relics[tower.owner]!.length, sim.lesson, sim.weather].join();
+    const key = [tower.id, tower.level, refund, canPay, sim.relics[tower.owner]!.length, sim.lesson, sim.isLessonFinal, sim.weather].join();
     if (key === this.shownTower) return;
     this.shownTower = key;
     const level = `${tower.id} ${tower.level}`;
@@ -595,7 +595,7 @@ export class Hud {
         <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
         ${isMine && !isMax ? `<dt>Sells for</dt><dd>${worth}% <span class="down">→ ${then}%</span></dd>` : ""}
       </dl>
-      ${sim.lesson && sim.lesson === craftOfTower(tower) ? `<p class="reacts warn"><b>Wave ${LESSON.strikes}: ${GEAR[sim.lesson].name}</b> <span>${GEAR[sim.lesson].about}</span></p>` : ""}
+      ${sim.lesson && sim.lesson === craftOfTower(tower) ? `<p class="reacts warn"><b>Wave ${LESSON.strikes}${sim.isLessonFinal ? "" : ", so far"}: ${GEAR[sim.lesson].name}</b> <span>${GEAR[sim.lesson].about}</span></p>` : ""}
       ${reactionsOf(tower).map(([other, { name, about }]) => `<p class="reacts"><b>With ${other}: ${name}</b> <span>${about}</span></p>`).join("")}
       ${sim.relics[tower.owner]!.filter((id) => RELICS[id].suits.some((it) => it === tower.kind || it === tower.path)).map((id) => `<p class="reacts"><b>Relic: ${RELICS[id].name}</b> <span>${RELICS[id].about}</span></p>`).join("")}
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}

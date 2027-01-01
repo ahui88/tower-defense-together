@@ -104,7 +104,7 @@ async def main():
             await page.evaluate(ON, "sim.lesson !== null")
             check(f"he learns {craft}", await page.evaluate("game.sim.lesson") == craft)
             await page.wait_for_timeout(300)
-            check("the board says so", "Warlord in" in await page.text_content(".wave .soon"), await page.text_content(".wave .soon"))
+            check("the board says so", "so far" in await page.text_content(".wave .soon"), await page.text_content(".wave .soon"))
             if craft == "fire":
                 await page.evaluate("game.sim.offers[0] = []")
                 spot = await page.evaluate("game.screenOf(10, 9)"); await page.mouse.click(spot["x"], spot["y"] - 8)
@@ -129,6 +129,24 @@ async def main():
                 await page.wait_for_selector(".offer:not([hidden])"); await page.wait_for_timeout(700); await page.keyboard.press("1")
             await page.wait_for_function("document.querySelector('.toast').textContent.includes('wet cloaks')", timeout=30000)
             check(f"the message isn't lost, {'with the next wave called early' if early else 'after choosing a relic'}", True, await page.text_content(".toast"))
+            await page.close()
+
+        # ── He looks again, on a wide screen and on a phone
+        for width, height in ((1100, 680), (390, 700)):
+            page = await new(width, height)
+            await start(page, False); await page.click(".alone")
+            await page.evaluate(BUILD, [["mage", 9, 8, 3, "fire"], ["mage", 12, 8, 3, "fire"]])
+            await page.evaluate("game.sim.wave"); await page.evaluate(ON, "sim.lesson !== null && sim.isBetweenWaves")
+            await page.evaluate("(() => { const { sim, match } = game; for (const t of [...sim.towers]) match.send({ type: 'sell', player: 0, id: t.id }); match.step(); })()")
+            await page.evaluate(BUILD, [["bolt", 9, 8, 3, None], ["bolt", 12, 8, 3, None], ["bolt", 9, 12, 3, None]])
+            await page.evaluate(ON, "sim.wave === sim.secondLook && !sim.isBetweenWaves && sim.enemies.length > 4"); await page.wait_for_timeout(200)
+            check("nothing gives away that he is looking", "wet cloaks so far" in await page.text_content(".wave .soon"), await page.text_content(".wave .soon"))
+            # In one go, so the clock can't end the wave in between.
+            await page.evaluate("(() => { (" + ON + ")('sim.enemiesLeft === 1 && sim.enemies.length === 1'); const { sim } = game; sim.offers[0] = []; sim.owed[0] = 0; sim.enemies.slice().forEach((e) => sim.hurt(e, 1e9)); })()")
+            await page.wait_for_function("document.querySelector('.toast').textContent.includes('changed his mind')", timeout=30000)
+            check("the message says he changed his mind", True, await page.text_content(".toast"))
+            check("and the board follows", "tower shields" in await page.text_content(".wave .soon") and "so far" not in await page.text_content(".wave .soon"), await page.text_content(".wave .soon"))
+            await page.wait_for_timeout(300); await page.screenshot(path=f"{OUT}/a-{width}.png")
             await page.close()
 
         # ── Phones

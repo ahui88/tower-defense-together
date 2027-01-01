@@ -430,10 +430,12 @@ export const SABOTAGE = {
 export type Craft = "bolt" | "cannon" | "fire" | "ice" | "storm";
 export const CRAFTS: Craft[] = ["bolt", "cannon", "fire", "ice", "storm"];
 
-/** He watches these waves, and longer if nothing hurts. In another, his army is ready for whatever hurt it most. */
+/** He watches these waves, and longer if nothing hurts. In `strikes`, his army is ready for whatever hurt it most. */
 export const LESSON = {
   from: 3,
   until: 5,
+  /** Later he looks once more, in one of these waves. The dice pick it, and nobody is told which. */
+  again: [6, 7, 8, 9],
   strikes: 10,
   /** Percent of the slowing that still works, where ice was the strongest. It can't freeze them either. */
   slowing: 50,

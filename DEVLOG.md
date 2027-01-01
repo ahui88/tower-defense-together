@@ -4,6 +4,29 @@ Newest entries at the top.
 
 ---
 
+## 2027-01-01: The Warlord looks again
+
+**Asked (Anthony):** can the Warlord roll dice too? He said yes to a secret second look.
+
+**Built**
+- After waves 3 to 5 he looks once more, in one secret wave from 6 to 9. If something else hurt his army most, it changes its gear and you are told.
+- The board and the tower's panel say "so far" until nothing can change any more.
+- Calling wave 10 early doesn't get around it.
+- Long messages now stay long enough to read. A short one such as "The Warden stands again" used to push them away after 2.5 seconds.
+
+**Measured with scripted players**
+- Hiding the best towers only in waves 3 to 5 won 192 of 192 matches. Now it wins 97.
+- Honest players notice nothing: mixes win 189 of 192 (185 before), Bolt players who switch 81 (77 before). Complete beginners on Easy still win all 144.
+- The first idea, three secret waves from 3 to 8, would have hurt honest players instead: they heard too late to switch.
+
+**Left open:** whoever hides until wave 9 is over still fools him, for about 130 to 160 gold. In about 1 match in 6, players who switch to one new kind of tower are caught a second time, more than half of them only in wave 9 or after it.
+
+**Learned (concepts)**
+- *Test the idea before you recommend it.* The first version sounded right and was wrong in both directions.
+- *Shared luck.* 96 matches over the same 16 seeds looked like a big drop. With 96 different seeds it was gone.
+
+---
+
 ## 2027-01-01: Towers lose worth, and saboteurs roll dice
 
 **Asked (Anthony):** selling should be at a discount, with the full price only at level 1, like depreciation. Saboteurs should be more random.

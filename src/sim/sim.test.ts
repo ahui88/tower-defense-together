@@ -1501,7 +1501,60 @@ describe("the Warlord learns", { timeout: 60_000 }, () => {
     for (let i = 0; i < 3000 && !sim.lesson; i++) sim.step();
     expect(sim.lesson).toBe("bolt");
   });
+
+  /** Arrows in every wave but these, which get fire. Nobody gets through, and waves are cleared by hand. */
+  function shown(seed: number, fiery: (wave: number) => boolean, until: number = LESSON.strikes) {
+    const sim = new Sim({ map: "switchback", players: 1, seed });
+    const inside = sim as unknown as { hurt(e: Enemy, damage: number, craft?: string): void; secondLook: number };
+    const news: { wave: number; craft: string; instead: string | null }[] = [];
+    while (sim.wave < until) {
+      sim.lives = 1e9;
+      sim.step(sim.whyNotCall(0) || !sim.isBetweenWaves ? [] : [{ type: "callWave", player: 0 }]);
+      for (const e of [...sim.enemies]) inside.hurt(e, 1e9, fiery(e.wave) ? "fire" : "bolt");
+      for (const { enemy } of [...(sim as unknown as { climbers: { enemy: Enemy }[] }).climbers]) inside.hurt(enemy, 1e9, "bolt");
+      for (const e of sim.events) if (e.type === "lesson") news.push({ wave: sim.wave, craft: e.craft, instead: e.instead });
+    }
+    return { sim, news, secret: inside.secondLook };
+  }
+
+  it("looks again in a secret wave, and changes his mind only then", () => {
+    const secrets = new Set<number>();
+    for (let seed = 1; seed < 25; seed++) {
+      const { sim, news, secret } = shown(seed, (wave) => wave > LESSON.until);
+      secrets.add(secret);
+      expect(news).toEqual([{ wave: LESSON.until, craft: "bolt", instead: null }, { wave: secret, craft: "fire", instead: "bolt" }]);
+      expect(sim.lesson).toBe("fire");
+    }
+    expect([...secrets].sort()).toEqual(LESSON.again);
+  });
+
+  it("says nothing when he sees the same again, and doesn't give away when he looked", () => {
+    for (let seed = 1; seed < 9; seed++) {
+      const { sim, news, secret } = shown(seed, (wave) => wave > LESSON.until && wave !== secretOf(seed), LESSON.strikes - 1);
+      expect(secret).toBe(secretOf(seed));
+      expect(news).toEqual([{ wave: LESSON.until, craft: "bolt", instead: null }]);
+      expect(sim.isLessonFinal).toBe(false);
+      expect(shown(seed, (wave) => wave > LESSON.until && wave !== secret).sim.isLessonFinal).toBe(true);
+    }
+  });
+
+  it("can't be dodged by calling his wave early", () => {
+    const seed = [...Array(50).keys()].find((n) => secretOf(n) === LESSON.strikes - 1)!;
+    const sim = new Sim({ map: "switchback", players: 1, seed });
+    const inside = sim as unknown as { hurt(e: Enemy, damage: number, craft?: string): void };
+    while (sim.wave < LESSON.strikes) {
+      sim.lives = 1e9;
+      const isLast = sim.wave === LESSON.strikes - 1;
+      sim.step(sim.whyNotCall(0) || (!isLast && !sim.isBetweenWaves) ? [] : [{ type: "callWave", player: 0 }]);
+      // One of wave 9 stays alive the whole time.
+      for (const e of isLast ? sim.enemies.slice(1) : [...sim.enemies]) inside.hurt(e, 1e9, isLast ? "fire" : "bolt");
+    }
+    expect(sim.enemies.some((e) => e.wave === LESSON.strikes - 1)).toBe(true);
+    expect(sim.lesson).toBe("fire");
+  });
 });
+
+const secretOf = (seed: number) => (new Sim({ map: "switchback", players: 1, seed }) as unknown as { secondLook: number }).secondLook;
 
 describe("weather", () => {
   it("is off unless asked for, and then the same for the same seed", () => {

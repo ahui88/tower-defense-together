@@ -42,7 +42,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Heroes, Warlords and interest | One of four heroes per player, with a power you aim. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 | **Decided** 2026-12-31 (Anthony) |
 | Tower reactions | Four pairs of towers do something extra together, also between friends. See 4.7b | **Decided** 2026-12-31 (Anthony) |
 | Relics | After waves 2, 5 and 8 you choose one of three lasting bonuses, out of 12. See 4.7c | **Decided** 2026-12-31 (Anthony) |
-| The Warlord learns, saboteurs | His last army is ready for your strongest tower. Saboteurs silence your towers until a hero comes. See 4.7d | **Decided** 2026-12-31 (Anthony); dice for saboteurs 2027-01-01 (Anthony) |
+| The Warlord learns, saboteurs | His last army is ready for your strongest tower, and he looks again in a secret wave. Saboteurs silence your towers until a hero comes. See 4.7d | **Decided** 2026-12-31 (Anthony); dice for saboteurs 2027-01-01 (Anthony) |
 | Selling | Full price only at level 1, less with every level. See "Selling" in 5 | **Decided** 2027-01-01 (Anthony) |
 | Weather | Each wave's weather helps some towers and hurts others. On or off before each match. See 4.7e | **Decided** 2026-12-31 (Anthony) |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
@@ -194,7 +194,9 @@ _Decided 2026-12-31 (Anthony)._
 
 - **The Warlord's scouts watch waves 3 to 5.** Whatever hurt them most, his army in wave 10 is ready for. If nothing hurt it, he keeps watching. In co-op both players' towers count together. You are told at once, the board repeats it, the army wears it, and the panel of those towers warns you. Fooling him on purpose is allowed.
 - **Why:** Fire mages alone won nearly every match, so the best plan never had to change. Now one kind of tower alone wins about one match in four with scripted players, a mix wins nine in ten, and starting with one kind and adapting wins more than eight in ten. On Easy the army is only half as well prepared.
-- **Fooling him has a price, but a small one.** A player can swap the whole army for waves 3 to 5 and back. Anthony allows that (2027-01-01), at a loss: see "Selling" below. It costs about 60 gold in a scripted match and still wins, because most towers are level 1 by then and level 1 sells for the full price.
+- **He looks again** (decided 2027-01-01 by Anthony). The dice pick one wave from 6 to 9, and nobody is told which. If something else hurt his army most in that wave, he changes his mind and you are told at once. If not, nothing happens, and nobody learns that he looked. Until wave 9 is over, the board says "so far".
+- **Fooling him has a price.** Hiding your best towers only in waves 3 to 5 used to win every match; now it wins about half. Hiding them through wave 9 still fools him, and costs about 130 to 160 gold in lost worth, see "Selling" below. Anthony allows that.
+- **Why one look and not three secret waves from 3 to 8:** honest players then heard too late to switch, and won 29 to 36 of 64 matches instead of 46.
 
 | He saw | They wear | What still gets through |
 |---|---|---|

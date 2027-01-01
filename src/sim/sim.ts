@@ -256,8 +256,8 @@ export type SimEvent =
   | { type: "sabotage"; tower: number; owner: number }
   /** And is off again. `isThrown`: a hero did it. */
   | { type: "freed"; tower: number; isThrown: boolean; enemy: number; x: number; y: number }
-  /** The Warlord has seen enough. */
-  | { type: "lesson"; craft: Craft }
+  /** The Warlord has seen enough, or has looked again and changed his mind. */
+  | { type: "lesson"; craft: Craft; instead: Craft | null }
   /** The treasure got away. */
   | { type: "escape"; lane: number }
   | { type: "gift"; from: number; to: number; amount: number }
@@ -293,6 +293,11 @@ export class Sim {
   climbers: Climber[] = [];
   /** What hurt the enemies in the wave the Warlord watched, and what he made of it. */
   private readonly seen: Record<Craft, number> = { bolt: 0, cannon: 0, fire: 0, ice: 0, storm: 0 };
+  /** The same for the one wave in which he looks again. Which one is a secret, and so is that he looked and learned nothing new. */
+  private readonly seenAgain: Record<Craft, number> = { bolt: 0, cannon: 0, fire: 0, ice: 0, storm: 0 };
+  private readonly secondLook: number;
+  private hasLookedAgain = false;
+  private hasChangedHisMind = false;
   lesson: Craft | null = null;
   /** Nothing hurt them so far, so he watches on. */
   private isStillWatching = false;
@@ -344,6 +349,7 @@ export class Sim {
     this.luck = (setup.seed ?? 0) >>> 0;
     this.forecast = this.drawWeather(setup.weather === true);
     this.raids = this.dealRaids();
+    this.secondLook = LESSON.again[this.roll(LESSON.again.length)]!;
     this.ready = this.gold.map(() => false);
     this.taken = new Uint8Array(field.ground.length);
     this.blocked = field.ground.map((g) => (g === ROCK || (field.isFixed && g !== ROAD) ? 1 : 0));
@@ -842,8 +848,36 @@ export class Sim {
     const length = groups.reduce((sum, g) => sum + lengthOf(g), 0);
     const raid = Array.from({ length: this.raids[this.wave - SABOTAGE.from] ?? 0 }, () => Math.trunc(length / 10) + this.roll(Math.trunc((length * 9) / 10))).sort((a, b) => a - b);
     const left = (groups.reduce((sum, g) => sum + g.count, 0) + raid.length) * open.filter(Boolean).length;
+    // Calling his wave early doesn't keep him from what the last one showed.
+    if (this.wave === LESSON.strikes) for (const { wave } of this.active) this.hearScouts(wave);
     this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, age: 0, raid, hasRaided: false, left, open });
     this.events.push({ type: "waveStart", wave: this.wave, bonus });
+  }
+
+  /** What the Warlord's scouts tell him about a wave that is over. */
+  private hearScouts(wave: number): void {
+    const strongest = (seen: Record<Craft, number>) => {
+      const most = Math.max(...CRAFTS.map((craft) => seen[craft]));
+      return most > 0 ? CRAFTS.find((craft) => seen[craft] === most)! : null;
+    };
+    if (!this.lesson) {
+      if (wave < LESSON.until) return;
+      this.lesson = strongest(this.seen);
+      this.isStillWatching = this.lesson === null;
+      if (this.lesson) this.events.push({ type: "lesson", craft: this.lesson, instead: null });
+    } else if (wave === this.secondLook && !this.hasLookedAgain) {
+      this.hasLookedAgain = true;
+      const craft = strongest(this.seenAgain);
+      if (!craft || this.seenAgain[craft] === this.seenAgain[this.lesson]) return;
+      this.events.push({ type: "lesson", craft, instead: this.lesson });
+      this.lesson = craft;
+      this.hasChangedHisMind = true;
+    }
+  }
+
+  /** Whether nothing can change what his army wears any more, as far as players can know. */
+  get isLessonFinal(): boolean {
+    return this.hasChangedHisMind || this.wave >= LESSON.strikes || (this.wave === LESSON.strikes - 1 && this.isBetweenWaves);
   }
 
   private payEveryone(gold: number): void {
@@ -1340,7 +1374,11 @@ export class Sim {
   private hurt(enemy: Enemy, full: number, craft: Craft | null = null): void {
     if (!this.enemyById.has(enemy.id)) return;
     const damage = craft && this.isReadyFor(enemy, craft) ? Math.trunc((full * this.softened(enemy, GEAR[craft].through)) / 100) : full;
-    if (craft && !this.lesson && enemy.wave >= LESSON.from && (enemy.wave <= LESSON.until || this.isStillWatching)) this.seen[craft] += Math.min(damage, enemy.health);
+    if (craft) {
+      const counts = Math.min(damage, enemy.health);
+      if (!this.lesson && enemy.wave >= LESSON.from && (enemy.wave <= LESSON.until || this.isStillWatching)) this.seen[craft] += counts;
+      if (enemy.wave === this.secondLook && !this.hasLookedAgain) this.seenAgain[craft] += counts;
+    }
     enemy.health -= damage;
     if (enemy.health <= 0) this.kill(enemy);
   }
@@ -1647,12 +1685,7 @@ export class Sim {
       interest.forEach((extra, i) => (this.gold[i]! += extra));
       this.payEveryone(bonus);
       this.events.push({ type: "waveClear", wave: active.wave, bonus, interest });
-      if (active.wave >= LESSON.until && active.wave < LESSON.strikes && !this.lesson) {
-        const most = Math.max(...CRAFTS.map((craft) => this.seen[craft]));
-        this.lesson = most > 0 ? CRAFTS.find((craft) => this.seen[craft] === most)! : null;
-        this.isStillWatching = this.lesson === null;
-        if (this.lesson) this.events.push({ type: "lesson", craft: this.lesson });
-      }
+      if (this.wave < LESSON.strikes) this.hearScouts(active.wave);
       if (RULES.relicWaves.includes(active.wave)) {
         this.owed.forEach((_, player) => (this.owed[player]! += 1));
         this.offerRelics();
@@ -1702,7 +1735,8 @@ export class Sim {
     }
     addText(this.lesson ?? "");
     add(this.isStillWatching ? 1 : 0);
-    CRAFTS.forEach((craft) => add(this.seen[craft]));
+    CRAFTS.forEach((craft) => { add(this.seen[craft]); add(this.seenAgain[craft]); });
+    [this.secondLook, this.hasLookedAgain ? 1 : 0, this.hasChangedHisMind ? 1 : 0].forEach(add);
     this.raids.forEach(add);
     for (const c of this.climbers) [c.tower, c.ticks, c.stays].forEach(add);
     for (const e of [...this.enemies, ...this.climbers.map((c) => c.enemy)]) {

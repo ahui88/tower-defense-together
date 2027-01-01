@@ -86,6 +86,8 @@ In the browser: `scripts/relic-test.py` covers the choice, its keys, putting it 
 
 ## 2027-01-01: selling at a loss, saboteurs by dice
 
+The Warlord's second look: a secret wave from 6 to 9 in every match, silence when he sees nothing new, and no way around it by calling wave 10 early. When comparing wins, use many different seeds: the same 16 seeds on more maps share their luck.
+
 In the tests: the worth of every level, no gold from nothing, nine saboteurs per gate in every match, the weighted pick, and replays. In the browser: `scripts/warlord-test.py` also reads the sell button at levels 1 and 3.
 
 When comparing difficulty, use at least 64 matches per number. With 8 or 16 the luck of the dice is bigger than most changes.
