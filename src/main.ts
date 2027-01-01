@@ -2,7 +2,7 @@
 // and the stage draws whatever the match looks like now.
 
 import { isOnHero, towerUnder } from "./view/pick";
-import { CELL, ENEMIES, HEROES, REACTIONS, RELICS, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, statsOf, type HeroId, type PathId, type ReactionId, type RelicId, type TowerKind } from "./config/gameData";
+import { CELL, ENEMIES, GEAR, HEROES, LESSON, SABOTAGE, WEATHERS, REACTIONS, RELICS, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, hasBoss, hasFlyers, isHeroId, type HeroId, type PathId, type ReactionId, type RelicId, type TowerKind } from "./config/gameData";
 import { isMapId, type MapId } from "./config/maps";
 import { RELAY_URL } from "./config/online";
 import { FixedTickLoop } from "./core/gameLoop";
@@ -10,7 +10,7 @@ import { CODE_LENGTH, CODE_LETTERS, SPEEDS, cleanName, isCode, readCode, type To
 import { Session, type Socket } from "./net/session";
 import { Match } from "./sim/match";
 import { centerOf, traceRoute, type Spot as Place } from "./sim/paths";
-import { hasChoice, towerCenter, type Command } from "./sim/sim";
+import { hasChoice, towerCenter, type Command, type Tower } from "./sim/sim";
 import { fitField, toGround, toScreen, worldX, worldZ, type CameraView } from "./view/cameraMath";
 import { WATER } from "./view/river";
 import { MOOD_IDS, isMoodId, type MoodId } from "./view/moods";
@@ -65,7 +65,7 @@ let pending: (Pending & { until: number })[] = [];
 let mouse = { x: 0, y: 0, isInside: false };
 
 const hud = new Hud(hudRoot, {
-  pick, call, upgrade, train, selectHero, aimPower, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, chooseHero, playAlone, meet, startTogether, give, playAgain, leave, chooseRelic, openOffer,
+  pick, call, upgrade, train, selectHero, aimPower, raise, sell, toggleSpeed, togglePause, chooseMap, chooseLight, chooseEasy, chooseHero, playAlone, meet, startTogether, give, playAgain, leave, chooseRelic, openOffer, chooseWeather, sendHelp,
   deselect: () => { selected = 0; },
 }, relay !== "");
 
@@ -101,7 +101,7 @@ function begin(next: Match, seat: number): void {
   me = seat;
   map = next.setup.map;
   isPlaying = true;
-  lessons.length = 0;
+  news.length = 0;
   offerMode = "auto";
   sentRelic = null;
   isPaused = false;
@@ -140,6 +140,16 @@ function chooseEasy(next: boolean): void {
   session?.tell({ t: "easy", isEasy });
 }
 
+/** Whether each wave's weather changes the battle. Online it counts for both, so either can switch it. */
+let hasWeather = false;
+
+function chooseWeather(isOn: boolean): void {
+  if (session) return session.tell({ t: "weather", isOn });
+  hasWeather = isOn;
+  memory.write("weather", isOn ? "yes" : "no");
+  hud.markWeather(isOn);
+}
+
 /** Who you bring. */
 let heroChoice: HeroId = "warden";
 
@@ -162,7 +172,7 @@ function lightFor(): MoodId {
 }
 
 function playAlone(): void {
-  begin(new Match({ map, players: 1, easy: [isEasy], heroes: [heroChoice], seed: Math.floor(Math.random() * 2 ** 31) }), 0);
+  begin(new Match({ map, players: 1, easy: [isEasy], heroes: [heroChoice], seed: Math.floor(Math.random() * 2 ** 31), weather: hasWeather }), 0);
 }
 
 function chooseMap(next: MapId): void {
@@ -216,6 +226,7 @@ function meet(typed: string, code = ""): void {
     onLobby: () => {
       // The room's creator brings the map they picked in the menu.
       if (isNew && session!.map !== map) session!.tell({ t: "map", map });
+      if (isNew && session!.weather !== hasWeather) session!.tell({ t: "weather", isOn: hasWeather });
       isNew = false;
       showLobby();
       if (isPlaying && match.sim.isOver) return; // look at the result first
@@ -258,7 +269,7 @@ let here: boolean[] = [];
 let isGuest = false;
 
 function showLobby(): void {
-  if (session && room) hud.updateLobby(linkTo(room), room, isGuest, session.seats, session.you, session.map);
+  if (session && room) hud.updateLobby(linkTo(room), room, isGuest, session.seats, session.you, session.map, session.weather);
 }
 
 function startTogether(): void {
@@ -284,6 +295,7 @@ function leave(): void {
   drop();
   selected = 0;
   hud.show("start");
+  hud.markWeather(hasWeather);
   chooseMap(map);
 }
 
@@ -416,6 +428,20 @@ function moveHero(px: number, py: number, isTouch: boolean): void {
   send({ type: "move", player: me, x, y });
   // On a phone the panel covers the tower buttons, so give them back.
   if (isTouch) selected = 0;
+}
+
+/** Sends your hero to throw a saboteur off a tower: this one, or the closest. */
+function sendHelp(id?: number): void {
+  if (!isPlaying || isPaused) return;
+  if (!session && isOfferOpen()) return hud.toast("First choose a relic, or put it off");
+  const { sim } = match;
+  const hero = sim.heroes[me]!;
+  const gap = (t: Tower) => (towerCenter(t.x) - hero.x) ** 2 + (towerCenter(t.y) - hero.y) ** 2;
+  const tower = sim.towers.filter((t) => sim.saboteurOn(t.id) && (id === undefined || t.id === id)).sort((a, b) => gap(a) - gap(b))[0];
+  if (!tower) return hud.toast("No saboteur is on a tower right now");
+  if (!sim.spotBeside(me, tower)) return hud.toast(`The ${myHero().name} can't get close to it. Use their power on the tower`, 3);
+  send({ type: "help", player: me, id: tower.id });
+  hud.toast(hero.down > 0 ? `The ${myHero().name} goes there as soon as they stand` : `The ${myHero().name} is on the way, and comes back afterwards`);
 }
 
 // ── The hero's power: press the button, then pick the spot ───────────────────
@@ -731,6 +757,7 @@ window.addEventListener("keydown", (event) => {
     case "KeyU": return upgrade();
     case "KeyT": return train();
     case "KeyC": return aimPower();
+    case "KeyH": return sendHelp();
     case "KeyQ": case "KeyE": case "KeyR": return choosePath(PATH_KEYS.indexOf(event.code.slice(3)));
     case "KeyX": case "Delete": return sell();
     case "KeyF": return toggleSpeed();
@@ -792,10 +819,21 @@ function afterTick(): void {
     } else if (event.type === "relic") {
       const { name, about } = RELICS[event.id];
       hud.toast(event.player === me ? `${name}: ${about}` : `${session?.seats[event.player]?.name ?? "Your friend"} chose the ${name}`, event.player === me ? 4 : 3);
+    } else if (event.type === "sabotage") {
+      const tower = match.sim.towers.find((t) => t.id === event.tower);
+      if (tower) hud.toast(`A saboteur silenced ${event.owner === me ? "your" : "your friend's"} ${TOWERS[tower.kind].name}! Click the sign to send your hero`, 3);
+    } else if (event.type === "freed") {
+      if (event.isThrown) {
+        const at = toScreen(view, worldX(field, event.x), 2, worldZ(field, event.y));
+        hud.float("Thrown off!", at.x, at.y, "reaction freed");
+      }
+    } else if (event.type === "lesson") {
+      news.unshift({ text: `The Warlord has watched you. In wave ${LESSON.strikes} his army comes in ${GEAR[event.craft].name}. ${GEAR[event.craft].about}`, seconds: 7 });
     } else if (event.type === "escape") {
       if (event.lane === me) hud.toast("The Treasure hound got away with its gold");
     } else if (event.type === "waveStart") {
-      hud.toast(`${hasBoss(event.wave) ? "A Warlord is coming! " : ""}Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}`);
+      const sky = match.sim.weather;
+      hud.toast(`${event.wave === LESSON.from ? "The Warlord's scouts are watching you. " : hasBoss(event.wave) ? (event.wave === LESSON.strikes ? "The Warlord is back! " : "A Warlord is coming! ") : ""}Wave ${event.wave}${event.bonus ? ` · +${event.bonus} gold for calling early` : ""}${sky === "clear" ? "" : ` · ${WEATHERS[sky].name}: ${WEATHERS[sky].about}`}`, sky === "clear" ? undefined : 4);
     } else if (event.type === "waveClear") {
       const interest = event.interest[me]!;
       hud.toast(`Wave ${event.wave} cleared · +${event.bonus} gold${interest ? `, +${interest} interest` : ""}${hasBoss(event.wave + 1) ? ". The rain brings a Warlord" : hasFlyers(event.wave + 1) ? ". The snow brings flyers" : ""}`, hasBoss(event.wave + 1) || hasFlyers(event.wave + 1) ? 4 : undefined);
@@ -824,28 +862,41 @@ function showReaction(id: ReactionId, x: number, y: number): void {
   if (now - lastName.at < 400 && Math.abs(at.x - lastName.x) < 120 && Math.abs(at.y - lastName.y) < 18) at.y = lastName.y - 20;
   lastName = { at: now, x: at.x, y: at.y };
   hud.float(REACTIONS[id].name, at.x, at.y, `reaction ${id}`);
-  if (!knownReactions.has(id) && !lessons.includes(id)) lessons.push(id);
+  explain(id);
 }
 
-/** The first time ever, a message also says what a reaction does. It waits for other messages, and counts only once it could be read. */
-const knownReactions = new Set(memory.read("reactions").split(","));
-const lessons: ReactionId[] = [];
-let lessonSince: number | null = null;
-function teach(): void {
-  const id = lessons[0];
-  if (!id) return;
-  const text = `${REACTIONS[id].name}! ${REACTIONS[id].about}`;
+/** What must not get lost: it waits until no other message shows, and counts only once it could be read. */
+interface News {
+  text: string;
+  seconds: number;
+  isRead?(): void;
+}
+const news: News[] = [];
+let newsSince: number | null = null;
+function tellNews(): void {
+  const next = news[0];
+  if (!next) return;
   const now = performance.now();
-  if (hud.message === text) {
-    if (lessonSince === null || now - lessonSince < 2500) return;
+  if (hud.message === next.text) {
+    if (newsSince === null || now - newsSince < 2500) return;
+    next.isRead?.();
+    news.shift();
+    newsSince = null;
+  } else if (hud.message === null && !isOfferOpen()) {
+    hud.toast(next.text, next.seconds);
+    newsSince = now;
+  }
+}
+
+/** The first time ever, a message also says what a reaction does. */
+const knownReactions = new Set(memory.read("reactions").split(","));
+function explain(id: ReactionId): void {
+  const text = `${REACTIONS[id].name}! ${REACTIONS[id].about}`;
+  if (knownReactions.has(id) || news.some((item) => item.text === text)) return;
+  news.push({ text, seconds: 5, isRead: () => {
     knownReactions.add(id);
     memory.write("reactions", [...knownReactions].filter(Boolean).join());
-    lessons.shift();
-    lessonSince = null;
-  } else if (hud.message === null) {
-    hud.toast(text, 5);
-    lessonSince = now;
-  }
+  } });
 }
 
 /** Working out a new route takes a moment, so only do it when something changed. */
@@ -904,7 +955,7 @@ function stepsInReach(kind: TowerKind, at: Spot): number {
     for (const { x, y } of sim.routeSpots(i)) {
       const dx = x - towerCenter(at.x);
       const dy = y - towerCenter(at.y);
-      if (dx * dx + dy * dy <= statsOf(kind, 1, null).range ** 2) seen.add(`${x},${y}`);
+      if (dx * dx + dy * dy <= sim.statsNow(kind, 1, null).range ** 2) seen.add(`${x},${y}`);
     }
   });
   return seen.size;
@@ -914,6 +965,12 @@ function updateHud(): void {
   const { sim } = match;
   hud.showRelics(sim, me, isOfferOpen(), isOfferWaiting());
   const friend = session && sim.players > 1 ? 1 - me : -1;
+  hud.showAlerts(isPlaying && !sim.isOver ? sim.climbers.flatMap((climber) => {
+    const tower = sim.towers.find((t) => t.id === climber.tower);
+    if (!tower || !sim.saboteurOn(tower.id)) return [];
+    const at = toScreen(view, worldX(sim.field, towerCenter(tower.x)), 2.6, worldZ(sim.field, towerCenter(tower.y)));
+    return [{ id: tower.id, x: at.x, y: at.y, seconds: Math.ceil((SABOTAGE.climb + SABOTAGE.ticks - climber.ticks) / TICKS_PER_SECOND) }];
+  }) : []);
   hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), selected === HERO_ID, isAiming, speed, friend < 0 ? null : {
     name: session!.seats[friend]?.name ?? "Friend", gold: sim.gold[friend]!, isHere: !sim.away[friend], isReady: sim.ready[friend]!,
   });
@@ -934,8 +991,9 @@ function frame(now: number): void {
   if (isPlaying && !isPaused) moveCamera(seconds);
   if (isAiming && (sim.isOver || (sim.whyNotPower(me) !== null))) stopAiming(); // the wave ended, or the hero fell
   updateGhost();
-  teach();
+  tellNews();
   updateHud();
+  hud.setSky(stage.air.fog, stage.air.sun, stage.air.wind);
   stage.draw(sim, view, sim.isOver ? 1 : alpha, isPaused ? 0 : seconds, ghost, selected, pending, me,
     isAiming && target && !isPaused ? { ...target, reach: myHero().power.reach / CELL, isAllowed: sim.whyNotPower(me, target) === null } : null);
   if (sim.isOver && !endShown && isPlaying && !session?.isCatchingUp) {
@@ -954,6 +1012,7 @@ updateHud();
 resize();
 chooseMap(isMapId(wanted) ? wanted : "switchback");
 hud.markEasy((isEasy = memory.read("easy") === "yes"));
+hud.markWeather((hasWeather = memory.read("weather") === "yes"));
 const wantedLight = memory.read("light");
 chooseLight(isMoodId(wantedLight) ? wantedLight : "any");
 const roomInLink = (): string | null => {

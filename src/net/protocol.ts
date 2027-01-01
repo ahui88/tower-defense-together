@@ -36,6 +36,7 @@ export interface MatchInfo {
   heroes: HeroId[];
   /** Decides which relics are offered. */
   seed: number;
+  weather: boolean;
 }
 
 export type ToRelay =
@@ -43,6 +44,8 @@ export type ToRelay =
   | { t: "map"; map: MapId }
   | { t: "easy"; isEasy: boolean }
   | { t: "hero"; hero: HeroId }
+  /** Whether the weather changes the battle. For everyone, so either of you can switch it. */
+  | { t: "weather"; isOn: boolean }
   | { t: "start" }
   | { t: "cmd"; c: Command }
   | { t: "speed"; speed: number }
@@ -54,7 +57,7 @@ export type ToRelay =
 export type RefusalReason = "full" | "version" | "started" | "replaced" | "busy";
 
 export type FromRelay =
-  | { t: "lobby"; you: number; seats: Seat[]; map: MapId }
+  | { t: "lobby"; you: number; seats: Seat[]; map: MapId; weather: boolean }
   /** Everything needed to join or rejoin a match: all turns so far that had commands. */
   | { t: "match"; you: number; seats: Seat[]; match: MatchInfo; log: LoggedTurn[]; next: number; speed: number; paused: boolean }
   | { t: "turn"; n: number; c?: Command[] }

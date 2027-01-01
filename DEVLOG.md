@@ -4,6 +4,35 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-31: The Warlord learns, saboteurs, and weather
+
+**Asked (Anthony):** ideas that make the game more challenging and fun. He picked these three, with weather as a choice before each match. The ideas from Kingdom Rush are on hold.
+
+**Built**
+- The Warlord watches waves 3 to 5 and dresses his army of wave 10 against whatever hurt most.
+- Saboteurs climb the best tower near the road and silence it until a hero comes. A click on the red sign sends yours, and they come back by themselves.
+- Weather with a forecast, on or off in the menu and the lobby. Fog, wind and sun are new to look at.
+
+**Measured with scripted players**
+- With the same counter for every tower, Bolts were crushed and Fire alone still won. Now each tower has its own: arrows lose a quarter, fire three quarters.
+- One kind of tower alone won 23 of 96 matches, mixes won 88, and players who started with one kind and adapted won 82. Each kind alone wins about equally rarely: 5 to 7 of 24.
+- If all Mages were still without an element in wave 5, the Warlord learned nothing. He now keeps watching.
+- Beginners with only Bolts started losing on Easy, so Easy is now 40% less health and the army half as well prepared.
+
+**Found by the separate QA pass, fixed**
+- A complete beginner lost Spiral on Easy. My own check had missed it, because my beginners took relics.
+- Saboteurs hardly mattered: ignoring them cost nothing, and sending the Warden even cost lives, because he stayed away. Now there are three, for 25 seconds, with a longer reach, and heroes return. Over 320 matches a rescue is worth about one life on average.
+- A perfectly played Warden then won Spiral alone by one life, so he does 6% less damage.
+- Between waves towers showed the old weather, the Warlord's message was overwritten by the relic choice, and signs could lie below the screen.
+
+**Left open:** swapping all towers for waves 3 to 5 still fools the Warlord, because selling between waves is free.
+
+**Learned (concepts)**
+- *Sample size:* with 8 matches per case, rescuing a tower seemed to pay everywhere. With 32, it paid in most cases and not in some. Small samples tell nice stories.
+- *Dominant strategy:* if one plan always wins, more content doesn't help, because nobody needs it. An opponent who answers the player fixes that better than weakening the plan.
+
+---
+
 ## 2026-12-31: Relics and the Treasure hound
 
 **Asked (Anthony):** the third step toward endless combinations: choose one of three random bonuses, three times a match.

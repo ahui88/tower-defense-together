@@ -32,18 +32,23 @@ export interface PlayOptions {
   /** Choose relics this way. Left out, they never choose. */
   relics?: RelicTaste;
   seed?: number;
+  weather?: boolean;
+  /** Send the hero to throw saboteurs off towers, and back to their post afterwards. */
+  helps?: boolean;
 }
 
 /** Plays a whole match, with one plan per player. Bots shop every half second and never sell. */
 export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
   const team = Array.isArray(plans) ? plans : [plans];
-  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy, heroes: options.heroes, seed: options.seed });
+  const match = new Match({ map: options.map ?? "open", players: team.length, easy: options.easy, heroes: options.heroes, seed: options.seed, weather: options.weather });
   const { sim } = match;
   while (!sim.isOver && sim.tick < MAX_TICKS) {
     if (sim.tick % 10 === 0) {
       team.forEach((plan, me) => {
         const power = options.powers ? usePower(sim, me) : null;
         if (power) match.send(power);
+        const help = options.helps ? goHelp(sim, me) : null;
+        if (help) match.send(help);
         const relic = options.relics ? chooseRelic(sim, me, options.relics) : null;
         if (relic) match.send(relic);
         const wish = plan(sim, me);
@@ -59,6 +64,15 @@ export function play(plans: Plan | Plan[], options: PlayOptions = {}): Result {
     match, won: sim.phase === "won", wave: sim.wave, lives: sim.lives,
     route: sim.routeLength(), towers: sim.towers.length, seconds: Math.round(sim.tick / 20),
   };
+}
+
+/** To the closest tower that can't shoot. They go home again by themselves. */
+function goHelp(sim: Sim, me: number): Command | null {
+  const hero = sim.heroes[me]!;
+  if (hero.down > 0 || hero.errand > 0) return null;
+  const gap = (t: Tower) => (towerCenter(t.x) - hero.x) ** 2 + (towerCenter(t.y) - hero.y) ** 2;
+  const silent = sim.towers.filter((t) => sim.saboteurOn(t.id) && sim.spotBeside(me, t)).sort((a, b) => gap(a) - gap(b))[0];
+  return silent ? { type: "help", player: me, id: silent.id } : null;
 }
 
 /** `best`: whatever suits the most of their towers. `first`: the first one they see. Or always the same one, for tests. */
@@ -93,7 +107,7 @@ function usePower(sim: Sim, me: number): Command | null {
     for (const { x, y } of busy) consider({ x, y }, busy.reduce((sum, at) => sum + (isNear(at, { x, y }, reach) ? at.t.level : 0), 0));
   } else {
     const isBlind = hero.id === "warden";
-    const worth = { walker: 1, runner: 1, flyer: 1, brute: 2, treasure: 2, boss: hero.id === "huntress" ? 4 : 1 };
+    const worth = { walker: 1, runner: 1, flyer: 1, brute: 2, treasure: 2, saboteur: 2, boss: hero.id === "huntress" ? 4 : 1 };
     for (const { x, y } of sim.enemies) consider({ x, y }, sim.enemies.reduce((sum, e) => sum + (isNear(e, { x, y }, reach) && !(isBlind && ENEMIES[e.kind].flies) ? worth[e.kind] : 0), 0));
   }
   return best && { type: "power", player: me, x: (best as Spot).x, y: (best as Spot).y };

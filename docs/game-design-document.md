@@ -42,6 +42,8 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Heroes, Warlords and interest | One of four heroes per player, with a power you aim. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 | **Decided** 2026-12-31 (Anthony) |
 | Tower reactions | Four pairs of towers do something extra together, also between friends. See 4.7b | **Decided** 2026-12-31 (Anthony) |
 | Relics | After waves 2, 5 and 8 you choose one of three lasting bonuses, out of 12. See 4.7c | **Decided** 2026-12-31 (Anthony) |
+| The Warlord learns, saboteurs | His last army is ready for your strongest tower. Saboteurs silence your best towers until a hero comes. See 4.7d | **Decided** 2026-12-31 (Anthony) |
+| Weather | Each wave's weather helps some towers and hurts others. On or off before each match. See 4.7e | **Decided** 2026-12-31 (Anthony) |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
 | Splash screen | The logo over the live map when the page opens. Any key, click or tap opens the menu. An invitation link skips it | Added 2026-12-30 (Jon) |
@@ -92,7 +94,7 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 - A wave starts early only when everyone present is ready.
 - Pause and speed count for both players. Either one can change them.
 - If someone drops out, the wave that has begun goes on, and **no new wave comes through their gate until they're back**. Their towers keep fighting, their kill gold goes to the teammate, and the teammate may build in their lane. They can rejoin by the same link. (Anthony, 2026-12-30)
-- **Each player chooses Normal or Easy** for their own gate, before the match. Easy means 35% less health for every enemy there and the same gold. It works alone too. (Anthony, 2026-12-30)
+- **Each player chooses Normal or Easy** for their own gate, before the match. Easy means 40% less health for every enemy there and the same gold. It works alone too. (Anthony, 2026-12-30)
 - More players means more enemies, not tougher ones: each gate gets the full wave.
 
 _Claude's calls on 2026-12-25, because Anthony asked to keep building and edit afterwards: gold by lane, 10 extra lives, shared pause and speed._
@@ -183,7 +185,44 @@ After waves 2, 5 and 8 every player chooses **one of three relics**, which lasts
 - They count for their owner's towers and hero. A hero's arrows and ice count too, except that Deep frost lasts as long as ever.
 - The draw comes from a seed that the relay hands out, so friends see the same match.
 - **The Treasure hound** comes at the end of waves 3 and 6, and in wave 9. It is fast, pays 30 gold, and takes no lives if it gets away.
-- Enemies now grow 37% per wave instead of 35%, which makes up for the relics. Easy is 35% less health instead of 30%, for the same reason.
+- Enemies now grow 37% per wave instead of 35%, which makes up for the relics. Easy got easier too, see 4.7e.
+
+### 4.7d The Warlord learns, and saboteurs
+
+_Decided 2026-12-31 (Anthony)._
+
+- **The Warlord's scouts watch waves 3 to 5.** Whatever hurt them most, his army in wave 10 is ready for. If nothing hurt it, he keeps watching. In co-op both players' towers count together. You are told at once, the board repeats it, the army wears it, and the panel of those towers warns you. Fooling him on purpose is allowed.
+- **Why:** Fire mages alone won nearly every match, so the best plan never had to change. Now one kind of tower alone wins about one match in four with scripted players, a mix wins nine in ten, and starting with one kind and adapting wins more than eight in ten. On Easy the army is only half as well prepared.
+- **Known:** selling between waves refunds everything, so a player can swap the whole army for waves 3 to 5 and back, and fool him for free. Anthony decides whether that is clever or too cheap.
+
+| He saw | They wear | What still gets through |
+|---|---|---|
+| Arrows | Tower shields | 75% |
+| Cannon blasts | Padded coats | 67% |
+| Fire | Wet cloaks | 25% |
+| Ice | Fur cloaks | 50%, half the slowing, and it can't freeze them |
+| Lightning | Dry leathers | 40% |
+
+- **Saboteurs** come in waves 6, 8 and 10, three per gate. Each goes for the best tower within 3.6 cells of the road, climbs it and keeps it from shooting for 25 seconds. Then he comes down by himself and walks on.
+- Nothing can hit him up there but a hero. Any hero who stands beside the tower throws him off: half his health gone and stunned for 2 seconds. Any hero's power on the tower does it too. A hero posted next to your best tower guards it.
+- Rescuing is a choice, not a duty: over 320 scripted matches it saved about one life on average, most with the Huntress and on the open field. The Warden on Spiral did better staying at his post.
+- A red sign hangs over a silenced tower. Click it or press `H`: your hero goes there, throws him off and comes back to their post.
+
+### 4.7e Weather, if you want it
+
+_Decided 2026-12-31 (Anthony): a choice before each match, off unless you turn it on. Online it counts for both, and either player can switch it in the lobby._
+
+| Weather | Comes with | Helps | Hurts |
+|---|---|---|---|
+| Rain | Warlords (waves 5, 10) | Lightning jumps 2 more times | Fire burns half as long |
+| Snow | Flyers (waves 4, 7, 9) | Ice freezes one hit sooner | Cannons load 25% slower |
+| Bright sun | Waves 2, 3, 6 and 8: one each of sun, wind, fog and clear sky, in an order drawn for the match | Bolts see 1 cell farther | Ice melts twice as fast |
+| Strong wind | | All fire spreads to those close by | Bolts see 1 cell less far |
+| Fog | | Cannons, by comparison | Every other tower sees 1 cell less far |
+
+- Small signs under the wave show all ten waves from the start. A click says what they do.
+- Without weather, rain and snow still announce Warlords and flyers, and change nothing.
+- Easy is now 40% less health instead of 35%, because saboteurs and the Warlord's lesson made matches harder.
 
 ### 4.8 Walls and flyers
 

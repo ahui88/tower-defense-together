@@ -4,10 +4,10 @@
 // lightning is gone before you can look at it. Everything has a limit, so a full field stays light.
 
 import { Color3, Color4, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, Vector3, VertexBuffer, type Scene } from "../core/babylon";
-import { CELL, statsOf, type EnemyKind } from "../config/gameData";
+import { CELL, statsOf } from "../config/gameData";
 import type { Enemy, Fire, Shot } from "../sim/sim";
 import { chance } from "./arrows";
-import { BUILDS, LAYER } from "./enemyArt";
+import { BUILDS, LAYER, isHound } from "./enemyArt";
 import type { ModelFiles } from "./modelFiles";
 import type { Copies } from "./models";
 import type { Smoke } from "./smoke";
@@ -49,8 +49,6 @@ interface Scorch {
   size: number;
   age: number;
 }
-
-const isHound = (kind: EnemyKind) => kind === "runner" || kind === "treasure";
 
 export class Spells {
   private readonly bolt: Copies;

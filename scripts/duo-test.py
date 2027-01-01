@@ -58,12 +58,17 @@ async def main():
         await a.click('.lobby [data-hero="captain"]')
         await b.wait_for_function("document.querySelectorAll('.seats li')[0].textContent.includes('Captain')")
         await a.wait_for_function("document.querySelectorAll('.seats li')[1].textContent.includes('Easy')")
+        await a.click('.lobby [data-weather="yes"]')
+        await b.wait_for_function("document.querySelector('.lobby [data-weather=yes]').getAttribute('aria-pressed') === 'true'")
+        check("the weather is switched on for both", True)
         await b.screenshot(path=f"{OUT}/d1-easy.png")
         await a.click(".together")
         for q in (a, b): await q.wait_for_function("game.sim.players === 2 && game.sim.tick > 5")
         check("each brings their own hero", await a.evaluate("game.sim.heroes.map((h) => h.id).join()") == "captain,huntress" == await b.evaluate("game.sim.heroes.map((h) => h.id).join()"))
         check("only Ben chose Easy", await a.evaluate("game.sim.setup.easy.join()") == "false,true" == await b.evaluate("game.sim.setup.easy.join()"))
         check("both are in, on different sides", [await a.evaluate("game.me"), await b.evaluate("game.me")] == [0, 1])
+        sky = [await q.evaluate("game.sim.forecast.join()") for q in (a, b)]
+        check("both get the same weather", sky[0] == sky[1] and "rain" in sky[0], sky[0])
 
         async def until(q, what):  # a slow computer may take a few seconds; the check after it decides
             try: await q.wait_for_function(what, timeout=15000)

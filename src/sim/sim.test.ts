@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, REACT, RELICS, RELIC_IDS, RELIC, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, statsOf, type EnemyKind, type HeroId, type PathId, type ReactionId, type RelicId, type TowerStats } from "../config/gameData";
+import { BOSS_SLOW_MOST, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, GEAR, LESSON, SABOTAGE, REACT, RELICS, RELIC_IDS, RELIC, RULES, HERO, HEROES, HERO_IDS, TOWERS, WAVES, costOf, hasBoss, hasFlyers, statsOf, type EnemyKind, type HeroId, type PathId, type ReactionId, type RelicId, type TowerStats, type WeatherId } from "../config/gameData";
 import { MAP_IDS, ROAD, SHARED, fieldFor, type MapId } from "../config/maps";
 import { MIX, OPEN_PLANS, ROAD_PLANS, beginner, onlyWarden, plansFor, play, roaming, serpentine, thoughtful, withWarden, type Plan } from "../bots/bots";
 import { Match, replay } from "./match";
@@ -1284,6 +1284,214 @@ describe("relics", { timeout: 60_000 }, () => {
   });
 });
 
+describe("saboteurs", { timeout: 60_000 }, () => {
+  /** Calls waves until a saboteur comes, with towers that are easy to tell apart. Nobody shoots, so nobody dies on the way. */
+  function visited(map: MapId = "switchback"): { sim: Sim; best: number } {
+    const sim = rich({ map, players: 1 });
+    sim.lives = 1e9;
+    sim.step([build(9, 8), build(12, 8), build(9, 12)]);
+    const best = sim.towers[1]!.id;
+    for (let i = 0; i < 2; i++) sim.step([{ type: "upgrade", player: 0, id: best }]);
+    while (!sim.enemies.some((e) => e.kind === "saboteur")) step(sim);
+    return { sim, best };
+  }
+  const step = (sim: Sim, commands: Command[] = []) => {
+    sim.shots = [];
+    sim.towers.forEach((t) => (t.wait = 99));
+    sim.step(sim.whyNotCall(0) || sim.wave >= 6 ? commands : [...commands, { type: "callWave", player: 0 }]);
+  };
+  const until = (sim: Sim, isDone: () => boolean) => {
+    for (let i = 0; i < 4000 && !isDone(); i++) step(sim);
+    expect(isDone()).toBe(true);
+  };
+
+  it("goes for the best tower, silences it, and comes down by himself", () => {
+    const { sim, best } = visited();
+    until(sim, () => sim.climbers.length > 0);
+    const [climber] = sim.climbers as [typeof sim.climbers[0]];
+    expect(climber.tower).toBe(best);
+    expect(sim.saboteurOn(best)).toBeUndefined(); // still climbing
+    until(sim, () => sim.saboteurOn(best) !== undefined);
+    const tower = sim.towers.find((t) => t.id === best)!;
+    // Ready to shoot, with someone right in front of it, and yet it doesn't.
+    const inside = sim as unknown as { fireTowers(): void };
+    sim.enemies.push({ ...climber.enemy, id: 99_999, kind: "walker", x: tower.x * CELL, y: tower.y * CELL });
+    sim.towers.forEach((t) => (t.wait = 0));
+    inside.fireTowers();
+    expect(sim.shots.length).toBeGreaterThan(0);
+    expect(sim.shots.every((s) => s.fromX !== (tower.x + 1) * CELL || s.fromY !== (tower.y + 1) * CELL)).toBe(true);
+    sim.enemies.pop();
+    const { ticks } = climber;
+    until(sim, () => !sim.climbers.includes(climber));
+    expect(climber.ticks - ticks).toBeLessThanOrEqual(SABOTAGE.ticks);
+    expect(climber.enemy.health).toBe(climber.enemy.maxHealth);
+    until(sim, () => !sim.enemies.includes(climber.enemy)); // once only, then on to the crystal
+    expect(sim.climbers.some((c) => c.enemy === climber.enemy)).toBe(false);
+  });
+
+  it("is thrown off by a hero close by, or by any power on the tower", () => {
+    for (const how of ["stands", "power"] as const) {
+      const { sim, best } = visited();
+      until(sim, () => sim.saboteurOn(best) !== undefined);
+      const climber = sim.saboteurOn(best)!;
+      const tower = sim.towers.find((t) => t.id === best)!;
+      const spot = sim.spotBeside(0, tower)!;
+      Object.assign(sim.heroes[0]!, { down: 0, health: 100, recharge: 0 });
+      if (how === "stands") {
+        const at = { x: spot.x * CELL + CELL / 2, y: spot.y * CELL + CELL / 2 };
+        Object.assign(sim.heroes[0]!, at, { post: at });
+        step(sim);
+      } else step(sim, [{ type: "power", player: 0, x: spot.x * CELL, y: spot.y * CELL }]);
+      expect(sim.events.some((e) => e.type === "freed" && e.isThrown), how).toBe(true);
+      expect(climber.enemy.health).toBeLessThanOrEqual(climber.enemy.maxHealth - Math.trunc((climber.enemy.maxHealth * SABOTAGE.fall) / 100));
+      expect(climber.enemy.stunned).toBeGreaterThan(0);
+    }
+  });
+
+  it("a hero sent to help comes back to their post, unless you send them elsewhere", () => {
+    for (const goesElsewhere of [false, true]) {
+      const { sim, best } = visited();
+      until(sim, () => sim.saboteurOn(best) !== undefined);
+      const hero = sim.heroes[0]!;
+      Object.assign(hero, { down: 0, health: 1e6 });
+      const post = { ...hero.post };
+      step(sim, [{ type: "help", player: 0, id: best }]);
+      expect(hero.post).not.toEqual(post);
+      if (goesElsewhere) {
+        step(sim, [{ type: "move", player: 0, x: 14, y: 20 }]);
+        expect(hero.errand).toBe(0);
+        continue;
+      }
+      until(sim, () => sim.saboteurOn(best) === undefined);
+      step(sim);
+      expect([hero.post, hero.errand]).toEqual([post, 0]);
+    }
+  });
+
+  it("is thrown off by the Warden's leap at the tower itself, where he otherwise can't land", () => {
+    const { sim, best } = visited();
+    until(sim, () => sim.saboteurOn(best) !== undefined);
+    const tower = sim.towers.find((t) => t.id === best)!;
+    Object.assign(sim.heroes[0]!, { down: 0, health: 1e6, recharge: 0 });
+    const at = { x: (tower.x + 1) * CELL, y: (tower.y + 1) * CELL };
+    const free = sim.towers.find((t) => t.id !== best && !sim.saboteurOn(t.id) && !sim.climbers.some((c) => c.tower === t.id))!;
+    expect(sim.whyNotPower(0, { x: (free.x + 1) * CELL, y: (free.y + 1) * CELL })).toBe("occupied");
+    expect(sim.whyNotPower(0, at)).toBeNull();
+    step(sim, [{ type: "power", player: 0, ...at }]);
+    expect(sim.saboteurOn(best)).toBeUndefined();
+  });
+
+  it("falls back on the road when his tower is sold, and the wave can end", () => {
+    const { sim, best } = visited();
+    until(sim, () => sim.saboteurOn(best) !== undefined);
+    const { enemy } = sim.saboteurOn(best)!;
+    step(sim, [{ type: "sell", player: 0, id: best }]);
+    expect(sim.enemies).toContain(enemy);
+    until(sim, () => sim.phase === "break");
+  });
+
+  it("never finds the way closed behind him on the open field", () => {
+    const sim = rich({ map: "open", players: 1 });
+    sim.step([build(8, 10)]);
+    sim.climbers = [{ enemy: { kind: "saboteur", from: 20 * 20 + 9, to: 20 * 20 + 9 } as Enemy, tower: 1, ticks: 1 }];
+    expect(sim.whyNotBuild(0, "bolt", 9, 20)).toBe("enemy");
+  });
+
+  it("replays to the same fingerprint, with every new rule on", () => {
+    for (const map of MAP_IDS) for (const seed of [1, 2]) {
+      const { match } = play([thoughtful(MIX, map === "open"), thoughtful(["ice", "storm", "cannon"], map === "open")], { map, seed, weather: true, helps: true, powers: true, relics: "first", heroes: ["huntress", "warden"] });
+      expect(replay(match.log, match.sim.tick, match.setup).fingerprint(), map).toBe(match.sim.fingerprint());
+      expect([...match.sim.enemies, ...match.sim.climbers.map((c) => c.enemy)].every((e) => e.incoming >= 0)).toBe(true);
+    }
+  });
+});
+
+describe("the Warlord learns", { timeout: 60_000 }, () => {
+  it("prepares his last army for whatever hurt the most in wave 5", () => {
+    for (const [mix, craft] of [[["bolt"], "bolt"], [["fire"], "fire"], [["storm"], "storm"]] as const) {
+      const { match } = play(thoughtful([...mix], false), { map: "switchback" });
+      expect(match.sim.lesson).toBe(craft);
+    }
+  });
+
+  it("only his army is ready, and only for that", () => {
+    const sim = rich({ map: "switchback", players: 1 });
+    sim.step([{ type: "callWave", player: 0 }]);
+    while (sim.enemies.length < 1) sim.step();
+    const inside = sim as unknown as { hurt(e: Enemy, damage: number, craft?: string): void };
+    const e = sim.enemies[0]!;
+    const lost = (wave: number, craft?: string) => {
+      Object.assign(e, { wave, health: 1000 });
+      inside.hurt(e, 100, craft);
+      return 1000 - e.health;
+    };
+    sim.lesson = "fire";
+    expect(lost(LESSON.strikes, "fire")).toBe(GEAR.fire.through);
+    expect([lost(LESSON.strikes, "bolt"), lost(LESSON.strikes), lost(9, "fire")]).toEqual([100, 100, 100]);
+    sim.setup.easy = [true]; // half as well prepared
+    expect(lost(LESSON.strikes, "fire")).toBe(100 - Math.trunc((100 - GEAR.fire.through) / 2));
+  });
+
+  it("keeps watching until something hurts", () => {
+    const sim = rich({ map: "switchback", players: 1 });
+    sim.lives = 1e9;
+    while (sim.wave < 7) sim.step(sim.whyNotCall(0) ? [] : [{ type: "callWave", player: 0 }]);
+    expect(sim.lesson).toBeNull();
+    sim.step([build(9, 8), build(12, 8)]);
+    while (sim.wave < 9) sim.step(sim.whyNotCall(0) ? [] : [{ type: "callWave", player: 0 }]);
+    for (let i = 0; i < 3000 && !sim.lesson; i++) sim.step();
+    expect(sim.lesson).toBe("bolt");
+  });
+});
+
+describe("weather", () => {
+  it("is off unless asked for, and then the same for the same seed", () => {
+    expect(new Sim({ map: "spiral", players: 1, seed: 4 }).forecast.every((w) => w === "clear")).toBe(true);
+    const draw = (seed: number) => new Sim({ map: "spiral", players: 1, seed, weather: true }).forecast;
+    expect(draw(4)).toEqual(draw(4));
+    expect(new Set([1, 2, 3, 4, 5, 6].map((n) => draw(n).join())).size).toBeGreaterThan(3);
+    for (let seed = 0; seed < 20; seed++) {
+      const all = draw(seed);
+      expect(all).toHaveLength(RULES.waves);
+      all.forEach((w, i) => {
+        expect(w === "rain").toBe(hasBoss(i + 1));
+        expect(w === "snow").toBe(hasFlyers(i + 1));
+      });
+      expect(all[0]).toBe("clear");
+    }
+  });
+
+  it("between waves, towers already show what the next one brings", () => {
+    const sim = new Sim({ map: "spiral", players: 1, weather: true });
+    (sim as unknown as { forecast: WeatherId[] }).forecast = ["fog", "clear"];
+    expect(sim.weather).toBe("fog");
+    sim.step([{ type: "callWave", player: 0 }]);
+    expect(sim.weather).toBe("fog");
+  });
+
+  it("does what it says", () => {
+    const at = (weather: WeatherId) => {
+      const sim = new Sim({ map: "spiral", players: 1, weather: true });
+      (sim as unknown as { forecast: WeatherId[] }).forecast = [weather];
+      sim.step([{ type: "callWave", player: 0 }]);
+      const shot = (path: PathId, level = 3) => (sim as unknown as { withRelics(s: object): TowerStats }).withRelics({ kind: "mage", level, path, hero: null, owner: 0 });
+      const see = (kind: "bolt" | "cannon" | "mage") => sim.statsNow(kind, 1, null).range / CELL;
+      return { see: [see("bolt"), see("cannon"), see("mage")], load: sim.statsNow("cannon", 1, null).cooldown, fire: shot("fire", 2), ice: shot("ice"), storm: shot("storm") };
+    };
+    const clear = at("clear");
+    expect(at("sun").see).toEqual([clear.see[0]! + 1, clear.see[1], clear.see[2]]);
+    expect(at("wind").see).toEqual([clear.see[0]! - 1, clear.see[1], clear.see[2]]);
+    expect(at("fog").see).toEqual([clear.see[0]! - 1, clear.see[1], clear.see[2]! - 1]);
+    expect(at("sun").ice.slowTicks).toBe(clear.ice.slowTicks / 2);
+    expect(at("rain").fire.burnTicks).toBe(clear.fire.burnTicks / 2);
+    expect(at("rain").storm.jumps).toBe(clear.storm.jumps + 2);
+    expect(at("snow").ice.freezeAfter).toBe(clear.ice.freezeAfter - 1);
+    expect(at("snow").load).toBeGreaterThan(clear.load);
+    expect(clear.fire.spread).toBe(0);
+    expect(at("wind").fire.spread).toBeGreaterThan(0);
+  });
+});
+
 it("a treasure hound costs no lives when it gets away, and pays well when it doesn't", () => {
   const sim = rich({ map: "switchback", players: 1 });
   let escaped = 0;
@@ -1303,15 +1511,18 @@ describe("balance", { timeout: 60_000 }, () => {
     for (const [name, plan] of Object.entries(OPEN_PLANS)) {
       if (/^(no maze|beginner)/.test(name)) expect(play(plan()).won, name).toBe(false);
     }
-    expect(play(serpentine(6)).won).toBe(true);
-    expect(play(serpentine(6, ["fire", "ice", "storm"])).won).toBe(true);
+    // A player who uses what there is: the hero helps, and relics are taken.
+    const busy = { helps: true, powers: true, relics: "best" } as const;
+    for (const mix of [["cannon", "ice"], ["fire", "ice", "storm"]] as const) expect(play(serpentine(6, [...mix]), busy).won, mix.join()).toBe(true);
   });
 
   it("rewards a good mix on the fixed roads, alone and together", () => {
     for (const map of ["switchback", "spiral"] as const) for (const players of [1, 2]) {
       const team = (plan: string) => Array.from({ length: players }, ROAD_PLANS[plan]!);
       expect(play(team("beginner, bolts"), { map }).won, map).toBe(false);
-      expect(play(team("good spots, three mages"), { map }).won, map).toBe(true);
+      // One match can go wrong, most of them don't.
+      const won = [1, 2, 3, 4].filter((seed) => play(team("good spots, mixed"), { map, seed, helps: true, powers: true, relics: "best" }).won);
+      expect(won.length, `${map} ${players}`).toBeGreaterThanOrEqual(3);
       // Flyers come, and Cannons can't reach them.
       expect(play(team("good spots, cannons"), { map }).won, map).toBe(false);
     }

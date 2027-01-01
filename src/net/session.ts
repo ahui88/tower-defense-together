@@ -42,6 +42,7 @@ export class Session {
   you = 0;
   seats: Seat[] = [];
   map: MapId = "switchback";
+  weather = false;
   speed = 1;
   paused = false;
   match: Match | null = null;
@@ -124,6 +125,7 @@ export class Session {
       case "lobby":
         this.welcome(message.you, message.seats);
         this.map = message.map;
+        this.weather = message.weather === true;
         this.info = null;
         return this.events.onLobby();
       case "match": {
@@ -169,8 +171,8 @@ export class Session {
   }
 
   private begin(): void {
-    const { map, players, easy, heroes, seed } = this.info!;
-    this.match = new Match({ map, players, easy, heroes, seed });
+    const { map, players, easy, heroes, seed, weather } = this.info!;
+    this.match = new Match({ map, players, easy, heroes, seed, weather });
     this.turns = [];
     this.nextTurn = 0;
     this.ticksLeft = 0;

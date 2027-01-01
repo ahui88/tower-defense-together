@@ -51,6 +51,7 @@ export class Room {
   private guards = new Map<Connection, Guard>();
   private version = "";
   private map: MapId = "switchback";
+  private weather = false;
   private matchId = 0;
   private seed = 0;
   private isPlaying = false;
@@ -177,6 +178,10 @@ export class Room {
         if (this.isPlaying || !isHeroId(message.hero)) return;
         this.players[seat]!.hero = message.hero;
         return this.tellLobby();
+      case "weather":
+        if (this.isPlaying) return;
+        this.weather = message.isOn === true;
+        return this.tellLobby();
       case "start":
         if (!this.isPlaying && this.players.length > 1 && this.players.every((p) => p.connection)) this.start();
         return;
@@ -299,7 +304,7 @@ export class Room {
 
   private tellLobby(): void {
     this.players.forEach((player, you) => {
-      if (player.connection) this.tell(player.connection, { t: "lobby", you, seats: this.seats, map: this.map });
+      if (player.connection) this.tell(player.connection, { t: "lobby", you, seats: this.seats, map: this.map, weather: this.weather });
     });
   }
 
@@ -307,7 +312,7 @@ export class Room {
     const { connection } = this.players[you]!;
     if (!connection) return;
     this.tell(connection, {
-      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy), heroes: this.players.map((p) => p.hero), seed: this.seed },
+      t: "match", you, seats: this.seats, match: { id: this.matchId, map: this.map, players: this.players.length, easy: this.players.map((p) => p.isEasy), heroes: this.players.map((p) => p.hero), seed: this.seed, weather: this.weather },
       log: this.log, next: this.next, speed: this.speed, paused: this.paused,
     });
   }
@@ -337,6 +342,7 @@ export function cleanCommand(value: unknown, player: number): Command | null {
       return known ? { type, player, id: known } : null;
     }
     case "sell":
+    case "help":
       return whole(id) ? { type, player, id } : null;
     case "train":
       return whole(level) ? { type, player, level } : null;

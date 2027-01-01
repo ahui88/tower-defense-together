@@ -111,7 +111,7 @@ describe("two players", { timeout: 60_000 }, () => {
     const { a, b } = startTwo();
     expect(a.session.seats.map((s) => s.name)).toEqual(["Ann", "Ben"]);
     expect([a.session.you, b.session.you]).toEqual([0, 1]);
-    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false], heroes: ["warden", "warden"], seed: expect.any(Number) });
+    expect(b.session.match!.setup).toEqual({ map: "open", players: 2, easy: [false, false], heroes: ["warden", "warden"], seed: expect.any(Number), weather: false });
     expect(a.session.match!.setup.seed).toBe(b.session.match!.setup.seed);
   });
 
@@ -302,6 +302,9 @@ describe("the door", () => {
     expect(cleanCommand({ type: "upgrade", id: 3, path: "volley" }, 1)).toEqual({ type: "upgrade", player: 1, id: 3, path: "volley" });
     expect(cleanCommand({ type: "move", player: 0, x: 3, y: 4, extra: "x" }, 1)).toEqual({ type: "move", player: 1, x: 3, y: 4 });
     expect(cleanCommand({ type: "move", x: 3.5, y: 4 }, 1)).toBeNull();
+    expect(cleanCommand({ type: "help", player: 0, id: 3, extra: "x" }, 1)).toEqual({ type: "help", player: 1, id: 3 });
+    expect(cleanCommand({ type: "relic", id: "horn" }, 1)).toEqual({ type: "relic", player: 1, id: "horn" });
+    expect(cleanCommand({ type: "relic", id: "toString" }, 1)).toBeNull();
     expect(cleanCommand({ type: "upgrade", id: 3, path: { evil: 1 } }, 1)).toEqual({ type: "upgrade", player: 1, id: 3 });
     for (const bad of [null, 5, {}, { type: "away", away: true }, { type: "build", kind: "castle", x: 1, y: 1 },
       { type: "build", kind: "bolt", x: 1.5, y: 1 }, { type: "give", to: "0", amount: 5 }]) {

@@ -18,7 +18,7 @@ const STEPS = 8;
 export const LAYER = { hidden: 1, enemies: 2, glow: 3 };
 /** WebGL's name for "only where something closer has been drawn already". */
 const GREATER = 0x0204;
-const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0", boss: "#e0402c", flyer: "#c98a5a", treasure: "#ffd24a" };
+const HIDDEN: Record<EnemyKind, string> = { walker: "#c8553a", runner: "#d9c08a", brute: "#8f7fb0", boss: "#e0402c", flyer: "#c98a5a", treasure: "#ffd24a", saboteur: "#e0452c" };
 
 interface Build {
   size: number;
@@ -48,7 +48,10 @@ export const BUILDS: Record<EnemyKind, Build> = {
   boss: { size: 0.88, round: 1.74, eyes: [2.18, 0.37], bar: 3.3, fall: 1.1, tall: [3.1, 0.3], chest: 1.6, girth: 0.42, shove: 0.012, arrows: 9 },
   flyer: { size: 0.7, round: 1, eyes: [0.81, 0.72], bar: 1.5, fall: 0.55, chest: 0.66, girth: 0.16, shove: 0.12, arrows: 2 },
   treasure: { size: 0.9, round: 2.1, eyes: [0.85, 0.72], bar: 1.6, fall: 0.3, chest: 0.68, girth: 0.14, shove: 0.1, arrows: 3 },
+  saboteur: { size: 0.62, round: 0.9, eyes: [1.05, 0.17], bar: 1.45, fall: 0.4, chest: 0.74, girth: 0.16, shove: 0.11, arrows: 3 },
 };
+
+export const isHound = (kind: EnemyKind) => kind === "runner" || kind === "treasure";
 
 /** An arrow in a body, measured from its feet as if it faced forward. */
 interface Stuck {
@@ -108,7 +111,7 @@ export class EnemyArt {
       skin.emissiveColor = hide.emissiveColor;
       return Array.from({ length: STEPS }, (_, i) => files.model(`${body}-step${i}`, skin, true));
     };
-    this.steps = { walker: walk("raider"), runner: walk("runner"), brute: walk("brute"), boss: walk("warlord"), flyer: walk("flyer"), treasure: walk("treasure", "runner") };
+    this.steps = { walker: walk("raider"), runner: walk("runner"), brute: walk("brute"), boss: walk("warlord"), flyer: walk("flyer"), treasure: walk("treasure", "runner"), saboteur: walk("saboteur", "raider") };
     const outline = (kind: EnemyKind) => {
       const flat = files.material(`${kind}Hidden`);
       flat.disableLighting = true;
@@ -122,7 +125,7 @@ export class EnemyArt {
         return ghost;
       });
     };
-    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute"), boss: outline("boss"), flyer: outline("flyer"), treasure: outline("treasure") };
+    this.hidden = { walker: outline("walker"), runner: outline("runner"), brute: outline("brute"), boss: outline("boss"), flyer: outline("flyer"), treasure: outline("treasure"), saboteur: outline("saboteur") };
   }
 
   clear(): void {

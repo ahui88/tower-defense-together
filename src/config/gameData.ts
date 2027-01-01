@@ -28,7 +28,7 @@ export const RULES = {
   /** Enemy health grows by this many percent per wave. */
   healthGrowth: 37,
   /** Percent of the normal health, for enemies from the gate of a player who chose Easy. */
-  easyHealth: 65,
+  easyHealth: 60,
   /** Percent of your unspent gold you earn after each wave, and the most it can be. */
   interest: 5,
   interestMost: 20,
@@ -324,7 +324,7 @@ export const RELICS: Record<RelicId, RelicData> = {
 };
 export const RELIC_IDS = Object.keys(RELICS) as RelicId[];
 
-export type EnemyKind = "walker" | "runner" | "brute" | "flyer" | "boss" | "treasure";
+export type EnemyKind = "walker" | "runner" | "brute" | "flyer" | "boss" | "treasure" | "saboteur";
 
 export interface EnemyData {
   name: string;
@@ -355,6 +355,7 @@ export const ENEMIES: Record<EnemyKind, EnemyData> = {
   boss: { name: "Warlord", health: 250, speed: cellsPerSecond(0.8), gold: 60, lives: 10, blow: 40 },
   /** Takes no lives, only the gold you could have had. */
   treasure: { name: "Treasure hound", health: 45, speed: cellsPerSecond(3), gold: 30, lives: 0, blow: 0 },
+  saboteur: { name: "Saboteur", health: 55, speed: cellsPerSecond(1.8), gold: 5, lives: 1, blow: 10 },
 };
 
 export interface WaveGroup {
@@ -369,6 +370,7 @@ const runners = (count: number): WaveGroup => ({ kind: "runner", count, gap: sec
 const brutes = (count: number): WaveGroup => ({ kind: "brute", count, gap: seconds(2) });
 const flyers = (count: number): WaveGroup => ({ kind: "flyer", count, gap: seconds(1.1) });
 const treasure: WaveGroup = { kind: "treasure", count: 1, gap: seconds(1) };
+const saboteurs = (count: number): WaveGroup => ({ kind: "saboteur", count, gap: seconds(3) });
 const boss: WaveGroup = { kind: "boss", count: 1, gap: seconds(3) };
 
 /** Groups arrive one after another. */
@@ -378,18 +380,94 @@ export const WAVES: WaveGroup[][] = [
   [runners(14), treasure],
   [flyers(5), walkers(10)],
   [brutes(2), boss, walkers(8)],
-  [walkers(22), treasure],
+  [walkers(12), saboteurs(3), walkers(10), treasure],
   [runners(14), flyers(8)],
-  [brutes(8), runners(8)],
+  [brutes(4), saboteurs(3), brutes(4), runners(8)],
   [walkers(18), treasure, flyers(9), brutes(5)],
-  [runners(12), walkers(20), boss, brutes(8)],
+  [runners(12), walkers(20), boss, saboteurs(3), brutes(8)],
 ];
 
 const hasKind = (kind: EnemyKind) => (wave: number) => WAVES[wave - 1]?.some((g) => g.kind === kind) ?? false;
 export const hasBoss = hasKind("boss");
 export const hasFlyers = hasKind("flyer");
+export const hasSaboteurs = hasKind("saboteur");
 /** The first wave after this one that has it, or 0. */
 export const nextWith = (has: (wave: number) => boolean, after: number) => WAVES.findIndex((_, i) => i >= after && has(i + 1)) + 1;
+
+// ── Saboteurs ────────────────────────────────────────────────────────────────
+
+/** They leave the road for the best tower near it, climb it and keep it from shooting, until a hero throws them off. */
+export const SABOTAGE = {
+  /** How close the road has to come to a tower. */
+  reach: cells(3.6),
+  /** Ticks to get up there, and how long they stay if nobody comes. */
+  climb: seconds(1),
+  ticks: seconds(25),
+  /** How close to the middle of the tower a hero has to stand. */
+  help: cells(2.3),
+  /** Thrown off, they lose this many percent of their full health and lie stunned. */
+  fall: 50,
+  stunTicks: seconds(2),
+};
+
+// ── The Warlord learns ───────────────────────────────────────────────────────
+
+/** What can hurt an enemy, as the Warlord tells it apart. Heroes' arrows and ice count with the towers'. */
+export type Craft = "bolt" | "cannon" | "fire" | "ice" | "storm";
+export const CRAFTS: Craft[] = ["bolt", "cannon", "fire", "ice", "storm"];
+
+/** He watches these waves, and longer if nothing hurts. In another, his army is ready for whatever hurt it most. */
+export const LESSON = {
+  from: 3,
+  until: 5,
+  strikes: 10,
+  /** Percent of the slowing that still works, where ice was the strongest. It can't freeze them either. */
+  slowing: 50,
+  /** Percent of all this at the gate of a player who chose Easy. */
+  easy: 50,
+};
+
+/** `through`: percent of the damage that still gets through. The stronger a tower is alone, the less. */
+export const GEAR: Record<Craft, { name: string; about: string; through: number }> = {
+  bolt: { name: "tower shields", about: "Arrows hurt them a quarter less", through: 75 },
+  cannon: { name: "padded coats", about: "Cannon blasts hurt them a third less", through: 67 },
+  fire: { name: "wet cloaks", about: "Fire barely hurts them", through: 25 },
+  ice: { name: "fur cloaks", about: "Ice hurts and slows them half as much, and can't freeze them", through: 50 },
+  storm: { name: "dry leathers", about: "Lightning hurts them less than half as much", through: 40 },
+};
+
+// ── Weather, for matches that want it ────────────────────────────────────────
+
+export type WeatherId = "clear" | "sun" | "rain" | "snow" | "wind" | "fog";
+
+export interface WeatherData {
+  name: string;
+  about: string;
+}
+
+/** Each helps one kind of tower and hurts another. Rain always brings a Warlord, and snow brings flyers. */
+export const WEATHERS: Record<WeatherId, WeatherData> = {
+  clear: { name: "Clear sky", about: "Nothing changes" },
+  sun: { name: "Bright sun", about: "Bolts see 1 cell farther. Ice melts twice as fast" },
+  rain: { name: "Rain", about: "Lightning jumps 2 more times. Fire burns half as long" },
+  snow: { name: "Snow", about: "Ice freezes one hit sooner. Cannons load a quarter slower" },
+  wind: { name: "Strong wind", about: "All fire spreads to those close by. Bolts see 1 cell less far" },
+  fog: { name: "Fog", about: "Every tower but the Cannon sees 1 cell less far" },
+};
+/** Dealt out over the waves that bring neither a Warlord nor flyers, after the first. */
+export const WEATHER_DECK: WeatherId[] = ["sun", "wind", "fog", "clear"];
+
+export const WEATHER = {
+  sight: cells(1),
+  /** Percent of how long ice lasts in the sun, and fire in the rain. */
+  sunIce: 50,
+  rainFire: 50,
+  rainJumps: 2,
+  snowFreeze: 1,
+  /** Percent of a Cannon's loading time in the snow. */
+  snowCannon: 125,
+  windSpread: cells(1.4),
+};
 
 // ── Heroes ───────────────────────────────────────────────────────────────────
 
@@ -461,11 +539,11 @@ export const HEROES: Record<HeroId, HeroData> = {
     name: "Warden", job: "Stops enemies and fights them up close",
     power: { name: "Lion's leap", about: "Leaps to a spot, stuns everyone there and holds it", reach: cells(2) },
     levels: heroLevels(
-      { cooldown: seconds(0.8), range: cells(0.9), damage: 16, health: 160, holds: 1, powerDamage: 20, powerTicks: seconds(2) },
-      { cost: 60, damage: 36, health: 300, holds: 2, powerDamage: 40, about: "Stops two enemies at once" },
-      { cost: 100, from: 3, damage: 70, health: 520, sweepEvery: 4, powerDamage: 75, about: "Every fourth blow sweeps through everyone close" },
-      { cost: 170, from: 6, damage: 110, health: 750, holds: 3, powerDamage: 120, about: "Stops three enemies at once" },
-      { cost: 280, from: 8, damage: 170, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, powerDamage: 180, about: "If he falls, the light of the crystal strikes everyone close" },
+      { cooldown: seconds(0.8), range: cells(0.9), damage: 15, health: 160, holds: 1, powerDamage: 20, powerTicks: seconds(2) },
+      { cost: 60, damage: 34, health: 300, holds: 2, powerDamage: 40, about: "Stops two enemies at once" },
+      { cost: 100, from: 3, damage: 66, health: 520, sweepEvery: 4, powerDamage: 75, about: "Every fourth blow sweeps through everyone close" },
+      { cost: 170, from: 6, damage: 104, health: 750, holds: 3, powerDamage: 120, about: "Stops three enemies at once" },
+      { cost: 280, from: 8, damage: 160, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, powerDamage: 180, about: "If he falls, the light of the crystal strikes everyone close" },
     ),
   },
   huntress: {

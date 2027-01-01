@@ -12,6 +12,9 @@ const HEIGHT: Record<TowerKind, [walls: number, top: number][]> = {
   mage: [[0.95, 1.8], [1.1, 1.95], [1.25, 2.1], [1.35, 2.2]],
   wall: [[0.75, 0.75]],
 };
+/** Where someone on its roof stands. */
+export const roofOf = (kind: TowerKind, level: number) => HEIGHT[kind][level - 1]![0];
+
 /** Half the width of the building, and of what stands on it. The ground around it is free. */
 const WALLS: Record<TowerKind, number> = { bolt: 0.8, cannon: 0.8, mage: 0.55, wall: 1 };
 const CREW = 0.45;

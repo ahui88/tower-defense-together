@@ -5,7 +5,7 @@ import {
   Color3, Color4, DirectionalLight, DynamicTexture, Engine, HemisphericLight, Mesh, MeshBuilder, Quaternion,
   Scene, ShadowGenerator, StandardMaterial, TargetCamera, Vector3, VertexData, type InstancedMesh,
 } from "../core/babylon";
-import { CELL, ENEMIES, HERO, HEROES, RELIC, ROAR, TICKS_PER_SECOND, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
+import { CELL, ENEMIES, HERO, HEROES, RELIC, ROAR, SABOTAGE, TICKS_PER_SECOND, hasBoss, hasFlyers, statsOf, type TowerKind } from "../config/gameData";
 import { MAX_PLAYERS, ROAD, ROCK, type Field, type Way } from "../config/maps";
 import { cellX, cellY, spotOn, type Spot } from "../sim/paths";
 import { towerCenter, type Enemy, type Hero, type Sim, type Shot, type SimEvent } from "../sim/sim";
@@ -13,6 +13,8 @@ import { ALWAYS, Fires } from "./fires";
 import { FOV, eye, worldX, worldZ, type CameraView } from "./cameraMath";
 import { Arrows, chance } from "./arrows";
 import { BUILDS, EnemyArt, LAYER } from "./enemyArt";
+import { GearArt } from "./gear";
+import { roofOf } from "./pick";
 import { Landmarks } from "./landmarks";
 import { ModelFiles } from "./modelFiles";
 import { Models } from "./models";
@@ -105,6 +107,11 @@ export class Stage {
   private gloom = 0;
   /** The same for the snow before flyers. */
   private frost = 0;
+  /** How thick the other weather is, 0 to 1. The HUD lays fog and sunlight over the picture. */
+  readonly air = { fog: 0, sun: 0, wind: 0 };
+  private readonly gear: GearArt;
+  /** Saboteurs on their way down, from where they were on the roof. */
+  private landing = new Map<number, { x: number; y: number; z: number; age: number }>();
   private gates: [number, number, number][] = [];
   private shrine: { spot: [number, number, number]; size: number } = { spot: [0, 0, 0], size: 1 };
   /** Simple shapes that make way for the detailed ones. */
@@ -171,6 +178,7 @@ export class Stage {
     this.rock = files.ground("riverbank", "#a8987d");
     this.towers = new TowerArt(files, this.cloth);
     this.enemies = new EnemyArt(files, this.cloth);
+    this.gear = new GearArt(files);
     this.arrows = this.enemies.arrows = new Arrows(files, this.cloth, scene);
     this.landmarks = new Landmarks(files);
     const figures = loadFigures(files, this.cloth);
@@ -389,6 +397,8 @@ export class Stage {
     for (const hero of this.heroes) hero.clear();
     this.falling = [];
     this.gloom = this.frost = 0;
+    Object.assign(this.air, { fog: 0, sun: 0, wind: 0 });
+    this.landing.clear();
     this.dim();
     this.arrows.clear();
     this.spells.clear();
@@ -618,6 +628,7 @@ export class Stage {
     this.drawTowers(sim, ghost, selected);
     this.drawPending(pending);
     this.drawEnemies(sim, alpha, seconds, view.yaw);
+    this.drawClimbers(sim, alpha);
     this.drawHeroes(sim, alpha, seconds, view.yaw);
     this.drawPost(sim, me, selected === HERO_ID && !ghost);
     if (aim) this.drawAim(aim);
@@ -643,7 +654,10 @@ export class Stage {
     this.gatherClouds(sim, seconds);
     if (this.trail) this.trail.alpha = TRAIL.calm + (TRAIL.soon - TRAIL.calm) * this.frost;
     if (this.frost > 0) this.drawSnow(view, this.frost);
-    if (this.mood.isRaining || this.gloom > 0) this.drawRain(view, (this.mood.isRaining ? 1 : 0) + this.gloom);
+    // With weather that counts, it only rains when it rains.
+    const always = this.mood.isRaining && !sim.setup.weather ? 1 : 0;
+    if (always || this.gloom > 0) this.drawRain(view, always + this.gloom);
+    if (this.air.wind > 0) this.drawWind(view, this.air.wind);
 
     for (const pool of this.models.pools) pool.finish();
     this.scene.render();
@@ -695,7 +709,7 @@ export class Stage {
     if (!shown) return;
     const x = worldX(this.field, towerCenter(shown.x));
     const z = worldZ(this.field, towerCenter(shown.y));
-    const reach = ("level" in shown ? statsOf(shown.kind, shown.level, shown.path) : statsOf(shown.kind, 1, null)).range / CELL;
+    const reach = ("level" in shown ? sim.statsNow(shown.kind, shown.level, shown.path) : sim.statsNow(shown.kind, 1, null)).range / CELL;
     this.reach.position.set(x, 0.05, z);
     this.reach.scaling.set(reach, reach, 1);
     this.tile.position.set(x, 0.06, z);
@@ -755,9 +769,22 @@ export class Stage {
         z += Math.cos(heading) * lunge;
       }
       const facing = this.turn(-enemy.id, heading, Math.min(1, seconds * 10));
-      const wade = this.feetOf(enemy, x, z);
+      let wade = this.feetOf(enemy, x, z);
+      const from = this.landing.get(enemy.id);
+      if (from) {
+        // Down from the roof in an arc.
+        from.age += seconds / 0.45;
+        if (from.age >= 1) this.landing.delete(enemy.id);
+        else {
+          x = from.x + (x - from.x) * from.age;
+          z = from.z + (z - from.z) * from.age;
+          wade = from.y + (wade - from.y) * from.age ** 2 + Math.sin(from.age * Math.PI) * 0.35;
+        }
+      }
       if (this.hasModels) {
         this.enemies.draw(enemy.id, enemy.kind, x, wade, z, facing, this.mood.fire, this.towers.glows, enemy.frozen > 0);
+        if (enemy.kind === "saboteur") this.gear.draw("hood", enemy.kind, x, wade, z, facing);
+        else if (sim.isReadyFor(enemy, sim.lesson)) this.gear.draw(sim.lesson!, enemy.kind, x, wade, z, facing);
         this.spells.drawSuffering(enemy, x, wade, z, facing);
       } else {
         const body = this.models.enemies[enemy.kind].next();
@@ -899,13 +926,15 @@ export class Stage {
 
   /** Rain comes in before a Warlord does, and lasts until it is gone. */
   private gatherClouds(sim: Sim, seconds: number): void {
-    const areFlyersComing = !sim.isOver && ((sim.isBetweenWaves && hasFlyers(sim.wave + 1)) || sim.enemies.some((e) => ENEMIES[e.kind].flies) || (sim.phase === "wave" && hasFlyers(sim.wave)));
+    const shown = sim.setup.weather && !sim.isOver ? sim.forecast[sim.isBetweenWaves ? sim.wave : sim.wave - 1] : undefined;
+    for (const id of ["fog", "sun", "wind"] as const) this.air[id] = Math.max(0, Math.min(1, this.air[id] + (shown === id ? seconds : -seconds) / 4));
+    const areFlyersComing = shown ? shown === "snow" : !sim.isOver && ((sim.isBetweenWaves && hasFlyers(sim.wave + 1)) || sim.enemies.some((e) => ENEMIES[e.kind].flies) || (sim.phase === "wave" && hasFlyers(sim.wave)));
     const frost = Math.max(0, Math.min(1, this.frost + (areFlyersComing ? seconds : -seconds) / 4));
     if (frost !== this.frost) {
       this.frost = frost;
       this.dim();
     }
-    const isComing = !sim.isOver && ((sim.isBetweenWaves && hasBoss(sim.wave + 1)) || sim.isBossHere);
+    const isComing = shown ? shown === "rain" : !sim.isOver && ((sim.isBetweenWaves && hasBoss(sim.wave + 1)) || sim.isBossHere);
     const next = Math.max(0, Math.min(1, this.gloom + (isComing ? seconds : -seconds) / 4));
     if (next === this.gloom) return;
     this.gloom = next;
@@ -1045,6 +1074,55 @@ export class Stage {
       drop.position.set(view.x + x - y * 0.12, y, view.z + z);
       drop.rotation.z = -0.12;
       drop.scaling.setAll(view.distance / 48);
+    }
+  }
+
+  /** Streaks and leaves that race across the screen, whichever way the map lies. */
+  private drawWind(view: CameraView, power: number): void {
+    const [cos, sin] = [Math.cos(view.yaw), Math.sin(view.yaw)];
+    const wide = view.distance * 0.8;
+    for (let i = 0; i < 130 * power; i++) {
+      const isLeaf = i % 3 === 0;
+      const copy = (isLeaf ? this.models.leaf : this.models.rain).next();
+      const speed = (isLeaf ? 9 : 26) + (i % 5) * 2;
+      const x = (((i * 0.618034 * wide * 2 + this.time * speed) % (wide * 2)) + wide * 2) % (wide * 2) - wide;
+      const z = (((i * 0.754878) % 1) - 0.5) * wide * 1.3;
+      const y = 0.5 + ((i * 0.37) % 1) * view.distance * 0.16 + Math.sin(this.time * 2.4 + i) * (isLeaf ? 0.5 : 0.1);
+      copy.position.set(view.x + x * cos + z * sin, y, view.z - x * sin + z * cos);
+      if (isLeaf) copy.rotation.set(this.time * 5 + i, this.time * 3 + i * 2, i);
+      else copy.rotation.set(0, view.yaw, Math.PI / 2);
+      const size = (view.distance / (isLeaf ? 15 : 30)) * (0.8 + (i % 4) * 0.15);
+      copy.scaling.set(size, isLeaf ? size : size * 3.4, size); // long streaks
+    }
+  }
+
+  /** Up the wall in a few leaps, and then at the crew until someone comes. */
+  private drawClimbers(sim: Sim, alpha: number): void {
+    for (const { enemy, tower: id, ticks } of sim.climbers) {
+      const tower = sim.towers.find((t) => t.id === id);
+      if (!tower) continue;
+      const [cx, cz] = [worldX(this.field, towerCenter(tower.x)), worldZ(this.field, towerCenter(tower.y))];
+      const [rx, rz] = [worldX(this.field, enemy.x), worldZ(this.field, enemy.y)];
+      const far = Math.max(0.01, Math.hypot(rx - cx, rz - cz));
+      // On the side he came from, between the crew and the edge.
+      const [tx, tz] = [cx + ((rx - cx) / far) * 0.42, cz + ((rz - cz) / far) * 0.42];
+      const roof = roofOf(tower.kind, tower.level);
+      const t = Math.min(1, (ticks + alpha) / SABOTAGE.climb);
+      const isUp = t >= 1;
+      const over = Math.min(1, t * 1.25);
+      const shake = isUp ? Math.sin(this.time * 17 + id) * 0.05 : 0;
+      const x = rx + (tx - rx) * over + shake;
+      const z = rz + (tz - rz) * over - shake;
+      const y = this.low + (roof - this.low) * over + Math.sin(over * Math.PI) * 0.5 + (isUp ? Math.abs(Math.sin(this.time * 9 + id)) * 0.08 : 0);
+      const facing = Math.atan2(cx - rx, cz - rz) + (isUp ? Math.sin(this.time * 6 + id) * 0.5 : 0);
+      if (this.hasModels) {
+        this.enemies.draw(enemy.id, "saboteur", x, y, z, facing, this.mood.fire, this.towers.glows);
+        this.gear.draw("hood", "saboteur", x, y, z, facing);
+      } else this.models.enemies.saboteur.next().position.set(x, y, z);
+      this.landing.set(enemy.id, { x, y, z, age: 0 });
+      if (isUp && this.isPuffing && Math.floor(this.time * 20) % 3 === 0) {
+        this.smoke.add({ x: cx, y: roof + 0.2, z: cz, dx: Math.sin(this.time * 7) * 0.3, dy: 0.7, dz: Math.cos(this.time * 5) * 0.3, size: 0.22, grow: 0.4, life: 1, color: SOOT, alpha: 0.5 });
+      }
     }
   }
 

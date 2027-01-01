@@ -83,3 +83,7 @@ In the browser: `scripts/reaction-test.py` plays each pair of towers and checks 
 ## 2026-12-31: relics and the Treasure hound
 
 In the browser: `scripts/relic-test.py` covers the choice, its keys, putting it off, the end screen, a new match, three phone sizes and the hound.
+
+## 2026-12-31: the Warlord learns, saboteurs, weather
+
+In the browser: `scripts/warlord-test.py` covers the choice in the menu, the forecast, each weather, the signs over silenced towers, all five lessons, and two phone sizes.

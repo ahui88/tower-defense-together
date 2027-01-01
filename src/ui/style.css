@@ -172,3 +172,28 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 }
 @media (max-height: 480px) { .offer { padding: 8px 12px; } .offer h2 { font-size: 16px; margin-bottom: 6px; } .offer svg { width: 34px; height: 34px; } .offer .cards button { padding: 8px; gap: 4px; } .offer .later { margin-top: 2px; } .side { bottom: calc(150px + env(safe-area-inset-bottom)); } }
 @media (max-width: 1000px), (max-height: 560px) { #hud:has(.tower:not([hidden])) .side { visibility: hidden; } }
+
+/* Saboteurs, weather and the Warlord's lesson */
+.alerts { position: absolute; inset: 0; pointer-events: none; }
+#hud .alerts button { position: absolute; left: 0; top: 0; padding: 4px 10px; border-radius: 9px; border: 2px solid #7d1420; background: var(--bad); color: #fff; font-weight: 700; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 6px rgba(43, 34, 51, .5); will-change: transform; }
+.alerts b { display: inline-block; animation: knock .5s ease-in-out infinite alternate; }
+@keyframes knock { from { transform: translateY(1px); } to { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .alerts b { animation: none; } }
+#hud .forecast { display: flex; justify-content: center; gap: 2px; margin-top: 3px; padding: 1px 3px; border: 0; border-radius: 7px; background: #efe3c6; }
+.forecast span { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; line-height: 0; } .forecast svg { width: 15px; height: 15px; }
+.forecast .past { opacity: .28; } .forecast .now { background: #2f6fe0; color: #fff; }
+.tower .warn b { color: var(--bad); }
+.float.freed { color: #b9f3a8; }
+.sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.sky::before, .sky::after { content: ""; position: absolute; inset: -12%; }
+.sky::before { opacity: calc(var(--fog, 0) * .7); background:
+  radial-gradient(45% 30% at 22% 30%, rgba(226, 232, 236, .9), transparent), radial-gradient(50% 34% at 78% 22%, rgba(226, 232, 236, .85), transparent),
+  radial-gradient(55% 32% at 50% 82%, rgba(226, 232, 236, .9), transparent), linear-gradient(rgba(214, 222, 228, .42), rgba(214, 222, 228, .3)); animation: drift 26s ease-in-out infinite alternate; }
+.sky::after { opacity: calc(var(--sun, 0) * .9); background: radial-gradient(70% 60% at 82% 0%, rgba(255, 222, 130, .5), transparent), linear-gradient(rgba(255, 206, 110, .13), rgba(255, 206, 110, .05)); }
+@keyframes drift { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
+@media (prefers-reduced-motion: reduce) { .sky::before { animation: none; } }
+.pair { display: flex; flex-wrap: wrap; column-gap: 26px; } .cover .sky-about { margin: 5px 0 0; font-size: 13px; line-height: 1.3; }
+.alerts i { font-style: normal; }
+@media (max-width: 560px) { .alerts i, .cover .sky-about { display: none; } .pair { column-gap: 14px; } .cover h1 { font-size: 22px; } .light { margin-top: 8px; } }
+@media (max-height: 480px) { .cover .sky-about { display: none; } #hud .forecast { margin-top: 1px; padding: 0 2px; } .forecast span { width: 15px; height: 14px; } .forecast svg { width: 12px; height: 12px; } }
+@media (max-width: 1000px), (max-height: 560px) { .tower .warn span { display: inline !important; } }

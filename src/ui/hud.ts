@@ -3,8 +3,9 @@
 import "./style.css";
 import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { BURN_BEAT, ENEMIES, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RELICS, RELIC_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, statsOf, type HeroId, type HeroLevel, type PathId, type ReactionData, type RelicId, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, GEAR, LESSON, SABOTAGE, WEATHERS, hasSaboteurs, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RELICS, RELIC_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, type HeroId, type HeroLevel, type PathId, type ReactionData, type RelicId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
+import { weatherIcon } from "./weatherIcons";
 import { relicIcon } from "./relicIcons";
 import { showCode, type RefusalReason, type Seat } from "../net/protocol";
 import { hasChoice, type Refusal, type Sim, type Tower } from "../sim/sim";
@@ -32,6 +33,9 @@ export interface HudActions {
   chooseLight(light: MoodId | "any"): void;
   chooseEasy(isEasy: boolean): void;
   chooseHero(hero: HeroId): void;
+  chooseWeather(isOn: boolean): void;
+  /** Sends your hero to throw a saboteur off this tower. */
+  sendHelp(tower: number): void;
   playAlone(): void;
   /** Opens a new room, or joins the one in the link. */
   meet(name: string, code: string): void;
@@ -114,7 +118,7 @@ export class Hud {
           <span class="who"></span><span class="gold">● <b></b></span>
           <button class="give" title="Give gold">Give ${GIFT}</button>
         </div>
-        <div class="wave panel"><b></b><small class="next"></small><small class="soon"></small></div>
+        <div class="wave panel"><b></b><small class="next"></small><small class="soon"></small><button class="forecast" hidden></button></div>
         <div class="tools panel">
           <button class="speed" title="Speed (F)">1×</button>
           <button class="pause" title="Pause (P)" aria-label="Pause">❚❚</button>
@@ -123,6 +127,8 @@ export class Hud {
       <div class="toast panel" role="status" style="opacity:0"></div>
       <div class="tower panel" hidden></div>
       <div class="hint" hidden></div>
+      <div class="alerts"></div>
+      <div class="sky"></div>
       <div class="offer panel" role="dialog" aria-label="Choose a relic" hidden></div>
       <div class="side"><div class="relics" aria-label="Your relics"></div><button class="relic-call panel" hidden>Choose a relic</button></div>
       <button class="power panel"><i></i><b></b><small></small><kbd class="mouse-only">C</kbd></button>
@@ -151,9 +157,11 @@ export class Hud {
         <fieldset class="light"><legend>Light</legend>
           ${(["any", ...MOOD_IDS] as const).map((id) => `<button data-light="${id}">${id === "any" ? "Surprise me" : MOODS[id].name}</button>`).join("")}
         </fieldset>
+        <div class="pair">${weatherChoice}
         <fieldset class="light level"><legend>Your enemies</legend>
           <button data-easy="no">Normal</button><button data-easy="yes" title="${100 - RULES.easyHealth}% less health">Easy</button>
-        </fieldset>
+        </fieldset></div>
+        ${weatherAbout}
         <div class="row">
           <button class="play alone">Play alone</button>
           ${canMeet ? `<button class="play second friends">Play with a friend</button>` : ""}
@@ -175,10 +183,13 @@ export class Hud {
             <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
             <li>Your hero guards a spot. Select them, then pick a place on the map to send them there. They start at your crystal, and that's where they stand up again after a fall.</li>
             <li>Train your hero with gold. Everyone who gets past your hero and your towers costs lives.</li>
+            <li>Saboteurs leave the road, climb the best tower near it and keep it from shooting for ${SABOTAGE.ticks / TICKS_PER_SECOND} seconds. Your hero throws them off and comes back: click the sign over the tower. A hero who already stands beside it does it at once.</li>
+            <li>The Warlord's scouts watch how you fight in waves ${LESSON.from} to ${LESSON.until}. In wave ${LESSON.strikes} he comes back with an army that is ready for whatever hurt it most, so don't rely on one kind of tower. Or fool him.</li>
+            <li>With weather on, the signs under the wave show what's coming. Click them to read what it does.</li>
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click your hero, then the ground, to move them · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train your hero · <kbd>C</kbd> their power · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click your hero, then the ground, to move them · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train your hero · <kbd>C</kbd> their power · <kbd>H</kbd> send them to a saboteur · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
           <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Tap your hero, then the ground, to move them. For their power, press its button, tap a spot, and tap it again. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>
@@ -202,9 +213,11 @@ export class Hud {
           ${HERO_IDS.map((id) => `<button data-hero="${id}">${HEROES[id].name}</button>`).join("")}
           <p class="hero-about"></p>
         </fieldset>
+        <div class="pair">${weatherChoice}
         <fieldset class="light level"><legend>Your gate</legend>
           <button data-easy="no">Normal</button><button data-easy="yes" title="${100 - RULES.easyHealth}% less health">Easy</button>
-        </fieldset>
+        </fieldset></div>
+        ${weatherAbout}
         <div class="row"><button class="play together">Start</button><button class="play second leave">Leave</button></div>
       </div></div>
       <div class="cover paused" hidden><div class="panel"><h1>Paused</h1><p></p>
@@ -223,6 +236,13 @@ export class Hud {
     on(".hero", actions.selectHero);
     on(".power", actions.aimPower);
     for (const id of HERO_IDS) on(`[data-hero=${id}]`, () => actions.chooseHero(id));
+    on("[data-weather=no]", () => actions.chooseWeather(false));
+    on("[data-weather=yes]", () => actions.chooseWeather(true));
+    on(".forecast", () => this.toast(this.outlook, 6));
+    this.find(".alerts").addEventListener("click", (event) => {
+      const id = (event.target as HTMLElement).closest("button")?.dataset.help;
+      if (id) actions.sendHelp(Number(id));
+    });
     on(".relic-call", () => actions.openOffer(true));
     this.find(".offer").addEventListener("click", (event) => {
       const { relic, do: action } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
@@ -317,10 +337,12 @@ export class Hud {
     this.set(".speed", `${speed}×`);
 
     this.set(".wave b", sim.wave === 0 ? `${RULES.waves} waves` : `Wave ${sim.wave} of ${RULES.waves}${sim.enemiesLeft ? ` · ${sim.enemiesLeft} left` : ""}`);
-    this.set(".wave .soon", [["Flyers", hasFlyers], ["Warlord", hasBoss]].flatMap(([name, has]) => {
+    this.set(".wave .soon", [["Flyers", hasFlyers], ["Saboteurs", hasSaboteurs], ["Warlord", hasBoss]].flatMap(([name, has]) => {
       const at = nextWith(has as (wave: number) => boolean, sim.wave);
-      return at ? [`${name as string} ${at === sim.wave + 1 ? "next" : `in ${at - sim.wave}`}`] : [];
+      const gear = has === hasBoss && at === LESSON.strikes && sim.lesson ? `, ${GEAR[sim.lesson].name}` : "";
+      return at ? [`${name as string} ${at === sim.wave + 1 ? "next" : `in ${at - sim.wave}`}${gear}`] : [];
     }).join(" · "));
+    this.showForecast(sim);
     this.find(".wave").classList.toggle("boss", sim.isBossHere || (sim.isBetweenWaves && hasBoss(sim.wave + 1)));
     this.set(".wave .next", sim.wave < RULES.waves ? `Next: ${describeWave(sim.wave + 1)}` : "The last one. Hold on!");
 
@@ -364,6 +386,64 @@ export class Hud {
       f.el.remove();
       return false;
     });
+  }
+
+  private outlook = "";
+  private shownForecast = "";
+  /** The weather of this wave and those to come, as little signs. A click says what it does. */
+  private showForecast(sim: Sim): void {
+    const isOn = sim.setup.weather === true;
+    const key = isOn ? `${sim.wave} ${sim.isBetweenWaves}` : "";
+    if (key === this.shownForecast) return;
+    this.shownForecast = key;
+    const box = this.find(".forecast");
+    box.hidden = !isOn;
+    if (!isOn) return;
+    const from = Math.max(1, sim.isBetweenWaves ? sim.wave + 1 : sim.wave);
+    const say = (wave: number) => `Wave ${wave}: ${WEATHERS[sim.forecast[wave - 1]!].name}. ${WEATHERS[sim.forecast[wave - 1]!].about}`;
+    this.outlook = [from, from + 1].filter((wave) => wave <= RULES.waves).map(say).join(" · ");
+    box.innerHTML = sim.forecast.map((id, i) => `<span class="${i + 1 === from ? "now" : i + 1 < from ? "past" : ""}" title="${say(i + 1)}">${weatherIcon(id)}</span>`).join("");
+    box.setAttribute("aria-label", `Weather. ${this.outlook}`);
+  }
+
+  private alerts = new Map<number, HTMLElement>();
+  /** A sign over every silenced tower. Click it, and your hero goes there. */
+  showAlerts(all: readonly { id: number; x: number; y: number; seconds: number }[]): void {
+    for (const [id, el] of this.alerts) if (!all.some((a) => a.id === id)) {
+      el.remove();
+      this.alerts.delete(id);
+    }
+    // Clear of a message that is showing, and of each other.
+    const highest = (this.toastUntil || this.held ? this.find(".toast").getBoundingClientRect().bottom : 40) + 34;
+    const placed: { x: number; y: number }[] = [];
+    for (const { id, x: towerX, y: towerY, seconds } of all) {
+      const x = Math.min(window.innerWidth - 64, Math.max(64, towerX));
+      let y = Math.min(window.innerHeight - 120, Math.max(highest, towerY));
+      for (const other of placed) if (Math.abs(other.x - x) < 104 && Math.abs(other.y - y) < 30) y = other.y + 32;
+      placed.push({ x, y });
+      let el = this.alerts.get(id);
+      if (!el) {
+        el = document.createElement("button");
+        el.dataset.help = `${id}`;
+        el.title = "A saboteur keeps this tower from shooting. Click to send your hero (H)";
+        el.innerHTML = "<b>!</b> <i>Silenced</i> <span></span>";
+        this.find(".alerts").append(el);
+        this.alerts.set(id, el);
+      }
+      const text = `${seconds}`;
+      const label = el.querySelector("span")!;
+      if (label.textContent !== text) label.textContent = text;
+      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    }
+  }
+
+  /** Fog, sunlight and dust lie over the picture. 0 to 1 each. */
+  setSky(fog: number, sun: number, wind: number): void {
+    const { style } = this.find(".sky");
+    for (const [name, value] of [["--fog", fog], ["--sun", sun], ["--wind", wind]] as const) {
+      const text = value.toFixed(2);
+      if (style.getPropertyValue(name) !== text) style.setProperty(name, text);
+    }
   }
 
   get isOfferNew(): boolean {
@@ -473,7 +553,7 @@ export class Hud {
     const canPay = sim.gold[me]! >= cost;
     const isMine = tower.owner === me;
     // Rebuild only on a change, or a click could land on a button that was just replaced.
-    const key = [tower.id, tower.level, refund, canPay, sim.relics[tower.owner]!.length].join();
+    const key = [tower.id, tower.level, refund, canPay, sim.relics[tower.owner]!.length, sim.lesson, sim.weather].join();
     if (key === this.shownTower) return;
     this.shownTower = key;
     const level = `${tower.id} ${tower.level}`;
@@ -486,8 +566,8 @@ export class Hud {
 
     const data = TOWERS[tower.kind];
     const choice = hasChoice(tower);
-    const now = statsOf(tower.kind, tower.level, tower.path);
-    const next = isMax || choice ? null : statsOf(tower.kind, tower.level + 1, tower.path);
+    const now = sim.statsNow(tower.kind, tower.level, tower.path);
+    const next = isMax || choice ? null : sim.statsNow(tower.kind, tower.level + 1, tower.path);
     const step = (value: number, then: number | undefined, unit = "") =>
       `${value}${unit}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}${unit}</span>`}`;
     const damage = now.arrows > 1 ? `${now.arrows} × ${now.damage}` : step(now.damage, next?.damage);
@@ -512,6 +592,7 @@ export class Hud {
         <dt>Range</dt><dd>${now.range / 1000}</dd>
         <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
       </dl>
+      ${sim.lesson && sim.lesson === craftOfTower(tower) ? `<p class="reacts warn"><b>Wave ${LESSON.strikes}: ${GEAR[sim.lesson].name}</b> <span>${GEAR[sim.lesson].about}</span></p>` : ""}
       ${reactionsOf(tower).map(([other, { name, about }]) => `<p class="reacts"><b>With ${other}: ${name}</b> <span>${about}</span></p>`).join("")}
       ${sim.relics[tower.owner]!.filter((id) => RELICS[id].suits.some((it) => it === tower.kind || it === tower.path)).map((id) => `<p class="reacts"><b>Relic: ${RELICS[id].name}</b> <span>${RELICS[id].about}</span></p>`).join("")}
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
@@ -602,6 +683,10 @@ export class Hud {
     this.root.querySelectorAll<HTMLElement>("[data-easy]").forEach((button) => button.setAttribute("aria-pressed", `${(button.dataset.easy === "yes") === isEasy}`));
   }
 
+  markWeather(isOn: boolean): void {
+    this.root.querySelectorAll<HTMLElement>("[data-weather]").forEach((button) => button.setAttribute("aria-pressed", `${(button.dataset.weather === "yes") === isOn}`));
+  }
+
   markHero(hero: HeroId): void {
     this.root.querySelectorAll<HTMLElement>("[data-hero]").forEach((button) => button.setAttribute("aria-pressed", `${button.dataset.hero === hero}`));
     const { job, power } = HEROES[hero];
@@ -632,7 +717,8 @@ export class Hud {
     this.codeBox.focus();
   }
 
-  updateLobby(link: string, code: string, isGuest: boolean, seats: readonly Seat[], you: number, map: MapId): void {
+  updateLobby(link: string, code: string, isGuest: boolean, seats: readonly Seat[], you: number, map: MapId, weather: boolean): void {
+    this.markWeather(weather);
     (this.find(".invite input") as HTMLInputElement).value = link;
     this.set(".room-code b", showCode(code));
     this.find(".seats").replaceChildren(...seats.map((seat, i) => {
@@ -670,6 +756,14 @@ export class Hud {
       `${sim.phase === "won" ? `${sim.lives} of ${sim.startLives} lives left. ` : ""}${sim.field.isFixed ? "" : `The path was ${sim.routeLength(me)} steps long.`}` + reactionsIn(sim) + (sim.relics[me]!.length ? ` Your relics: ${sim.relics[me]!.map((id) => RELICS[id].name).join(", ")}.` : ""));
   }
 }
+
+/** What the Warlord calls this tower. */
+const craftOfTower = ({ kind, path }: Tower): string | null => (kind === "mage" ? path : kind);
+
+const weatherChoice = `<fieldset class="light" title="With weather, every wave brings its own, which helps some towers and hurts others"><legend>Weather</legend>
+            <button data-weather="no">Off</button><button data-weather="yes">On</button>
+          </fieldset>`;
+const weatherAbout = `<p class="sky-about">With weather, every wave brings its own, which helps some towers and hurts others.</p>`;
 
 /** What a tower does together with others, and with which. */
 function reactionsOf({ kind, path }: Tower): [string, ReactionData][] {
