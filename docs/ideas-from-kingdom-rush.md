@@ -26,7 +26,7 @@ We take ideas, never names, characters, art or layouts.
 
 ## What we already have
 
-Towers that branch at the top, heroes with an aimed power, gold for calling early, a board that looks ahead, flyers and bosses. We also have things Kingdom Rush doesn't: a maze you build yourself, towers that react to each other, relics, and co-op in a browser.
+Towers that branch at the top, heroes with an aimed power, gold for calling early, a board that looks ahead, flyers and bosses. We also have things we didn't find in the main Kingdom Rush games: a maze you build yourself, towers that react to each other, relics, and co-op in a browser.
 
 ## Ideas for us
 
