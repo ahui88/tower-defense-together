@@ -84,6 +84,12 @@ In the browser: `scripts/reaction-test.py` plays each pair of towers and checks 
 
 In the browser: `scripts/relic-test.py` covers the choice, its keys, putting it off, the end screen, a new match, three phone sizes and the hound.
 
+## 2027-01-01: selling at a loss, saboteurs by dice
+
+In the tests: the worth of every level, no gold from nothing, nine saboteurs per gate in every match, the weighted pick, and replays. In the browser: `scripts/warlord-test.py` also reads the sell button at levels 1 and 3.
+
+When comparing difficulty, use at least 64 matches per number. With 8 or 16 the luck of the dice is bigger than most changes.
+
 ## 2026-12-31: the Warlord learns, saboteurs, weather
 
 In the browser: `scripts/warlord-test.py` covers the choice in the menu, the forecast, each weather, the signs over silenced towers, all five lessons, and two phone sizes.

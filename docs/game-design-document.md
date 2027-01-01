@@ -42,7 +42,8 @@ When scope gets tight, cut from the bottom of this list. Exception: readability 
 | Heroes, Warlords and interest | One of four heroes per player, with a power you aim. A Warlord comes in waves 5 and 10, after rain. Unspent gold earns interest. See 4.7 | **Decided** 2026-12-31 (Anthony) |
 | Tower reactions | Four pairs of towers do something extra together, also between friends. See 4.7b | **Decided** 2026-12-31 (Anthony) |
 | Relics | After waves 2, 5 and 8 you choose one of three lasting bonuses, out of 12. See 4.7c | **Decided** 2026-12-31 (Anthony) |
-| The Warlord learns, saboteurs | His last army is ready for your strongest tower. Saboteurs silence your best towers until a hero comes. See 4.7d | **Decided** 2026-12-31 (Anthony) |
+| The Warlord learns, saboteurs | His last army is ready for your strongest tower. Saboteurs silence your towers until a hero comes. See 4.7d | **Decided** 2026-12-31 (Anthony); dice for saboteurs 2027-01-01 (Anthony) |
+| Selling | Full price only at level 1, less with every level. See "Selling" in 5 | **Decided** 2027-01-01 (Anthony) |
 | Weather | Each wave's weather helps some towers and hurts others. On or off before each match. See 4.7e | **Decided** 2026-12-31 (Anthony) |
 | Flyers on Switchback | They sweep out over the far bends and back to the crystal instead of flying straight, with a faint line under their way. See 4.8 | Asked by Jon 2026-12-28. Anthony hasn't reviewed it yet |
 | Moving the Warden | Players can send him to guard any free spot on the map. See 4.7 | **Live** since 2026-12-27, asked by Jon. Anthony hasn't reviewed it yet |
@@ -193,7 +194,7 @@ _Decided 2026-12-31 (Anthony)._
 
 - **The Warlord's scouts watch waves 3 to 5.** Whatever hurt them most, his army in wave 10 is ready for. If nothing hurt it, he keeps watching. In co-op both players' towers count together. You are told at once, the board repeats it, the army wears it, and the panel of those towers warns you. Fooling him on purpose is allowed.
 - **Why:** Fire mages alone won nearly every match, so the best plan never had to change. Now one kind of tower alone wins about one match in four with scripted players, a mix wins nine in ten, and starting with one kind and adapting wins more than eight in ten. On Easy the army is only half as well prepared.
-- **Known:** selling between waves refunds everything, so a player can swap the whole army for waves 3 to 5 and back, and fool him for free. Anthony decides whether that is clever or too cheap.
+- **Fooling him has a price, but a small one.** A player can swap the whole army for waves 3 to 5 and back. Anthony allows that (2027-01-01), at a loss: see "Selling" below. It costs about 60 gold in a scripted match and still wins, because most towers are level 1 by then and level 1 sells for the full price.
 
 | He saw | They wear | What still gets through |
 |---|---|---|
@@ -203,7 +204,12 @@ _Decided 2026-12-31 (Anthony)._
 | Ice | Fur cloaks | 50%, half the slowing, and it can't freeze them |
 | Lightning | Dry leathers | 40% |
 
-- **Saboteurs** come in waves 6, 8 and 10, three per gate. Each goes for the best tower within 3.6 cells of the road, climbs it and keeps it from shooting for 25 seconds. Then he comes down by himself and walks on.
+- **Saboteurs** leave the road, climb a tower within 3.6 cells of it and keep it from shooting. Then they come down and walk on. **The dice decide the rest** (decided 2027-01-01 by Anthony):
+  - **When:** any wave from 5 to 10, at any moment in it. You see them only when they come.
+  - **How many:** none, none, one, two, two and four per gate, shuffled over those six waves. So every match has nine, and luck decides the order, not the amount. The four never come in waves 9 and 10, where they would decide the match.
+  - **Which tower:** any near the road. The more gold is in it, the likelier it is.
+  - **How long:** 15 to 35 seconds.
+- The dice come from the match itself, so both players and every replay see the same.
 - Nothing can hit him up there but a hero. Any hero who stands beside the tower throws him off: half his health gone and stunned for 2 seconds. Any hero's power on the tower does it too. A hero posted next to your best tower guards it.
 - Rescuing is a choice, not a duty: over 320 scripted matches it saved about one life on average, most with the Huntress and on the open field. The Warden on Spiral did better staying at his post.
 - A red sign hangs over a silenced tower. Click it or press `H`: your hero goes there, throws him off and comes back to their post.
@@ -296,7 +302,20 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 
 By selling and rebuilding one tower, a player can make a wave walk back and forth. Mazing fans call this juggling.
 
-**Decided 2026-12-25 (Anthony):** a soft limit. Selling returns 100% between waves and 50% during one, so experimenting is free and juggling costs gold.
+**Decided 2026-12-25 (Anthony):** a soft limit. Selling during a wave returns half, so experimenting is free and juggling costs gold.
+
+### Selling
+
+**Decided 2027-01-01 (Anthony):** towers lose worth, like a car. Only level 1 sells for everything you put in.
+
+| Level | Between waves | During a wave |
+|---|---|---|
+| 1 | 100% | 50% |
+| 2 | 85% | 42% |
+| 3 | 70% | 35% |
+| 4 | 55% | 27% |
+
+The percentages are Claude's pick. The tower's panel shows how far the worth drops with the next level.
 
 ## 6. Roadmap
 

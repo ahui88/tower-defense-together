@@ -3,7 +3,7 @@
 import "./style.css";
 import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
-import { BURN_BEAT, ENEMIES, GEAR, LESSON, SABOTAGE, WEATHERS, hasSaboteurs, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RELICS, RELIC_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, type HeroId, type HeroLevel, type PathId, type ReactionData, type RelicId, type TowerKind, type TowerPath } from "../config/gameData";
+import { BURN_BEAT, ENEMIES, GEAR, LESSON, SABOTAGE, WEATHERS, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RELICS, RELIC_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, type EnemyKind, type HeroId, type HeroLevel, type PathId, type ReactionData, type RelicId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
 import { weatherIcon } from "./weatherIcons";
 import { relicIcon } from "./relicIcons";
@@ -180,10 +180,10 @@ export class Hud {
             <li>A Bolt gets one more archer per level. At level 4 you choose: arrows that go through everyone in line, or a volley at five enemies.</li>
             <li>On the open field, build a long maze from cheap walls. Then turn walls into towers: click one, or drag a tower along them. You can never close the way.</li>
             <li>When it snows, flyers are next. They go straight over any maze, and Cannons can't hit them. Where they fly in a curve, a faint line shows the way.</li>
-            <li>Between waves you sell for a full refund, so try things. During a wave you get half.</li>
+            <li>A tower loses worth with every level. Level 1 sells for ${RULES.resale[0]}% of the gold you put in, then ${RULES.resale.slice(1).join("%, ").replace(/, (?=\d+$)/, " and ")}%. During a wave you get half of that.</li>
             <li>Your hero guards a spot. Select them, then pick a place on the map to send them there. They start at your crystal, and that's where they stand up again after a fall.</li>
             <li>Train your hero with gold. Everyone who gets past your hero and your towers costs lives.</li>
-            <li>Saboteurs leave the road, climb the best tower near it and keep it from shooting for ${SABOTAGE.ticks / TICKS_PER_SECOND} seconds. Your hero throws them off and comes back: click the sign over the tower. A hero who already stands beside it does it at once.</li>
+            <li>From wave ${SABOTAGE.from} on, saboteurs can hide in any wave. They leave the road, climb a tower near it and keep it from shooting for ${SABOTAGE.least / TICKS_PER_SECOND} to ${SABOTAGE.most / TICKS_PER_SECOND} seconds. Nobody knows when they come or how many, and your most valuable towers are in the most danger. Your hero throws them off and comes back: click the sign over the tower. A hero who already stands beside it does it at once.</li>
             <li>The Warlord's scouts watch how you fight in waves ${LESSON.from} to ${LESSON.until}. In wave ${LESSON.strikes} he comes back with an army that is ready for whatever hurt it most, so don't rely on one kind of tower. Or fool him.</li>
             <li>With weather on, the signs under the wave show what's coming. Click them to read what it does.</li>
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
@@ -337,11 +337,12 @@ export class Hud {
     this.set(".speed", `${speed}×`);
 
     this.set(".wave b", sim.wave === 0 ? `${RULES.waves} waves` : `Wave ${sim.wave} of ${RULES.waves}${sim.enemiesLeft ? ` · ${sim.enemiesLeft} left` : ""}`);
-    this.set(".wave .soon", [["Flyers", hasFlyers], ["Saboteurs", hasSaboteurs], ["Warlord", hasBoss]].flatMap(([name, has]) => {
+    const raids = sim.wave >= RULES.waves && !sim.enemiesLeft ? [] : [sim.wave < SABOTAGE.from ? `Saboteurs from wave ${SABOTAGE.from}` : "Saboteurs any time"];
+    this.set(".wave .soon", [...[["Flyers", hasFlyers], ["Warlord", hasBoss]].flatMap(([name, has]) => {
       const at = nextWith(has as (wave: number) => boolean, sim.wave);
       const gear = has === hasBoss && at === LESSON.strikes && sim.lesson ? `, ${GEAR[sim.lesson].name}` : "";
       return at ? [`${name as string} ${at === sim.wave + 1 ? "next" : `in ${at - sim.wave}`}${gear}`] : [];
-    }).join(" · "));
+    }), ...raids].join(" · "));
     this.showForecast(sim);
     this.find(".wave").classList.toggle("boss", sim.isBossHere || (sim.isBetweenWaves && hasBoss(sim.wave + 1)));
     this.set(".wave .next", sim.wave < RULES.waves ? `Next: ${describeWave(sim.wave + 1)}` : "The last one. Hold on!");
@@ -570,6 +571,7 @@ export class Hud {
     const next = isMax || choice ? null : sim.statsNow(tower.kind, tower.level + 1, tower.path);
     const step = (value: number, then: number | undefined, unit = "") =>
       `${value}${unit}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}${unit}</span>`}`;
+    const [worth, then] = [sim.resaleOf(tower), sim.resaleOf(tower, tower.level + 1)];
     const damage = now.arrows > 1 ? `${now.arrows} × ${now.damage}` : step(now.damage, next?.damage);
     const option = (path: TowerPath, key: string) => {
       const first = path.levels[0]!;
@@ -591,12 +593,13 @@ export class Hud {
         ${now.greatEvery ? `<dt>${now.groundTicks ? "Meteor" : "Great strike"}</dt><dd>${now.greatDamage}</dd>` : ""}
         <dt>Range</dt><dd>${now.range / 1000}</dd>
         <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
+        ${isMine && !isMax ? `<dt>Sells for</dt><dd>${worth}% <span class="down">→ ${then}%</span></dd>` : ""}
       </dl>
       ${sim.lesson && sim.lesson === craftOfTower(tower) ? `<p class="reacts warn"><b>Wave ${LESSON.strikes}: ${GEAR[sim.lesson].name}</b> <span>${GEAR[sim.lesson].about}</span></p>` : ""}
       ${reactionsOf(tower).map(([other, { name, about }]) => `<p class="reacts"><b>With ${other}: ${name}</b> <span>${about}</span></p>`).join("")}
       ${sim.relics[tower.owner]!.filter((id) => RELICS[id].suits.some((it) => it === tower.kind || it === tower.path)).map((id) => `<p class="reacts"><b>Relic: ${RELICS[id].name}</b> <span>${RELICS[id].about}</span></p>`).join("")}
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
-      <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
+      <button data-do="sell"><span>Sell for ${worth}% <kbd class="mouse-only">X</kbd>${isMax ? "" : `<small class="then">${then}% once upgraded</small>`}</span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
     box.hidden = false;
   }
 
@@ -615,7 +618,7 @@ export class Hud {
       ${wall.owner !== me ? "<p>Your friend's wall</p>" : `<p class="choose">Turn it into</p>
       ${kinds.map((kind, i) => `<button class="path" data-do="raise" data-kind="${kind}" ${sim.whyNotBuild(me, kind, wall.x, wall.y) ? "disabled" : ""}>
         <span><b>${TOWERS[kind].name}</b> <kbd class="mouse-only">${PATH_KEYS[i]}</kbd><small>${TOWERS[kind].job}</small></span><span>−${sim.priceOf(me, kind, wall.x, wall.y)}</span></button>`).join("")}
-      <button data-do="sell"><span>Sell${sim.isBetweenWaves ? "" : " (half)"} <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>`}`;
+      <button data-do="sell"><span>Sell for ${sim.resaleOf(wall)}% <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>`}`;
     box.hidden = false;
   }
 
@@ -783,7 +786,10 @@ function reactionsIn(sim: Sim): string {
 }
 
 function describeWave(wave: number): string {
-  return WAVES[wave - 1]!.map((g) => (g.kind === "boss" ? "a Warlord" : g.kind === "treasure" ? "a Treasure hound" : `${g.count} ${ENEMIES[g.kind].name}s`)).join(", ");
+  // Two groups of the same kind in a row read as one.
+  const counts = new Map<EnemyKind, number>();
+  for (const { kind, count } of WAVES[wave - 1]!) counts.set(kind, (counts.get(kind) ?? 0) + count);
+  return [...counts].map(([kind, count]) => (kind === "boss" ? "a Warlord" : kind === "treasure" ? "a Treasure hound" : `${count} ${ENEMIES[kind].name}s`)).join(", ");
 }
 
 /** A little picture of a map, drawn from the real thing. */

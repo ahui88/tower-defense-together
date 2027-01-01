@@ -124,17 +124,23 @@ describe("the route", () => {
 });
 
 describe("gold", () => {
-  it("gives everything back between waves and half during one", () => {
-    const sim = new Sim();
+  it("a tower loses worth with every level, and half of the rest during a wave", () => {
+    const sim = rich();
     sim.step([build(0, 20)]);
-    const id = sim.towers[0]!.id;
-    sim.step([{ type: "upgrade", player: 0, id }]);
-    expect(sim.gold[0]).toBe(150);
-    expect(sim.refundFor(sim.towers[0]!)).toBe(50);
+    const tower = sim.towers[0]!;
+    for (const [i, percent] of RULES.resale.entries()) {
+      expect(tower.level).toBe(i + 1);
+      expect(sim.refundFor(tower)).toBe(Math.trunc((tower.spent * percent) / 100));
+      if (i < 3) sim.step([{ type: "upgrade", player: 0, id: tower.id, ...(i === 2 && { path: "volley" as const }) }]);
+    }
+    expect(RULES.resale[0]).toBe(100);
+    expect([...RULES.resale].sort((p, q) => q - p)).toEqual(RULES.resale);
     sim.step([{ type: "callWave", player: 0 }]);
-    expect(sim.refundFor(sim.towers[0]!)).toBe(25);
-    sim.step([{ type: "sell", player: 0, id }]);
-    expect(sim.gold[0]).toBe(175);
+    const half = sim.refundFor(tower);
+    expect(half).toBe(Math.trunc((tower.spent * Math.trunc(RULES.resale[3]! / 2)) / 100));
+    const had = sim.gold[0]!;
+    sim.step([{ type: "sell", player: 0, id: tower.id }]);
+    expect(sim.gold[0]! - had).toBe(half);
     expect(sim.blocked[footprintOf(sim.field, 0, 20)[0]!]).toBe(0);
   });
 
@@ -143,9 +149,13 @@ describe("gold", () => {
     for (let i = 0; i < 50; i++) {
       sim.step([build(0, 20)]);
       const id = sim.towers[0]!.id;
-      sim.step([{ type: "upgrade", player: 0, id }, { type: "sell", player: 0, id }, { type: "sell", player: 0, id }]);
+      sim.step([{ type: "sell", player: 0, id }, { type: "sell", player: 0, id }]);
     }
-    expect(sim.gold[0]).toBe(RULES.startGold);
+    expect(sim.gold[0]).toBe(RULES.startGold); // level 1 is free to try
+    sim.step([build(0, 20)]);
+    const { id } = sim.towers[0]!;
+    sim.step([{ type: "upgrade", player: 0, id }, { type: "sell", player: 0, id }]);
+    expect(sim.gold[0]).toBeLessThan(RULES.startGold);
   });
 });
 
@@ -218,7 +228,7 @@ describe("choices and spells", { timeout: 30_000 }, () => {
     sim.step([up(bolt.id, "volley"), up(bolt.id, "pierce")]);
     expect([bolt.level, bolt.path]).toEqual([4, "volley"]);
     expect(before - sim.gold[0]!).toBe(TOWERS.bolt.paths[1]!.levels[0]!.cost);
-    expect(sim.refundFor(bolt)).toBe(bolt.spent);
+    expect(sim.refundFor(bolt)).toBe(Math.trunc((bolt.spent * RULES.resale[3]!) / 100));
   });
 
   it("sends piercing arrows through everyone in line, near and far, and nobody else", () => {
@@ -1286,26 +1296,30 @@ describe("relics", { timeout: 60_000 }, () => {
 
 describe("saboteurs", { timeout: 60_000 }, () => {
   /** Calls waves until a saboteur comes, with towers that are easy to tell apart. Nobody shoots, so nobody dies on the way. */
+  let wave = 10;
   function visited(map: MapId = "switchback"): { sim: Sim; best: number } {
+    wave = 10;
     const sim = rich({ map, players: 1 });
     sim.lives = 1e9;
     sim.step([build(9, 8), build(12, 8), build(9, 12)]);
     const best = sim.towers[1]!.id;
     for (let i = 0; i < 2; i++) sim.step([{ type: "upgrade", player: 0, id: best }]);
+    sim.towers.forEach((t) => (t.spent = t.id === best ? 1e6 : 0)); // the dice go by gold, so there is no doubt
     while (!sim.enemies.some((e) => e.kind === "saboteur")) step(sim);
+    wave = sim.wave;
     return { sim, best };
   }
   const step = (sim: Sim, commands: Command[] = []) => {
     sim.shots = [];
     sim.towers.forEach((t) => (t.wait = 99));
-    sim.step(sim.whyNotCall(0) || sim.wave >= 6 ? commands : [...commands, { type: "callWave", player: 0 }]);
+    sim.step(sim.whyNotCall(0) || sim.wave >= wave ? commands : [...commands, { type: "callWave", player: 0 }]);
   };
   const until = (sim: Sim, isDone: () => boolean) => {
     for (let i = 0; i < 4000 && !isDone(); i++) step(sim);
     expect(isDone()).toBe(true);
   };
 
-  it("goes for the best tower, silences it, and comes down by himself", () => {
+  it("goes for a tower, silences it, and comes down by himself", () => {
     const { sim, best } = visited();
     until(sim, () => sim.climbers.length > 0);
     const [climber] = sim.climbers as [typeof sim.climbers[0]];
@@ -1323,10 +1337,55 @@ describe("saboteurs", { timeout: 60_000 }, () => {
     sim.enemies.pop();
     const { ticks } = climber;
     until(sim, () => !sim.climbers.includes(climber));
-    expect(climber.ticks - ticks).toBeLessThanOrEqual(SABOTAGE.ticks);
+    expect(climber.ticks - ticks).toBeLessThanOrEqual(climber.stays);
+    expect(climber.stays).toBeGreaterThanOrEqual(SABOTAGE.least);
+    expect(climber.stays).toBeLessThanOrEqual(SABOTAGE.most);
     expect(climber.enemy.health).toBe(climber.enemy.maxHealth);
     until(sim, () => !sim.enemies.includes(climber.enemy)); // once only, then on to the crystal
     expect(sim.climbers.some((c) => c.enemy === climber.enemy)).toBe(false);
+  });
+
+  it("comes when the dice say so: another order every match, but nine per gate in all", () => {
+    const orders = new Set<string>();
+    for (let seed = 0; seed < 25; seed++) {
+      const sim = new Sim({ map: "switchback", players: 2, seed });
+      sim.lives = 1e9;
+      const came = Array.from({ length: RULES.waves }, () => 0);
+      const ids = new Set<number>();
+      while (!sim.isOver) {
+        const isNew = sim.whyNotCall(0) === null && sim.isBetweenWaves;
+        sim.step(sim.whyNotCall(0) ? [] : [0, 1].map((player): Command => ({ type: "callWave", player })));
+        // The count on the board doesn't give away how many are hiding.
+        if (isNew) expect(sim.enemiesLeft).toBe(2 * WAVES[sim.wave - 1]!.reduce((sum, g) => sum + g.count, 0));
+        for (const e of sim.enemies) if (e.kind === "saboteur" && !ids.has(e.id)) {
+          ids.add(e.id);
+          came[e.wave - 1]! += 1;
+        }
+      }
+      expect(came.slice(0, SABOTAGE.from - 1).every((n) => n === 0)).toBe(true);
+      expect(Math.max(...came.slice(-SABOTAGE.calm)) / 2).toBeLessThan(Math.max(...SABOTAGE.deck));
+      expect(came.slice(SABOTAGE.from - 1).map((n) => n / 2).sort()).toEqual([...SABOTAGE.deck].sort());
+      orders.add(came.join());
+    }
+    expect(orders.size).toBeGreaterThan(15);
+  });
+
+  it("can pick any tower near the road, but mostly the valuable ones", () => {
+    const picks: Record<number, number> = {};
+    for (let seed = 0; seed < 300; seed++) {
+      const sim = rich({ map: "switchback", players: 1, seed });
+      sim.step([build(9, 8), build(12, 8), build(9, 12)]);
+      sim.towers.forEach((t, i) => (t.spent = [100, 200, 700][i]!));
+      const inside = sim as unknown as { spawn(kind: string, wave: number, lane: number): void };
+      inside.spawn("saboteur", 6, 0);
+      while (!sim.enemies[0]!.goal) sim.step();
+      picks[sim.enemies[0]!.goal] = (picks[sim.enemies[0]!.goal] ?? 0) + 1;
+    }
+    const [low, middle, high] = Object.values(picks) as [number, number, number];
+    expect(low).toBeGreaterThan(10);
+    expect(middle).toBeGreaterThan(low);
+    expect(high).toBeGreaterThan(150);
+    expect(high).toBeLessThan(255);
   });
 
   it("is thrown off by a hero close by, or by any power on the tower", () => {
@@ -1393,7 +1452,7 @@ describe("saboteurs", { timeout: 60_000 }, () => {
   it("never finds the way closed behind him on the open field", () => {
     const sim = rich({ map: "open", players: 1 });
     sim.step([build(8, 10)]);
-    sim.climbers = [{ enemy: { kind: "saboteur", from: 20 * 20 + 9, to: 20 * 20 + 9 } as Enemy, tower: 1, ticks: 1 }];
+    sim.climbers = [{ enemy: { kind: "saboteur", from: 20 * 20 + 9, to: 20 * 20 + 9 } as Enemy, tower: 1, ticks: 1, stays: 300 }];
     expect(sim.whyNotBuild(0, "bolt", 9, 20)).toBe("enemy");
   });
 
@@ -1513,7 +1572,10 @@ describe("balance", { timeout: 60_000 }, () => {
     }
     // A player who uses what there is: the hero helps, and relics are taken.
     const busy = { helps: true, powers: true, relics: "best" } as const;
-    for (const mix of [["cannon", "ice"], ["fire", "ice", "storm"]] as const) expect(play(serpentine(6, [...mix]), busy).won, mix.join()).toBe(true);
+    for (const mix of [["cannon", "ice"], ["fire", "ice", "storm"]] as const) {
+      const won = [1, 2, 3, 4].filter((seed) => play(serpentine(6, [...mix]), { ...busy, seed }).won);
+      expect(won.length, mix.join()).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it("rewards a good mix on the fixed roads, alone and together", () => {

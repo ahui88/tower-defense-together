@@ -4,6 +4,32 @@ Newest entries at the top.
 
 ---
 
+## 2027-01-01: Towers lose worth, and saboteurs roll dice
+
+**Asked (Anthony):** selling should be at a discount, with the full price only at level 1, like depreciation. Saboteurs should be more random.
+
+**Built**
+- A tower sells for 100, 85, 70 or 55% of its gold by level, and half of that during a wave. The panel shows it, with the drop before you upgrade.
+- Dice decide when saboteurs come, how many, which tower they pick and how long they stay. Every match still brings nine per gate, dealt like cards.
+
+**Measured with scripted players**
+- The open field suddenly got much harder (53 wins of 80 instead of 72), even with no saboteurs at all. The old saboteurs had also been nine seconds of quiet inside waves 6, 8 and 10. With that quiet back it is 78 of 80.
+- Mixed towers win 137 of 144 matches (131 before), one kind alone 35 of 144 (39 before). Complete beginners on Easy win all 144 on the two river maps.
+- The Warden alone won Spiral in 24 of 64 matches, by 1 to 5 lives. His levels 3 to 5 do 8% less damage now: 8 of 64. Ordinary matches didn't change (62 of 64 both ways).
+
+**Found by the separate QA pass, fixed**
+- Four saboteurs at once in the last wave decided matches for weaker players (6 wins of 48, against 43 when they came in wave 5). The biggest raid now never falls in the last two waves. Some luck remains: a complete beginner on normal who ignores them won 25 of 26 matches with none in wave 10, and 7 of 19 with two. Better players win either way.
+- Phones never showed the loss before you upgrade, and during a wave the panel said 100% above a button that said 50%.
+- "13 left" gave away how many saboteurs were hiding, and the board named the wrong waves at both ends.
+
+**Left open:** fooling the Warlord still works. It costs about 60 gold, because towers are mostly level 1 in waves 3 to 5. Steeper discounts hardly change that.
+
+**Learned (concepts)**
+- *A deck instead of a die.* Rolling fresh each wave would make some matches cruel and others empty. Shuffling a fixed set keeps the surprise and makes the total fair.
+- *Side effects.* Taking something out of a wave also takes out the time it used. Measuring "without it" first showed that the dice weren't to blame.
+
+---
+
 ## 2026-12-31: The Warlord learns, saboteurs, and weather
 
 **Asked (Anthony):** ideas that make the game more challenging and fun. He picked these three, with weather as a choice before each match. The ideas from Kingdom Rush are on hold.

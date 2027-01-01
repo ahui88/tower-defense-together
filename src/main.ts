@@ -819,6 +819,8 @@ function afterTick(): void {
     } else if (event.type === "relic") {
       const { name, about } = RELICS[event.id];
       hud.toast(event.player === me ? `${name}: ${about}` : `${session?.seats[event.player]?.name ?? "Your friend"} chose the ${name}`, event.player === me ? 4 : 3);
+    } else if (event.type === "raid") {
+      hud.toast("Saboteurs are among them! Watch your towers", 3);
     } else if (event.type === "sabotage") {
       const tower = match.sim.towers.find((t) => t.id === event.tower);
       if (tower) hud.toast(`A saboteur silenced ${event.owner === me ? "your" : "your friend's"} ${TOWERS[tower.kind].name}! Click the sign to send your hero`, 3);
@@ -969,7 +971,7 @@ function updateHud(): void {
     const tower = sim.towers.find((t) => t.id === climber.tower);
     if (!tower || !sim.saboteurOn(tower.id)) return [];
     const at = toScreen(view, worldX(sim.field, towerCenter(tower.x)), 2.6, worldZ(sim.field, towerCenter(tower.y)));
-    return [{ id: tower.id, x: at.x, y: at.y, seconds: Math.ceil((SABOTAGE.climb + SABOTAGE.ticks - climber.ticks) / TICKS_PER_SECOND) }];
+    return [{ id: tower.id, x: at.x, y: at.y, seconds: Math.ceil((SABOTAGE.climb + climber.stays - climber.ticks) / TICKS_PER_SECOND) }];
   }) : []);
   hud.update(sim, me, picked, sim.towers.find((t) => t.id === selected), selected === HERO_ID, isAiming, speed, friend < 0 ? null : {
     name: session!.seats[friend]?.name ?? "Friend", gold: sim.gold[friend]!, isHere: !sim.away[friend], isReady: sim.ready[friend]!,

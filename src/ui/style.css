@@ -197,3 +197,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 @media (max-width: 560px) { .alerts i, .cover .sky-about { display: none; } .pair { column-gap: 14px; } .cover h1 { font-size: 22px; } .light { margin-top: 8px; } }
 @media (max-height: 480px) { .cover .sky-about { display: none; } #hud .forecast { margin-top: 1px; padding: 0 2px; } .forecast span { width: 15px; height: 14px; } .forecast svg { width: 12px; height: 12px; } }
 @media (max-width: 1000px), (max-height: 560px) { .tower .warn span { display: inline !important; } }
+.tower .down { color: var(--bad); font-weight: 700; }
+/* Where there's no room for the list, the button says it. */
+.tower .then { display: none; color: var(--bad); font-weight: 600; line-height: 1.2; }
+@media (max-width: 1000px), (max-height: 560px) { .tower .then { display: block; } }

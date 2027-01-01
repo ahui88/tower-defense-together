@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  BLOW_GROWTH, BOSS_SLOW_MOST, CRAFTS, GEAR, LESSON, SABOTAGE, WEATHER, WEATHER_DECK, hasFlyers, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, REACT, REACTION_IDS, RELIC, RELICS, RELIC_IDS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, maxLevel, pathOf, statsOf,
+  BLOW_GROWTH, BOSS_SLOW_MOST, CRAFTS, GEAR, LESSON, SABOTAGE, WEATHER, WEATHER_DECK, hasFlyers, BURN_BEAT, CELL, ENEMIES, FIRM_TICKS, HERO, HEROES, JUMP_KEEPS, REACT, REACTION_IDS, RELIC, RELICS, RELIC_IDS, ROAR, RULES, SHATTER_REACH, TICKS_PER_SECOND, TOWERS, WAVES, costOf, hasBoss, lengthOf, maxLevel, pathOf, statsOf,
   type Craft, type EnemyKind, type WeatherId, type HeroId, type HeroLevel, type PathId, type ReactionId, type RelicId, type TowerKind, type TowerLevel, type TowerStats,
 } from "../config/gameData";
 import { GRASS, MAPS, ROAD, ROCK, SHARED, fieldFor, type Field, type Way, type MapId } from "../config/maps";
@@ -119,8 +119,9 @@ export interface Enemy {
 export interface Climber {
   enemy: Enemy;
   tower: number;
-  /** Ticks since it left the road. */
+  /** Ticks since it left the road, and how long it stays up there if nobody comes. */
   ticks: number;
+  stays: number;
 }
 
 export interface Shot {
@@ -212,6 +213,10 @@ interface ActiveWave {
   group: number;
   sent: number;
   wait: number;
+  /** Ticks since it began, and when its saboteurs come through the gate. */
+  age: number;
+  raid: number[];
+  hasRaided: boolean;
   /** Not yet dead or through, including those still to come. */
   left: number;
   /** Per player, whether this wave comes through their gate. */
@@ -245,6 +250,8 @@ export type SimEvent =
   | { type: "relic"; player: number; id: RelicId }
   /** A reaction explodes, with the Alchemist's stone. */
   | { type: "blast"; x: number; y: number }
+  /** The first saboteur of a wave came through the gate. */
+  | { type: "raid" }
   /** A saboteur is up and keeps the tower from shooting. */
   | { type: "sabotage"; tower: number; owner: number }
   /** And is off again. `isThrown`: a hero did it. */
@@ -291,13 +298,15 @@ export class Sim {
   private isStillWatching = false;
   /** The weather of every wave, the first one first. All clear without weather. */
   readonly forecast: readonly WeatherId[];
+  /** How many saboteurs each wave brings per gate, from the first that can. A secret until they come. */
+  private readonly raids: readonly number[];
   /** How often each reaction happened, for the end of the match. */
   readonly reactions: Record<ReactionId, number> = { current: 0, icebreaker: 0, wildfire: 0, flaming: 0 };
   /** Per player: the relics they have, those they can choose from now, and how many choices wait after that. */
   readonly relics: RelicId[][];
   readonly offers: RelicId[][];
   private readonly owed: number[];
-  /** The state of the dice. Only offers roll them. */
+  /** The state of the dice. Every roll moves them on. */
   private luck: number;
   /** One per player, in their order. */
   readonly heroes: Hero[];
@@ -334,6 +343,7 @@ export class Sim {
     this.owed = this.gold.map(() => 0);
     this.luck = (setup.seed ?? 0) >>> 0;
     this.forecast = this.drawWeather(setup.weather === true);
+    this.raids = this.dealRaids();
     this.ready = this.gold.map(() => false);
     this.taken = new Uint8Array(field.ground.length);
     this.blocked = field.ground.map((g) => (g === ROCK || (field.isFixed && g !== ROAD) ? 1 : 0));
@@ -349,6 +359,22 @@ export class Sim {
         down: 0, wait: 0, blows: 0, aim: 0, isSent: false, recharge: 0, post: home, home, errand: 0, leftPost: null, wayToPost: null, wayRound: null,
       };
     });
+  }
+
+  private shuffle<T>(all: readonly T[]): T[] {
+    const left = [...all];
+    return all.map(() => left.splice(this.roll(left.length), 1)[0]!);
+  }
+
+  private dealRaids(): number[] {
+    const raids = this.shuffle(SABOTAGE.deck);
+    const early = raids.length - SABOTAGE.calm;
+    const at = raids.indexOf(Math.max(...raids));
+    if (at >= early) {
+      const to = this.roll(early);
+      [raids[at], raids[to]] = [raids[to]!, raids[at]!];
+    }
+    return raids;
   }
 
   private drawWeather(isOn: boolean): WeatherId[] {
@@ -569,13 +595,18 @@ export class Sim {
   whyNotCall(player: number): Refusal | null {
     if (this.isOver) return "over";
     if (this.wave >= RULES.waves) return "lastWave";
-    if (this.active.some((w) => w.group < WAVES[w.wave - 1]!.length)) return "spawning";
+    if (this.active.some((w) => w.group < WAVES[w.wave - 1]!.length || w.raid.length > 0)) return "spawning";
     return this.ready[player] ? "voted" : null;
   }
 
+  /** Percent of the gold in it that a tower is still worth right now. */
+  resaleOf(tower: Tower, level = tower.level): number {
+    const worth = RULES.resale[Math.min(level, RULES.resale.length) - 1]!;
+    return this.isBetweenWaves ? worth : Math.trunc((worth * RULES.refundDuringWave) / 100);
+  }
+
   refundFor(tower: Tower): number {
-    const percent = this.isBetweenWaves ? RULES.refundBetweenWaves : RULES.refundDuringWave;
-    return Math.trunc((tower.spent * percent) / 100);
+    return Math.trunc((tower.spent * this.resaleOf(tower)) / 100);
   }
 
   /** The gold for calling the next wave right now. */
@@ -806,8 +837,12 @@ export class Sim {
     this.payEveryone(bonus);
     // Nobody should lose because a friend had to go: the gate of someone who is away stays shut.
     const open = this.away.map((isAway) => !isAway || !this.away.includes(false));
-    const left = WAVES[this.wave - 1]!.reduce((sum, g) => sum + g.count, 0) * open.filter(Boolean).length;
-    this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, left, open });
+    const groups = WAVES[this.wave - 1]!;
+    // Somewhere in the crowd, never first and never long after the last.
+    const length = groups.reduce((sum, g) => sum + lengthOf(g), 0);
+    const raid = Array.from({ length: this.raids[this.wave - SABOTAGE.from] ?? 0 }, () => Math.trunc(length / 10) + this.roll(Math.trunc((length * 9) / 10))).sort((a, b) => a - b);
+    const left = (groups.reduce((sum, g) => sum + g.count, 0) + raid.length) * open.filter(Boolean).length;
+    this.active.push({ wave: this.wave, group: 0, sent: 0, wait: 0, age: 0, raid, hasRaided: false, left, open });
     this.events.push({ type: "waveStart", wave: this.wave, bonus });
   }
 
@@ -825,6 +860,13 @@ export class Sim {
 
   private sendEnemies(): void {
     for (const active of this.active) {
+      active.age += 1;
+      while (active.raid.length > 0 && active.raid[0]! <= active.age) {
+        active.raid.shift();
+        if (!active.hasRaided) this.events.push({ type: "raid" });
+        active.hasRaided = true;
+        for (let lane = 0; lane < this.players; lane++) if (active.open[lane]) this.spawn("saboteur", active.wave, lane);
+      }
       const groups = WAVES[active.wave - 1]!;
       const group = groups[active.group];
       if (!group) continue;
@@ -836,6 +878,7 @@ export class Sim {
       active.sent += 1;
       active.wait = group.gap - 1;
       if (active.sent >= group.count) {
+        active.wait += group.lull ?? 0;
         active.group += 1;
         active.sent = 0;
       }
@@ -939,12 +982,12 @@ export class Sim {
     return false;
   }
 
-  /** Saboteurs go for the best tower near their road, climb it, and come down by themselves or head first. */
+  /** Saboteurs go for a tower near their road, climb it, and come down by themselves or head first. */
   private sabotage(): void {
     for (const enemy of [...this.enemies]) {
       if (enemy.kind !== "saboteur" || enemy.hasClimbed || enemy.held > 0 || enemy.frozen > 0 || enemy.stunned > 0) continue;
       let goal = this.towers.find((t) => t.id === enemy.goal);
-      if (!goal && this.tick % 10 === 0) goal = this.bestTowerFor(enemy);
+      if (!goal && this.tick % 10 === 0) goal = this.pickTowerFor(enemy);
       enemy.goal = goal?.id ?? 0;
       if (!goal || !isWithin(enemy.x - towerCenter(goal.x), enemy.y - towerCenter(goal.y), SABOTAGE.reach)) continue;
       enemy.hasClimbed = true;
@@ -953,7 +996,7 @@ export class Sim {
       for (const shot of this.shots) if (shot.target === enemy.id) shot.target = 0;
       this.enemies = this.enemies.filter((e) => e !== enemy);
       this.enemyById.delete(enemy.id);
-      this.climbers.push({ enemy, tower: goal.id, ticks: 0 });
+      this.climbers.push({ enemy, tower: goal.id, ticks: 0, stays: SABOTAGE.least + this.roll(SABOTAGE.most - SABOTAGE.least + 1) });
     }
     for (const climber of [...this.climbers]) {
       const tower = this.towers.find((t) => t.id === climber.tower);
@@ -966,7 +1009,7 @@ export class Sim {
       if (climber.ticks === SABOTAGE.climb) this.events.push({ type: "sabotage", tower: tower.id, owner: tower.owner });
       const [x, y] = [towerCenter(tower.x), towerCenter(tower.y)];
       if (this.heroes.some((h) => h.down === 0 && isWithin(h.x - x, h.y - y, SABOTAGE.help))) this.comeDown(climber, true);
-      else if (climber.ticks >= SABOTAGE.climb + SABOTAGE.ticks) this.comeDown(climber, false);
+      else if (climber.ticks >= SABOTAGE.climb + climber.stays) this.comeDown(climber, false);
     }
   }
 
@@ -983,8 +1026,8 @@ export class Sim {
     }
   }
 
-  /** The one with the most gold in it, among those still ahead that no other saboteur is after. */
-  private bestTowerFor(enemy: Enemy): Tower | undefined {
+  /** One of those still ahead that no other saboteur is after. The more gold is in a tower, the more likely it is the one. */
+  private pickTowerFor(enemy: Enemy): Tower | undefined {
     const taken = new Set([...this.enemies.filter((e) => e !== enemy).map((e) => e.goal), ...this.climbers.map((c) => c.tower)]);
     const left = this.wayLeft(enemy);
     const { field } = this;
@@ -992,7 +1035,9 @@ export class Sim {
     const ahead = this.routeSpots(enemy.lane).filter((spot, i, all) => (walk ? (all.length - 1 - i) * CELL <= left : this.distance[this.cellOf(spot)]! <= this.distance[enemy.to]!));
     const near = this.towers.filter((t) => t.kind !== "wall" && !taken.has(t.id)
       && ahead.some((spot) => isWithin(spot.x - towerCenter(t.x), spot.y - towerCenter(t.y), SABOTAGE.reach - CELL / 5)));
-    return near.reduce<Tower | undefined>((best, t) => (!best || t.spent > best.spent ? t : best), undefined);
+    if (near.length === 0) return undefined;
+    let dice = this.roll(near.reduce((sum, t) => sum + t.spent, 0));
+    return near.find((t) => (dice -= t.spent) < 0);
   }
 
   /** Back on the road, where it left it. */
@@ -1464,9 +1509,9 @@ export class Sim {
     return hero.wayToPost[this.cellOf(enemy)]! * (CELL / 10) <= HERO.detour;
   }
 
-  /** Enemies of all running waves that aren't dead or through yet, with those still to come. */
+  /** Enemies of all running waves that aren't dead or through yet, with those still to come. But not hidden saboteurs: how many there will be is a secret. */
   get enemiesLeft(): number {
-    return this.active.reduce((sum, w) => sum + w.left, 0);
+    return this.active.reduce((sum, w) => sum + w.left - w.raid.length * w.open.filter(Boolean).length, 0);
   }
 
   /** Whether a Warlord is here, or about to come through the gate. */
@@ -1658,7 +1703,8 @@ export class Sim {
     addText(this.lesson ?? "");
     add(this.isStillWatching ? 1 : 0);
     CRAFTS.forEach((craft) => add(this.seen[craft]));
-    for (const c of this.climbers) [c.tower, c.ticks].forEach(add);
+    this.raids.forEach(add);
+    for (const c of this.climbers) [c.tower, c.ticks, c.stays].forEach(add);
     for (const e of [...this.enemies, ...this.climbers.map((c) => c.enemy)]) {
       addText(e.kind);
       [e.id, e.lane, e.wave, e.health, e.from, e.to, e.leg, e.walked, e.x, e.y, e.slow, e.slowTicks, e.incoming,
@@ -1676,7 +1722,7 @@ export class Sim {
     }
     for (const r of this.rains) [r.id, r.player, r.x, r.y, r.damage, r.ticksLeft].forEach(add);
     for (const f of this.fires) [f.id, f.x, f.y, f.reach, f.burn, f.ticksLeft].forEach(add);
-    for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.left, ...w.open.map(Number)].forEach(add);
+    for (const w of this.active) [w.wave, w.group, w.sent, w.wait, w.age, ...w.raid, w.hasRaided ? 1 : 0, w.left, ...w.open.map(Number)].forEach(add);
     return hash >>> 0;
   }
 }

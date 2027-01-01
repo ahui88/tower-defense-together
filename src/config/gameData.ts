@@ -22,8 +22,9 @@ export const RULES = {
   breakTicks: seconds(20),
   /** Gold per second skipped when you call a wave early. */
   earlyGoldPerSecond: 1,
-  /** Percent of everything spent on a tower that you get back. */
-  refundBetweenWaves: 100,
+  /** Percent of everything spent on a tower that you get back, by its level. The more you put into one, the more you lose. */
+  resale: [100, 85, 70, 55],
+  /** Percent of that while a wave is running. */
   refundDuringWave: 50,
   /** Enemy health grows by this many percent per wave. */
   healthGrowth: 37,
@@ -363,14 +364,19 @@ export interface WaveGroup {
   count: number;
   /** Ticks between two of them. */
   gap: number;
+  /** Extra quiet after the last one: time to breathe, and time for the towers to finish the rest. */
+  lull?: number;
 }
+
+const breather = (group: WaveGroup): WaveGroup => ({ ...group, lull: seconds(9) });
+/** From the first of a group to the first of the next. */
+export const lengthOf = (group: WaveGroup) => group.count * group.gap + (group.lull ?? 0);
 
 const walkers = (count: number): WaveGroup => ({ kind: "walker", count, gap: seconds(0.8) });
 const runners = (count: number): WaveGroup => ({ kind: "runner", count, gap: seconds(0.5) });
 const brutes = (count: number): WaveGroup => ({ kind: "brute", count, gap: seconds(2) });
 const flyers = (count: number): WaveGroup => ({ kind: "flyer", count, gap: seconds(1.1) });
 const treasure: WaveGroup = { kind: "treasure", count: 1, gap: seconds(1) };
-const saboteurs = (count: number): WaveGroup => ({ kind: "saboteur", count, gap: seconds(3) });
 const boss: WaveGroup = { kind: "boss", count: 1, gap: seconds(3) };
 
 /** Groups arrive one after another. */
@@ -380,29 +386,37 @@ export const WAVES: WaveGroup[][] = [
   [runners(14), treasure],
   [flyers(5), walkers(10)],
   [brutes(2), boss, walkers(8)],
-  [walkers(12), saboteurs(3), walkers(10), treasure],
+  [breather(walkers(12)), walkers(10), treasure],
   [runners(14), flyers(8)],
-  [brutes(4), saboteurs(3), brutes(4), runners(8)],
+  [breather(brutes(4)), brutes(4), runners(8)],
   [walkers(18), treasure, flyers(9), brutes(5)],
-  [runners(12), walkers(20), boss, saboteurs(3), brutes(8)],
+  [runners(12), walkers(20), breather(boss), brutes(8)],
 ];
 
 const hasKind = (kind: EnemyKind) => (wave: number) => WAVES[wave - 1]?.some((g) => g.kind === kind) ?? false;
 export const hasBoss = hasKind("boss");
 export const hasFlyers = hasKind("flyer");
-export const hasSaboteurs = hasKind("saboteur");
 /** The first wave after this one that has it, or 0. */
 export const nextWith = (has: (wave: number) => boolean, after: number) => WAVES.findIndex((_, i) => i >= after && has(i + 1)) + 1;
 
 // ── Saboteurs ────────────────────────────────────────────────────────────────
 
-/** They leave the road for the best tower near it, climb it and keep it from shooting, until a hero throws them off. */
+/**
+ * They leave the road for a tower near it, climb it and keep it from shooting, until a hero throws them off.
+ * Nobody knows when they come. The dice decide, but from a deck, so every match brings the same number in all.
+ */
 export const SABOTAGE = {
+  /** The first wave they can come in, and how many per gate in each wave from then on, shuffled. */
+  from: 5,
+  deck: [0, 0, 1, 2, 2, 4],
+  /** The biggest raid never falls in this many last waves, where it would decide the match. */
+  calm: 2,
   /** How close the road has to come to a tower. */
   reach: cells(3.6),
   /** Ticks to get up there, and how long they stay if nobody comes. */
   climb: seconds(1),
-  ticks: seconds(25),
+  least: seconds(15),
+  most: seconds(35),
   /** How close to the middle of the tower a hero has to stand. */
   help: cells(2.3),
   /** Thrown off, they lose this many percent of their full health and lie stunned. */
@@ -541,9 +555,9 @@ export const HEROES: Record<HeroId, HeroData> = {
     levels: heroLevels(
       { cooldown: seconds(0.8), range: cells(0.9), damage: 15, health: 160, holds: 1, powerDamage: 20, powerTicks: seconds(2) },
       { cost: 60, damage: 34, health: 300, holds: 2, powerDamage: 40, about: "Stops two enemies at once" },
-      { cost: 100, from: 3, damage: 66, health: 520, sweepEvery: 4, powerDamage: 75, about: "Every fourth blow sweeps through everyone close" },
-      { cost: 170, from: 6, damage: 104, health: 750, holds: 3, powerDamage: 120, about: "Stops three enemies at once" },
-      { cost: 280, from: 8, damage: 160, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, powerDamage: 180, about: "If he falls, the light of the crystal strikes everyone close" },
+      { cost: 100, from: 3, damage: 61, health: 520, sweepEvery: 4, powerDamage: 69, about: "Every fourth blow sweeps through everyone close" },
+      { cost: 170, from: 6, damage: 96, health: 750, holds: 3, powerDamage: 110, about: "Stops three enemies at once" },
+      { cost: 280, from: 8, damage: 147, health: 1100, holds: 4, sweepEvery: 3, lastStand: 600, powerDamage: 166, about: "If he falls, the light of the crystal strikes everyone close" },
     ),
   },
   huntress: {
