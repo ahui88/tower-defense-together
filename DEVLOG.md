@@ -4,6 +4,23 @@ Newest entries at the top.
 
 ---
 
+## 2027-01-02: The tower menu is a scroll
+
+**Asked (Jon):** make the menu for upgrading and selling look like an old scroll, as in a picture he made.
+
+**Built**
+- A parchment sheet between two rolled ends, for every tower at every level, for walls and for your hero. On a phone it stays at the bottom.
+- Damage, range and speed stand in a row with small icons. Choices are painted cards side by side: red for fire, blue for ice, gold for lightning.
+- Prices show a coin. What a tower is worth after the next level now stands on the Sell button on every screen.
+- Nothing changed in the rules, the prices or the keys.
+
+**Measured:** for the same tower, the scroll covers about as much of the map as the old menu, and less where you choose between three.
+
+**Learned (concept)**
+- *Stretch the middle, not the edges.* The sheet grows with its words. Its torn sides and the ends of the rolls are separate drawings of a fixed width, so only the plain middle gets stretched.
+
+---
+
 ## 2027-01-02: One button moves the hero, the other lets go
 
 **Asked (Jon):** with a hero selected, both mouse buttons moved them, so it was hard to deselect them.

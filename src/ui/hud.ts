@@ -1,10 +1,12 @@
 // HUD: the numbers, buttons and messages on top of the game.
 
 import "./style.css";
+import "./scroll/scroll.css";
 import splashLogo from "./splash-logo.webp";
 import { MAPS, MAP_IDS, ROAD, ROCK, fieldFor, type MapId } from "../config/maps";
 import { BURN_BEAT, ENEMIES, GEAR, LESSON, SABOTAGE, WEATHERS, HERO, HEROES, HERO_IDS, REACTIONS, REACTION_IDS, RELICS, RELIC_IDS, RULES, TICKS_PER_SECOND, TOWERS, TOWER_KINDS, WAVES, costOf, hasBoss, hasFlyers, maxLevel, nextWith, pathOf, type EnemyKind, type HeroId, type HeroLevel, type PathId, type ReactionData, type RelicId, type TowerKind, type TowerPath } from "../config/gameData";
 import { MOODS, MOOD_IDS, type MoodId } from "../view/moods";
+import { COIN, choiceIcon, factIcon, type FactIcon } from "./towerIcons";
 import { weatherIcon } from "./weatherIcons";
 import { relicIcon } from "./relicIcons";
 import { showCode, type RefusalReason, type Seat } from "../net/protocol";
@@ -89,6 +91,13 @@ export const REFUSALS: Record<Refusal, string> = {
   recharging: "The power isn't ready yet",
   noWave: "Save it for the wave",
 };
+
+// The pieces of the scroll that opens when you pick a tower, a wall or your hero.
+const fact = (icon: FactIcon, title: string, value: string | number) => `<div>${factIcon(icon)}<dt>${title}</dt><dd>${value}</dd></div>`;
+const price = (gold: number, sign = "") => `<span class="cost">${COIN}${sign}${gold}</span>`;
+const choiceCard = (does: string, id: TowerKind | PathId, name: string, key: string, about: string, gold: number) => `
+      <button class="choice" data-tint="${id}" ${does}>
+        ${choiceIcon(id)}<b>${name} <kbd class="mouse-only">${key}</kbd></b><small>${about}</small>${price(gold)}</button>`;
 
 export class Hud {
   private readonly root: HTMLElement;
@@ -517,25 +526,25 @@ export class Hud {
     if (key === this.shownTower) return shot ? undefined : this.set(".tower .health", wounds);
     this.shownTower = key;
     this.shownLevel = "";
-    const row = (title: string, of: (stats: HeroLevel) => number, unit = "") => {
+    const row = (icon: FactIcon, title: string, of: (stats: HeroLevel) => number, unit = "") => {
       const [value, then] = [of(now), next && of(next)];
-      return !value && !then ? "" : `<dt>${title}</dt><dd>${title === "Health" ? `<span class="health">${wounds}</span>` : ""}${value}${unit}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}${unit}</span>`}</dd>`;
+      return !value && !then ? "" : fact(icon, title, `${title === "Health" ? `<span class="health">${wounds}</span>` : ""}${value}${unit}${then === undefined || then === value ? "" : ` <span class="up">→ ${then}${unit}</span>`}`);
     };
     const box = this.find(".tower");
     box.innerHTML = `
-      <h2><span>${name} · level ${level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      <h2><span>${name} <small>Level ${level}</small></span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <p class="about">${job}. Pick a spot on the map to guard.</p>
       <dl>
-        ${row("Health", (l) => l.health)}
-        ${row(now.arrows > 1 ? `Damage, ${now.arrows} arrows` : "Damage", (l) => l.damage)}
-        ${row("Stops at once", (l) => l.holds)}
-        ${shot ? row("Range", (l) => l.range / 1000) : ""}
-        ${row("Slows up to", (l) => l.slowMax, "%")}
-        ${row("Freezes for", (l) => l.freezeTicks / TICKS_PER_SECOND, " s")}
-        ${row("Towers faster", (l) => l.faster, "%")}
+        ${row("heart", "Health", (l) => l.health)}
+        ${row("damage", now.arrows > 1 ? `Damage, ${now.arrows} arrows` : "Damage", (l) => l.damage)}
+        ${row("shield", "Stops at once", (l) => l.holds)}
+        ${shot ? row("range", "Range", (l) => l.range / 1000) : ""}
+        ${row("slow", "Slows up to", (l) => l.slowMax, "%")}
+        ${row("slow", "Freezes for", (l) => l.freezeTicks / TICKS_PER_SECOND, " s")}
+        ${row("faster", "Towers faster", (l) => l.faster, "%")}
       </dl>
       <p class="about"><b>${power.name}</b> ${power.about}.</p>
-      <button class="path" data-do="train" ${canPay ? "" : "disabled"}><span>${next ? `Train <kbd class="mouse-only">T</kbd><small>${next.about}</small>` : "Fully trained"}</span><span>${!next ? "" : isEarly ? `from wave ${next.from}` : `−${next.cost}`}</span></button>`;
+      <button class="path" data-do="train" ${canPay ? "" : "disabled"}><span>${next ? `Train <kbd class="mouse-only">T</kbd><small>${next.about}</small>` : "Fully trained"}</span><span>${!next ? "" : isEarly ? `from wave ${next.from}` : price(next.cost)}</span></button>`;
     box.hidden = false;
   }
 
@@ -575,31 +584,31 @@ export class Hud {
     const damage = now.arrows > 1 ? `${now.arrows} × ${now.damage}` : step(now.damage, next?.damage);
     const option = (path: TowerPath, key: string) => {
       const first = path.levels[0]!;
-      return `
-      <button class="path" data-do="upgrade" data-path="${path.id}" ${canPay ? "" : "disabled"}>
-        <span><b>${path.name}</b> <kbd class="mouse-only">${key}</kbd><small>${first.arrows > 1 ? `${first.arrows} × ` : ""}${first.damage} damage. ${first.about}</small></span><span>−${sim.upgradePrice(tower, path.id)}</span></button>`;
+      return choiceCard(`data-do="upgrade" data-path="${path.id}" ${canPay ? "" : "disabled"}`, path.id, path.name, key,
+        `${first.arrows > 1 ? `${first.arrows} × ` : ""}${first.damage} damage. ${first.about}`, sim.upgradePrice(tower, path.id));
     };
-    const upgrades = choice ? data.paths.map((path, i) => option(path, PATH_KEYS[i]!)).join("")
-      : `<button class="path" data-do="upgrade" ${isMax || !canPay ? "disabled" : ""}><span>${isMax ? "Fully upgraded" : `Upgrade <kbd class="mouse-only">U</kbd>${next?.about ? `<small>${next.about}</small>` : ""}`}</span><span>${isMax ? "" : `−${cost}`}</span></button>`;
+    const upgrades = choice ? `<div class="choices">${data.paths.map((path, i) => option(path, PATH_KEYS[i]!)).join("")}</div>`
+      : isMax ? `<p class="full">Fully upgraded</p>`
+      : `<button class="path" data-do="upgrade" data-tint="${tower.path ?? tower.kind}" ${canPay ? "" : "disabled"}><span>Upgrade <kbd class="mouse-only">U</kbd>${next?.about ? `<small>${next.about}</small>` : ""}</span><span>${price(cost)}</span></button>`;
+    const name = tower.kind === "mage" && tower.path ? `${pathOf(tower.kind, tower.path)!.name} mage` : pathOf(tower.kind, tower.path)?.name ?? data.name;
     box.innerHTML = `
-      <h2><span>${tower.kind === "mage" && tower.path ? `${pathOf(tower.kind, tower.path)!.name} mage` : pathOf(tower.kind, tower.path)?.name ?? data.name} · level ${tower.level}</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
+      <h2><span>${name} <small>Level ${tower.level}</small></span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
       <dl>
-        <dt>Damage</dt><dd>${damage}</dd>
-        ${now.burn ? `<dt>Burn damage</dt><dd>${step(perBurn(now), next ? perBurn(next) : undefined)}</dd>` : ""}
-        ${now.slow ? `<dt>Slows up to</dt><dd>${step(now.slowMax, next?.slowMax, "%")}</dd>` : ""}
-        ${now.freezeTicks ? `<dt>Freezes for</dt><dd>${now.freezeTicks / TICKS_PER_SECOND} s</dd>` : ""}
-        ${now.shatter ? `<dt>Burst</dt><dd>${now.shatter}</dd>` : ""}
-        ${now.jumps ? `<dt>Jumps</dt><dd>${step(now.jumps, next?.jumps)}</dd>` : ""}
-        ${now.greatEvery ? `<dt>${now.groundTicks ? "Meteor" : "Great strike"}</dt><dd>${now.greatDamage}</dd>` : ""}
-        <dt>Range</dt><dd>${now.range / 1000}</dd>
-        <dt>Every</dt><dd>${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")} s</dd>
-        ${isMine && !isMax ? `<dt>Sells for</dt><dd>${worth}% <span class="down">→ ${then}%</span></dd>` : ""}
+        ${fact("damage", "Damage", damage)}
+        ${fact("range", "Range", now.range / 1000)}
+        ${fact("every", "Every", `${(now.cooldown / TICKS_PER_SECOND).toFixed(2).replace(/0$/, "")}&nbsp;s`)}
+        ${now.burn ? fact("burn", "Burn damage", step(perBurn(now), next ? perBurn(next) : undefined)) : ""}
+        ${now.slow ? fact("slow", "Slows up to", step(now.slowMax, next?.slowMax, "%")) : ""}
+        ${now.freezeTicks ? fact("slow", "Freezes for", `${now.freezeTicks / TICKS_PER_SECOND}&nbsp;s`) : ""}
+        ${now.shatter ? fact("burst", "Burst", now.shatter) : ""}
+        ${now.jumps ? fact("jumps", "Jumps", step(now.jumps, next?.jumps)) : ""}
+        ${now.greatEvery ? fact("great", now.groundTicks ? "Meteor" : "Great strike", now.greatDamage) : ""}
       </dl>
       ${sim.lesson && sim.lesson === craftOfTower(tower) ? `<p class="reacts warn"><b>Wave ${LESSON.strikes}${sim.isLessonFinal ? "" : ", so far"}: ${GEAR[sim.lesson].name}</b> <span>${GEAR[sim.lesson].about}</span></p>` : ""}
       ${reactionsOf(tower).map(([other, { name, about }]) => `<p class="reacts"><b>With ${other}: ${name}</b> <span>${about}</span></p>`).join("")}
       ${sim.relics[tower.owner]!.filter((id) => RELICS[id].suits.some((it) => it === tower.kind || it === tower.path)).map((id) => `<p class="reacts"><b>Relic: ${RELICS[id].name}</b> <span>${RELICS[id].about}</span></p>`).join("")}
       ${isMine ? `${choice ? `<p class="choose">Level ${tower.level + 1}: choose one</p>` : ""}${upgrades}
-      <button data-do="sell"><span>Sell for ${worth}% <kbd class="mouse-only">X</kbd>${isMax ? "" : `<small class="then">${then}% once upgraded</small>`}</span><span>+${refund}</span></button>` : `<p>Your friend's tower</p>`}`;
+      <button class="sell" data-do="sell"><span>Sell for ${worth}% <kbd class="mouse-only">X</kbd>${isMax ? "" : `<small class="then">${then}% once upgraded</small>`}</span><span>${price(refund, "+")}</span></button>` : `<p class="full">Your friend's tower</p>`}`;
     box.hidden = false;
   }
 
@@ -615,10 +624,10 @@ export class Hud {
     const box = this.find(".tower");
     box.innerHTML = `
       <h2><span>Wall</span><button class="close" data-do="close" aria-label="Close">✕</button></h2>
-      ${wall.owner !== me ? "<p>Your friend's wall</p>" : `<p class="choose">Turn it into</p>
-      ${kinds.map((kind, i) => `<button class="path" data-do="raise" data-kind="${kind}" ${sim.whyNotBuild(me, kind, wall.x, wall.y) ? "disabled" : ""}>
-        <span><b>${TOWERS[kind].name}</b> <kbd class="mouse-only">${PATH_KEYS[i]}</kbd><small>${TOWERS[kind].job}</small></span><span>−${sim.priceOf(me, kind, wall.x, wall.y)}</span></button>`).join("")}
-      <button data-do="sell"><span>Sell for ${sim.resaleOf(wall)}% <kbd class="mouse-only">X</kbd></span><span>+${refund}</span></button>`}`;
+      ${wall.owner !== me ? `<p class="full">Your friend's wall</p>` : `<p class="choose">Turn it into</p>
+      <div class="choices">${kinds.map((kind, i) => choiceCard(`data-do="raise" data-kind="${kind}" ${sim.whyNotBuild(me, kind, wall.x, wall.y) ? "disabled" : ""}`,
+        kind, TOWERS[kind].name, PATH_KEYS[i]!, TOWERS[kind].job, sim.priceOf(me, kind, wall.x, wall.y))).join("")}</div>
+      <button class="sell" data-do="sell"><span>Sell for ${sim.resaleOf(wall)}% <kbd class="mouse-only">X</kbd></span><span>${price(refund, "+")}</span></button>`}`;
     box.hidden = false;
   }
 

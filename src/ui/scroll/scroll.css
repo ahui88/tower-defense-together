@@ -1,0 +1,81 @@
+/* THE SCROLL: what opens when you pick a tower, a wall or your hero. All drawn by us, in the SVGs beside this file. */
+.tower {
+  --ink: #3b2413; --go: #2d6318; --bad: #a3201c; --line: #b99562; --roll: 17px;
+  position: absolute; right: 10px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 252px; z-index: 1; pointer-events: auto;
+  padding: calc(var(--roll) + 4px) 18px calc(var(--roll) + 5px); border: 0; border-radius: 0; box-shadow: none; color: var(--ink);
+  font-family: "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", serif;
+  /* A shade where the sheet leaves the rolls, two torn sides, and the sheet between them. */
+  background: linear-gradient(rgba(122, 80, 38, .42), transparent) 50% var(--roll) / calc(100% - 18px) 12px no-repeat,
+    linear-gradient(transparent, rgba(122, 80, 38, .25)) 50% calc(100% - var(--roll)) / calc(100% - 18px) 9px no-repeat,
+    url(./side-left.svg) 7px 50% / 14px calc(100% - var(--roll)) no-repeat, url(./side-right.svg) calc(100% - 7px) 50% / 14px calc(100% - var(--roll)) no-repeat,
+    url(./sheet.svg) center / calc(100% - 41px) calc(100% - var(--roll)) no-repeat;
+  filter: drop-shadow(0 3px 3px rgba(43, 34, 51, .4));
+}
+/* The rolled ends, above and below the sheet. */
+.tower::before, .tower::after {
+  content: ""; position: absolute; left: 0; right: 0; height: var(--roll); pointer-events: none;
+  background: url(./roll-left.svg) left / auto 100% no-repeat, url(./roll-right.svg) right / auto 100% no-repeat, url(./roll-mid.svg) center / calc(100% - 2.5 * var(--roll)) 100% no-repeat;
+}
+.tower::before { top: 0; } .tower::after { bottom: 0; }
+
+.tower h2 { margin: 0; padding: 0 22px; font-size: 20px; line-height: 1.05; text-align: center; }
+.tower h2 small { display: block; font-size: 14px; font-weight: 600; }
+#hud .tower .close { position: absolute; right: 12px; top: calc(var(--roll) + 1px); width: 32px; height: 32px; padding: 0; border: 0; background: none; font-size: 16px; line-height: 1; }
+
+/* What it does, between two lines of ink. */
+.tower dl { --rule: linear-gradient(90deg, transparent, #a87b45 15%, #a87b45 85%, transparent); margin: 4px 0 5px; padding: 5px 0; display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: space-between; gap: 4px 5px; background: var(--rule) top / 100% 1px no-repeat, var(--rule) bottom / 100% 1px no-repeat; }
+.tower dl > div { display: grid; grid-template-columns: 18px auto; column-gap: 4px; align-items: center; align-content: start; justify-content: start; }
+.tower dl svg { grid-row: span 2; width: 18px; height: 18px; }
+.tower dt { font-size: 12px; line-height: 1.1; } .tower dd { margin: 0; font-size: 15px; line-height: 1.15; font-weight: 700; font-variant-numeric: lining-nums; }
+.tower .up { color: var(--go); white-space: nowrap; } .tower .warn b { color: var(--bad); } .tower .then { color: #7a130f; }
+
+.tower .about, .tower .reacts { margin: 0 0 4px; font-size: 12.5px; line-height: 1.2; }
+.tower .choose { margin: 0 0 4px; font-weight: 700; font-size: 14px; text-align: center; }
+.tower .full { margin: 0; align-self: center; font-weight: 700; text-align: center; }
+
+/* Painted cards: a light line inside the edge, and the paint worn off in places. */
+#hud .tower button:not(.close) {
+  --paint: #d8bd85; position: relative; width: 100%; padding: 6px 10px; border: 0; border-radius: 7px; font-weight: 700; font-size: 15px; line-height: 1.2;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left;
+  background: url(./worn.svg) center / 100% 100% no-repeat, radial-gradient(rgba(255, 246, 220, .28), rgba(70, 35, 10, .1)) var(--paint);
+  box-shadow: inset 0 0 0 1px rgba(70, 35, 10, .35), inset 0 0 0 3px var(--paint), inset 0 0 0 4px rgba(255, 246, 220, .65);
+}
+#hud .tower button[data-tint=fire] { --paint: #e2856a; } #hud .tower button[data-tint=ice] { --paint: #8dbbdb; } #hud .tower button[data-tint=storm] { --paint: #e6b24a; }
+#hud .tower button[data-tint=bolt] { --paint: #a9bd78; } #hud .tower button[data-tint=pierce] { --paint: #a9bd78; } #hud .tower button[data-tint=volley] { --paint: #d9a873; }
+#hud .tower button[data-tint=cannon] { --paint: #b3ada4; } #hud .tower button[data-tint=mage] { --paint: #bda4cf; }
+#hud .tower button.sell { --paint: #e0a597; width: auto; min-width: 62%; margin: 5px auto 0; padding: 5px 10px; }
+/* Too dear for now: the paint fades, the words stay readable. */
+#hud .tower button:disabled { cursor: default; color: #6a5138; background: linear-gradient(rgba(246, 231, 199, .68), rgba(246, 231, 199, .68)) var(--paint); box-shadow: inset 0 0 0 1px rgba(70, 35, 10, .25); }
+.tower button:disabled :is(svg, kbd) { opacity: .6; }
+@media (hover: hover) { .tower button:not(.close):not(:disabled):hover { filter: brightness(1.07); } }
+.tower button small { display: block; font-weight: 500; font-size: 13px; }
+.tower button > span:last-child { white-space: nowrap; }
+.tower .cost { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 15px; font-variant-numeric: lining-nums; } .tower .coin { width: 16px; height: 16px; flex: none; }
+.tower kbd { background: rgba(255, 246, 220, .6); border-color: rgba(70, 35, 10, .35); font-size: 11px; padding: 1px 4px; }
+
+.tower .choices { display: flex; gap: 5px; }
+#hud .tower button.choice { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: flex-start; gap: 2px; padding: 8px 5px 7px; text-align: center; }
+.choice kbd { position: absolute; right: 6px; top: 7px; } .choice > svg { width: 24px; height: 24px; } .choice b { font-size: 14.5px; line-height: 1.15; }
+.tower .choice small { font-size: 12px; line-height: 1.15; } .choice .cost { margin-top: auto; }
+
+@media (max-width: 900px) { .tower { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+/* Small screens: the scroll takes the place of the cards below, so it never hides the maze. */
+@media (max-width: 1000px), (max-height: 560px) {
+  .tower { --roll: 10px; left: 50%; right: auto; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 12px)); padding: calc(var(--roll) + 1px) 15px calc(var(--roll) + 3px); display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+  .tower > * { grid-column: 1 / -1; } .tower > .path:not([data-do=train]), .tower > .full, .tower > .path ~ .sell, .tower > .full ~ .sell { grid-column: auto; }
+  .tower > .full:last-child { grid-column: 1 / -1; }
+  .tower dl, .tower .about, .tower .reacts:not(.warn) span { display: none; }
+  .tower h2 { font-size: 16px; line-height: 19px; } .tower h2 small { display: inline; margin-left: 3px; }
+  .tower .choose, .tower .reacts { margin: 0; font-size: 12.5px; }
+  #hud .tower .close { right: 9px; top: calc(var(--roll) - 4px); }
+  #hud .tower button:not(.close) { margin: 0; padding: 5px 8px; gap: 5px; font-size: 14.5px; } .tower button small { font-size: 12.5px; line-height: 1.15; }
+  #hud .tower .choices ~ .sell { justify-self: center; min-height: 34px; } .tower .choices ~ .sell .then { display: inline; margin-left: 5px; }
+  #hud .tower button.choice { padding: 6px 5px 5px; gap: 1px; } .choice > svg { width: 18px; height: 18px; }
+}
+/* With room to spare sideways, a choice lies flat: the drawing and the price stand beside the words. */
+@media (min-width: 561px) and (max-width: 1000px), (min-width: 561px) and (max-height: 560px) {
+  #hud .tower button.choice { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; align-items: center; text-align: left; padding: 5px 8px; }
+  .choice > svg, .choice .cost { grid-row: 1; } .choice .cost { grid-column: 3; margin: 0; } .choice b { grid-row: 1; } .choice small { grid-column: 1 / -1; }
+  .choice kbd { position: static; }
+  #hud .tower .choices ~ .sell { min-width: 290px; }
+}
