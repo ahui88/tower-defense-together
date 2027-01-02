@@ -4,6 +4,19 @@ Newest entries at the top.
 
 ---
 
+## 2027-01-02: Heroes go for saboteurs first
+
+**Asked (Jon):** heroes ignored a saboteur who was silencing a tower. They should go for him before anyone else.
+
+**Why they ignored him:** a saboteur on a tower leaves the list of enemies, so that towers can't shoot him. Heroes picked from the same list, and only helped if they already stood beside the tower or you sent them.
+
+**Built**
+- The Huntress and the Runekeeper shoot a saboteur on a silenced tower in range first. One hit throws him off, as standing beside the tower does, so they spend one shot on him and aim the rest elsewhere.
+- The Warden and the Captain leave a fight for him and walk back afterwards. They go no farther from their post than for any other enemy.
+- While he is still climbing, nothing changes. Your own orders still come first.
+
+---
+
 ## 2027-01-01: The Warlord looks again
 
 **Asked (Anthony):** can the Warlord roll dice too? He said yes to a secret second look.

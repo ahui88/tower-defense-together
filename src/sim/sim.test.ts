@@ -1297,9 +1297,9 @@ describe("relics", { timeout: 60_000 }, () => {
 describe("saboteurs", { timeout: 60_000 }, () => {
   /** Calls waves until a saboteur comes, with towers that are easy to tell apart. Nobody shoots, so nobody dies on the way. */
   let wave = 10;
-  function visited(map: MapId = "switchback"): { sim: Sim; best: number } {
+  function visited(map: MapId = "switchback", heroes?: HeroId[]): { sim: Sim; best: number } {
     wave = 10;
-    const sim = rich({ map, players: 1 });
+    const sim = rich({ map, players: 1, heroes });
     sim.lives = 1e9;
     sim.step([build(9, 8), build(12, 8), build(9, 12)]);
     const best = sim.towers[1]!.id;
@@ -1404,6 +1404,62 @@ describe("saboteurs", { timeout: 60_000 }, () => {
       expect(sim.events.some((e) => e.type === "freed" && e.isThrown), how).toBe(true);
       expect(climber.enemy.health).toBeLessThanOrEqual(climber.enemy.maxHealth - Math.trunc((climber.enemy.maxHealth * SABOTAGE.fall) / 100));
       expect(climber.enemy.stunned).toBeGreaterThan(0);
+    }
+  });
+
+  /** A hero at a cell beside the road, with a saboteur on the best tower and a walker right in front of them. */
+  function torn(id: HeroId, x: number, y: number) {
+    const { sim, best } = visited("switchback", [id]);
+    until(sim, () => sim.saboteurOn(best) !== undefined);
+    const climber = sim.saboteurOn(best)!;
+    const hero = sim.heroes[0]!;
+    const at = { x: x * CELL + CELL / 2, y: y * CELL + CELL / 2 };
+    Object.assign(hero, at, { lastX: at.x, lastY: at.y, post: at, wayToPost: null, isSent: false, down: 0, health: 1e6, wait: 0 });
+    const tower = sim.towers.find((t) => t.id === best)!;
+    const middle = { x: (tower.x + 1) * CELL, y: (tower.y + 1) * CELL };
+    const gap = () => Math.hypot(hero.x - middle.x, hero.y - middle.y);
+    expect(gap()).toBeGreaterThan(SABOTAGE.help); // standing there alone doesn't throw anyone off
+    const walker = { ...climber.enemy, id: 99_999, kind: "walker", ...at, health: 1e6, maxHealth: 1e6, held: 0, incoming: 0, hasClimbed: false } as Enemy;
+    sim.enemies = [walker];
+    (sim as unknown as { enemyById: Map<number, Enemy> }).enemyById.set(walker.id, walker);
+    const guard = () => (sim as unknown as { guard(hero: Hero): void }).guard(hero);
+    return { sim, best, climber, hero, at, gap, guard };
+  }
+
+  it("is the first one a bow or a staff aims at, and one hit throws him off", () => {
+    for (const id of ["huntress", "runekeeper"] as const) {
+      const { sim, best, climber, hero, guard } = torn(id, 12, 12);
+      guard();
+      expect(hero.aim, id).toBe(climber.enemy.id);
+      expect(sim.shots.map((s) => s.target), id).toEqual([climber.enemy.id]);
+      // One is enough: the next goes to someone else.
+      hero.wait = 0;
+      guard();
+      expect(sim.shots.map((s) => s.target), id).toEqual([climber.enemy.id, 99_999]);
+      const inside = sim as unknown as { landShots(): void };
+      for (let i = 0; i < 40; i++) inside.landShots();
+      expect(sim.saboteurOn(best), id).toBeUndefined();
+      expect(sim.events.some((e) => e.type === "freed" && e.isThrown), id).toBe(true);
+      expect(climber.enemy.incoming, id).toBe(0);
+      expect(climber.enemy.stunned, id).toBeGreaterThan(0);
+    }
+  });
+
+  it("draws the Warden and the Captain away from a fight, but not too far from their post", () => {
+    for (const id of ["warden", "captain"] as const) {
+      const { sim, best, climber, hero, at, gap, guard } = torn(id, 12, 12);
+      const before = gap();
+      guard();
+      expect(hero.aim, id).toBe(climber.enemy.id);
+      expect(gap(), id).toBeLessThan(before);
+      until(sim, () => sim.saboteurOn(best) === undefined);
+      expect(climber.ticks, id).toBeLessThan(SABOTAGE.climb + SABOTAGE.least); // thrown off, not bored
+      sim.enemies = [];
+      until(sim, () => hero.x === at.x && hero.y === at.y);
+
+      const far = torn(id, 12, 18);
+      far.guard();
+      expect(far.hero.aim, id).toBe(99_999);
     }
   });
 

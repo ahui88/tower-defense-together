@@ -440,15 +440,21 @@ export class Sim {
   /** The closest cell from which a player's hero can throw someone off a tower. */
   spotBeside(player: number, tower: Tower): { x: number; y: number } | null {
     const hero = this.heroes[player]!;
+    return this.bestBeside(tower, (x, y) => (x - hero.x) ** 2 + (y - hero.y) ** 2);
+  }
+
+  /** Of the cells beside a tower where a hero can stand, the one whose middle costs the least. */
+  private bestBeside(tower: Tower, costOfSpot: (x: number, y: number) => number): { x: number; y: number } | null {
     const [middleX, middleY] = [towerCenter(tower.x), towerCenter(tower.y)];
     let best: { x: number; y: number } | null = null;
-    let nearest = UNREACHABLE;
+    let least = UNREACHABLE;
     for (let y = tower.y - 2; y <= tower.y + 3; y++) {
       for (let x = tower.x - 2; x <= tower.x + 3; x++) {
         const [cx, cy] = [x * CELL + CELL / 2, y * CELL + CELL / 2];
-        const gap = (cx - hero.x) ** 2 + (cy - hero.y) ** 2;
-        if (gap >= nearest || !isWithin(cx - middleX, cy - middleY, SABOTAGE.help) || this.whyNotMove(x, y)) continue;
-        nearest = gap;
+        if (!isWithin(cx - middleX, cy - middleY, SABOTAGE.help) || this.whyNotMove(x, y)) continue;
+        const cost = costOfSpot(cx, cy);
+        if (cost >= least) continue;
+        least = cost;
         best = { x, y };
       }
     }
@@ -1117,6 +1123,12 @@ export class Sim {
     // What was announced when it was fired. Relics come on top when it lands.
     const target = this.enemyById.get(shot.target);
     if (target) target.incoming -= damageOf(shot);
+    // Only heroes aim at someone on a tower. The hit throws them off, as if the hero stood beside it.
+    const climber = this.climbers.find((c) => c.enemy.id === shot.target);
+    if (climber) {
+      climber.enemy.incoming -= damageOf(shot);
+      this.comeDown(climber, true);
+    }
     const damage = isGreat ? stats.greatDamage : stats.damage;
     const before = this.events.length;
 
@@ -1446,6 +1458,13 @@ export class Sim {
       return;
     }
     if (HEROES[hero.id].shot) return this.shootFrom(hero, stats, canWalk);
+    // A silenced tower comes before any fight. Once they stand beside it, `sabotage` throws the saboteur off.
+    const rescue = this.rescueFor(hero);
+    if (rescue) {
+      hero.aim = rescue.climber.enemy.id;
+      if (canWalk) this.walk(hero, rescue.spot);
+      return;
+    }
     const coming = this.enemies.filter((e) => this.isTheirsToMeet(hero, e))
       .sort((a, b) => this.wayLeft(a) - this.wayLeft(b) || a.id - b.id);
     const near = coming.filter((e) => isWithin(e.x - hero.x, e.y - hero.y, stats.range));
@@ -1476,19 +1495,48 @@ export class Sim {
     for (const enemy of struck) this.hurt(enemy, stats.damage);
   }
 
-  /** A bow or a staff reaches those who fly, too. */
+  /** The silenced tower a hero can reach on foot without going farther from their post than for a fight. */
+  private rescueFor(hero: Hero): { climber: Climber; spot: Point } | null {
+    const { post } = hero;
+    for (const climber of this.climbers) {
+      const tower = this.towers.find((t) => t.id === climber.tower);
+      if (!tower || !this.saboteurOn(tower.id)) continue;
+      const way = (hero.wayToPost ??= measureDistances(this.field, this.walls, [this.cellOf(post)]));
+      // Measured from the post, so they don't change their mind on the way.
+      const cell = this.bestBeside(tower, (x, y) => {
+        const far = way[this.cellOf({ x, y })]!;
+        return isWithin(x - post.x, y - post.y, HERO.guards) && far * (CELL / 10) <= HERO.detour ? far : UNREACHABLE;
+      });
+      if (cell) return { climber, spot: { x: cell.x * CELL + CELL / 2, y: cell.y * CELL + CELL / 2 } };
+    }
+    return null;
+  }
+
+  /** The saboteurs on silenced towers in range that no shot is on its way to yet: one is enough to throw them off. */
+  private climbersInRange({ x, y }: Point, range: number): { enemy: Enemy; at: Point }[] {
+    return this.climbers.flatMap(({ enemy, tower: id }) => {
+      const tower = this.towers.find((t) => t.id === id);
+      if (!tower || !this.saboteurOn(id) || enemy.incoming > 0) return [];
+      const at = { x: towerCenter(tower.x), y: towerCenter(tower.y) };
+      return isWithin(at.x - x, at.y - y, range) ? [{ enemy, at }] : [];
+    });
+  }
+
+  /** A bow or a staff reaches those who fly, too, and saboteurs on a tower before anyone else. */
   private shootFrom(hero: Hero, stats: HeroLevel, canWalk: boolean): void {
     if (canWalk && (hero.x !== hero.post.x || hero.y !== hero.post.y)) {
       hero.aim = 0;
       return this.walk(hero, hero.post);
     }
     if (hero.wait > 0) return;
-    const targets = this.chooseTargets(hero.x, hero.y, this.slowing(stats, hero.player));
-    hero.aim = targets[0]?.id ?? 0;
+    const up = this.climbersInRange(hero, stats.range).slice(0, stats.arrows);
+    const others = this.chooseTargets(hero.x, hero.y, this.slowing(stats, hero.player)).slice(0, stats.arrows - up.length);
+    const targets = [...up, ...others.map((enemy) => ({ enemy, at: enemy }))];
+    hero.aim = targets[0]?.enemy.id ?? 0;
     if (targets.length === 0) return;
     hero.wait = stats.cooldown;
     const { kind, path } = HEROES[hero.id].shot!;
-    for (const target of targets) this.shoot(hero.x, hero.y, { kind, level: hero.level, path, isGreat: false, hero: hero.id, owner: hero.player }, stats, target);
+    for (const { enemy, at } of targets) this.shoot(hero.x, hero.y, { kind, level: hero.level, path, isGreat: false, hero: hero.id, owner: hero.player }, stats, enemy, at);
   }
 
   /** How long a player's power takes to come back. */
@@ -1625,13 +1673,13 @@ export class Sim {
     }
   }
 
-  private shoot(x: number, y: number, by: Pick<Shot, "kind" | "level" | "path" | "isGreat" | "hero" | "owner">, stats: TowerStats, target: Enemy): void {
+  private shoot(x: number, y: number, by: Pick<Shot, "kind" | "level" | "path" | "isGreat" | "hero" | "owner">, stats: TowerStats, target: Enemy, at: Point = target): void {
     // Square roots are exact enough to be the same everywhere; sines and cosines are not.
-    const reach = Math.floor(Math.sqrt((target.x - x) ** 2 + (target.y - y) ** 2));
+    const reach = Math.floor(Math.sqrt((at.x - x) ** 2 + (at.y - y) ** 2));
     const ticks = by.isGreat ? stats.greatTicks : Math.max(1, Math.ceil(reach / stats.shotSpeed));
     const shot: Shot = {
       id: this.nextId++, ...by, target: target.id,
-      fromX: x, fromY: y, toX: target.x, toY: target.y, ticks, ticksLeft: ticks,
+      fromX: x, fromY: y, toX: at.x, toY: at.y, ticks, ticksLeft: ticks,
     };
     this.shots.push(shot);
     target.incoming += damageOf(shot);

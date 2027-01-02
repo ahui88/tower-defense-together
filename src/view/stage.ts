@@ -877,11 +877,19 @@ export class Stage {
     return new Vector3(x + ox, oy, z + oz);
   }
 
+  /** The roof this saboteur is up on, if there is one. */
+  private roofUnder(sim: Sim, enemy: number): { x: number; y: number; z: number } | undefined {
+    const climber = enemy ? sim.climbers.find((c) => c.enemy.id === enemy) : undefined;
+    const tower = climber && sim.towers.find((t) => t.id === climber.tower);
+    return tower && { x: worldX(this.field, towerCenter(tower.x)), y: roofOf(tower.kind, tower.level), z: worldZ(this.field, towerCenter(tower.y)) };
+  }
+
   private drawArrow(sim: Sim, shot: Shot, t: number): void {
     const target = sim.enemy(shot.target);
+    const roof = this.roofUnder(sim, shot.target);
     const spot = target && this.enemies.spotOf(target.id);
     const isUp = target && ENEMIES[target.kind].flies;
-    const high = shot.path === "pierce" && !isUp ? this.pierceHeight : (isUp && spot ? spot.y : this.low) + (target ? this.enemies.chestOf(target.kind) : 0.2);
+    const high = roof ? roof.y + this.enemies.chestOf("saboteur") : shot.path === "pierce" && !isUp ? this.pierceHeight : (isUp && spot ? spot.y : this.low) + (target ? this.enemies.chestOf(target.kind) : 0.2);
     const at = this.arrows.drawShot(shot, t, this.startOf(sim, shot), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
     // It catches fire on the way, so not straight from the bow.
     if (at && t > 0.35 && sim.flameOn(shot)) this.spells.flame(at.x, at.y - 0.12, at.z, 0.5, shot.id);
@@ -890,7 +898,8 @@ export class Stage {
   private drawSpell(sim: Sim, shot: Shot, t: number): void {
     const target = sim.enemy(shot.target);
     const spot = target && ENEMIES[target.kind].flies ? this.enemies.spotOf(target.id) : undefined;
-    const high = (spot ? spot.y : this.low) + (shot.isGreat && !spot ? 0.2 : target ? this.enemies.chestOf(target.kind) : 0.3);
+    const roof = this.roofUnder(sim, shot.target);
+    const high = roof ? roof.y + this.enemies.chestOf("saboteur") : (spot ? spot.y : this.low) + (shot.isGreat && !spot ? 0.2 : target ? this.enemies.chestOf(target.kind) : 0.3);
     this.spells.drawShot(shot, t, this.startOf(sim, shot), new Vector3(worldX(this.field, shot.toX), high, worldZ(this.field, shot.toY)));
   }
 
@@ -979,7 +988,8 @@ export class Stage {
       const isNear = Math.hypot(x - spot.x, z - spot.z) < 1;
       const y = isNear ? spot.y + (ground - spot.y) * Math.min(1, seconds * 12) : ground;
       const enemy = sim.enemy(hero.aim);
-      const wanted = enemy ? Math.atan2(worldX(this.field, enemy.x) - x, worldZ(this.field, enemy.y) - z) : null;
+      const at = enemy ? { x: worldX(this.field, enemy.x), z: worldZ(this.field, enemy.y) } : this.roofUnder(sim, hero.aim);
+      const wanted = at ? Math.atan2(at.x - x, at.z - z) : null;
       const home = Math.atan2(worldX(this.field, hero.post.x) - coreX, worldZ(this.field, hero.post.y) - coreZ);
       if (this.hasModels) art.draw(sim, hero, x, y, z, wanted, home, seconds, this.towers.glows);
       else {
