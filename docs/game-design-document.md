@@ -292,7 +292,7 @@ One player, one lane, plain shapes. No story, no elements, no internet.
 - The first wave waits until you call it.
 - Runners first appear in wave 3, Flyers in 4, 7 and 9, Brutes in wave 5. Warlords come in 5 and 10.
 
-**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden; click him and then the ground to move him. Space calls the next wave. F goes through normal, double and triple speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
+**Controls:** 1 to 4 pick a tower; left click places it, and dragging builds a whole wall. The tower stays in your hand until you right click or press Esc. Click a tower to upgrade (U) or sell (X). T trains the Warden; click him and then the ground to move him. Only the left button moves him; the right button or Esc deselects him (Jon, 2027-01-02). Space calls the next wave. F goes through normal, double and triple speed, and P pauses. WASD or the screen edge pans, and the wheel zooms.
 
 **Done when**
 - You can play all 10 waves, and win or lose, on the live link.

@@ -638,9 +638,8 @@ canvas.addEventListener("pointerdown", (event) => {
   if (event.pointerType !== "touch") {
     mouse = { x: event.clientX, y: event.clientY, isInside: true };
     if (event.button === 2) {
-      // As in other strategy games, a right click sends whoever is selected.
+      // A right click only ever lets go: of the power, the tower in hand, or whoever is selected.
       if (isAiming) return stopAiming();
-      if (selected === HERO_ID) return moveHero(event.clientX, event.clientY, false);
       drop();
       selected = 0;
     } else if (event.button === 0) {

@@ -16,7 +16,8 @@ A co-op tower defense in the browser, in the spirit of the Warcraft III custom m
 | Upgrade or sell the tower you clicked | `U` / `X` |
 | Choose: a Mage's element at level 2, a Bolt's arrows at level 4 | `Q` / `E` / `R` |
 | Turn the wall you clicked into a Bolt, Cannon or Mage | `Q` / `E` / `R` |
-| Send your hero to guard another spot | Click them, then the ground |
+| Send your hero to guard another spot | Click them, then the ground, with the left mouse |
+| Deselect your hero or a tower | Right mouse or `Esc` |
 | Train him | `T` |
 | Call the next wave | `Space` |
 | Your hero's power: press, then pick the spot | `C` |
