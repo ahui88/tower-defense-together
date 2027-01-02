@@ -30,14 +30,6 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .call small { display: block; font-weight: 500; overflow-wrap: anywhere; line-height: 1.2; }
 .call:disabled { background: #8d9a8f !important; border-color: #78857a !important; cursor: default !important; }
 
-.tower { position: absolute; right: 10px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 232px; padding: 10px 12px; pointer-events: auto; z-index: 1; }
-.tower h2 { margin: 0 0 4px; font-size: 17px; display: flex; justify-content: space-between; }
-.tower dl { margin: 0 0 8px; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-variant-numeric: tabular-nums; }
-.tower dt { opacity: .75; } .tower dd { margin: 0; text-align: right; }
-.tower .up { color: var(--go); font-weight: 700; }
-.tower button { width: 100%; padding: 7px 9px; margin-top: 5px; border-radius: 8px; border: 2px solid var(--line); background: #f3e8cd; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
-.tower button:disabled { opacity: .55; cursor: default; }
-.tower .close { width: auto; margin: 0; padding: 0 8px; border: 0; background: none; }
 
 #hud .hero { padding: 5px 12px 7px; min-height: 42px; text-align: left; line-height: 1.2; min-width: 128px; }
 .hero small { opacity: .75; }
@@ -55,7 +47,6 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .cover .hero-about { flex-basis: 100%; margin: 2px 0 0; font-size: 13px; line-height: 1.3; min-height: 2.6em; }
 .wave .soon { color: var(--bad); font-weight: 600; opacity: 1; } .wave .soon:empty { display: none; }
 .wave.boss { border-color: #b3202e; }
-.tower .about { margin: 0 0 6px; font-size: 13px; line-height: 1.3; }
 
 .hint { position: absolute; transform: translate(-50%, 0); padding: 3px 9px; border-radius: 8px; background: rgba(43, 34, 51, .88); color: #fff; font-weight: 600; font-size: 13px; white-space: nowrap; }
 .hint.bad { background: var(--bad); }
@@ -64,7 +55,6 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 
 .float.reaction { font-size: 15px; letter-spacing: .02em; }
 .float.current, .float.icebreaker { color: #bfe9ff; } .float.wildfire, .float.flaming { color: #ffb066; }
-.tower .reacts { margin: 0 0 6px; font-size: 12.5px; line-height: 1.3; }
 
 .cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: safe center; background: rgba(43, 34, 51, .45); pointer-events: auto; padding: 14px; overflow: auto; }
 #hud .splash { width: 100%; border: 0; align-content: center; gap: min(3vh, 26px); color: #fff8e8; font-weight: 700; font-size: 18px; text-shadow: 0 2px 4px var(--ink); background: radial-gradient(circle, rgba(255, 226, 140, .35), rgba(43, 34, 51, .65) 70%); backdrop-filter: blur(7px); }
@@ -107,19 +97,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
   .wave { min-width: 0; padding: 4px 9px; } .wave small { font-size: 12px; }
   .card { width: auto; flex: 1; max-width: 130px; padding: 7px 9px; }
   .call { min-width: 96px; padding: 6px 10px; }
-  .tower { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
-.tower .choose { margin: 2px 0 0; font-weight: 700; }
-.tower .path { gap: 8px; text-align: left; }
-.tower .path small { display: block; font-weight: 500; opacity: .8; line-height: 1.25; margin-top: 2px; }
-/* Small screens: the tower's buttons take the place of the cards, so they never hide the maze. */
-@media (max-width: 1000px), (max-height: 560px) {
-  .tower { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 12px)); padding: 6px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; }
-  .tower h2 { grid-column: 1 / -1; font-size: 14px; margin: 0; align-items: center; } .tower dl { display: none; }
-  .tower .choose { grid-column: 1 / -1; margin: 0; font-size: 13px; }
-  .tower button { margin: 0; padding: 6px 9px; } .tower .close { padding: 0 8px; }
-}
-@media (max-width: 1000px), (max-height: 560px) { .tower .about { display: none; } .tower [data-do=train] { grid-column: 1 / -1; } }
 @media (max-width: 560px) {
   #hud .hero { min-width: 0; padding: 4px 8px 5px; font-size: 13px; }
   .top { flex-wrap: wrap; } .wave { order: 4; flex: 1 1 200px; } .tools { order: 5; } .partner:not([hidden]) ~ .tools { order: 3; margin-left: auto; } .partner:not([hidden]) ~ .wave { flex-basis: 100%; } .partner { order: 3; min-height: 0; padding: 4px 6px 4px 9px; gap: 7px; } .partner .who { max-width: 76px; }
@@ -143,9 +121,8 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 @media (max-width: 350px) { .bottom { gap: 3px; left: 5px; right: 5px; } .bottom .card { padding: 6px 5px; min-width: 0; } .bottom .card .row { font-size: 12px; } .call { min-width: 74px; padding: 6px; font-size: 13px !important; } .call small { display: none; } }
 
 @media (max-height: 480px) { .cover .hero-about { min-height: 0; margin: 0; font-size: 12px; } #hud .power { bottom: calc(72px + env(safe-area-inset-bottom)); min-height: 54px; } }
-/* A tower's buttons need the room, and its reactions only their names. */
+/* A tower's buttons need the room. */
 @media (max-width: 1000px), (max-height: 560px) {
-  .tower .reacts { grid-column: 1 / -1; margin: 0; font-size: 12.5px; } .tower .reacts span { display: none; }
   #hud:has(.tower:not([hidden]) [data-do=sell]) .power { visibility: hidden; }
 }
 
@@ -182,7 +159,6 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 #hud .forecast { display: flex; justify-content: center; gap: 2px; margin-top: 3px; padding: 1px 3px; border: 0; border-radius: 7px; background: #efe3c6; }
 .forecast span { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; line-height: 0; } .forecast svg { width: 15px; height: 15px; }
 .forecast .past { opacity: .28; } .forecast .now { background: #2f6fe0; color: #fff; }
-.tower .warn b { color: var(--bad); }
 .float.freed { color: #b9f3a8; }
 .sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .sky::before, .sky::after { content: ""; position: absolute; inset: -12%; }
@@ -196,8 +172,3 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 2px 5px; border-radius:
 .alerts i { font-style: normal; }
 @media (max-width: 560px) { .alerts i, .cover .sky-about { display: none; } .pair { column-gap: 14px; } .cover h1 { font-size: 22px; } .light { margin-top: 8px; } }
 @media (max-height: 480px) { .cover .sky-about { display: none; } #hud .forecast { margin-top: 1px; padding: 0 2px; } .forecast span { width: 15px; height: 14px; } .forecast svg { width: 12px; height: 12px; } }
-@media (max-width: 1000px), (max-height: 560px) { .tower .warn span { display: inline !important; } }
-.tower .down { color: var(--bad); font-weight: 700; }
-/* Where there's no room for the list, the button says it. */
-.tower .then { display: none; color: var(--bad); font-weight: 600; line-height: 1.2; }
-@media (max-width: 1000px), (max-height: 560px) { .tower .then { display: block; } }
