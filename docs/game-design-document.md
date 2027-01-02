@@ -213,6 +213,7 @@ _Decided 2026-12-31 (Anthony)._
   - **How long:** 15 to 35 seconds.
 - The dice come from the match itself, so both players and every replay see the same.
 - Nothing can hit him up there but a hero. Any hero who stands beside the tower throws him off: half his health gone and stunned for 2 seconds. Any hero's power on the tower does it too. A hero posted next to your best tower guards it.
+- **Heroes go for him first** (decided 2027-01-02 by Jon). Once he silences a tower, he comes before any other enemy. The Huntress and the Runekeeper shoot him if the tower is in range, and one hit throws him off. The Warden and the Captain leave their fight and walk over, but no farther from their post than they go for any enemy.
 - Rescuing is a choice, not a duty: over 320 scripted matches it saved about one life on average, most with the Huntress and on the open field. The Warden on Spiral did better staying at his post.
 - A red sign hangs over a silenced tower. Click it or press `H`: your hero goes there, throws him off and comes back to their post.
 
