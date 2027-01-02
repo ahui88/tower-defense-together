@@ -4,6 +4,17 @@ Newest entries at the top.
 
 ---
 
+## 2027-01-02: One button moves the hero, the other lets go
+
+**Asked (Jon):** with a hero selected, both mouse buttons moved them, so it was hard to deselect them.
+
+**Built**
+- The left button moves the selected hero. The right button deselects them and never moves anyone. `Esc` still deselects too.
+- Selecting works as before, and so does touch.
+- The controls in the menu say so, and `scripts/hero-test.py` checks both buttons, `Esc` and a tap.
+
+---
+
 ## 2027-01-02: Heroes go for saboteurs first
 
 **Asked (Jon):** heroes ignored a saboteur who was silencing a tower. They should go for him before anyone else.

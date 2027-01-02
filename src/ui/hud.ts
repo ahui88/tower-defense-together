@@ -113,7 +113,7 @@ export class Hud {
           <span class="gold" title="Gold">● <b></b> <small>gold</small></span>
           <span class="route" title="Steps from the gate to the core">↝ <b></b> <small>steps</small></span>
         </div>
-        <button class="hero panel" title="Your hero. Click, then click the ground to send them there"><span><b></b> <small></small></span><i><i></i></i></button>
+        <button class="hero panel" title="Your hero. Click, then click the ground to send them there. Right click to deselect"><span><b></b> <small></small></span><i><i></i></i></button>
         <div class="partner panel" hidden>
           <span class="who"></span><span class="gold">● <b></b></span>
           <button class="give" title="Give gold">Give ${GIFT}</button>
@@ -189,7 +189,7 @@ export class Hud {
             <li>When it starts to rain, or a storm grows heavier, a Warlord is next. It can't be frozen or stunned, and its roar makes the others run.</li>
             <li>After each wave you earn ${RULES.interest}% interest on the gold you kept, ${RULES.interestMost} at most. Calling a wave early earns extra gold too.</li>
           </ul>
-          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click your hero, then the ground, to move them · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train your hero · <kbd>C</kbd> their power · <kbd>H</kbd> send them to a saboteur · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
+          <p class="keys mouse-only"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> pick a tower · click to place, drag for a row · right click or <kbd>Esc</kbd> to stop · click your hero, then the ground, to move them, and right click to deselect · click a tower, then <kbd>U</kbd> upgrade (<kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> where you choose) or <kbd>X</kbd> sell · <kbd>T</kbd> train your hero · <kbd>C</kbd> their power · <kbd>H</kbd> send them to a saboteur · <kbd>Space</kbd> next wave · <kbd>F</kbd> speed · <kbd>P</kbd> pause · wheel and <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> look around</p>
           <p class="keys touch-only">Pick a tower, tap where it goes, and tap again to place it. Tap a tower to upgrade or sell. Tap your hero, then the ground, to move them. For their power, press its button, tap a spot, and tap it again. Drag to look around, pinch to zoom.</p>
         </details>
       </div></div>

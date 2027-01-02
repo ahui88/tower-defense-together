@@ -31,6 +31,39 @@ async def start(page, hero):
     await page.click('.start [data-map="switchback"]')
     await page.click('.start [data-light="day"]')
 
+# A free spot for the hero away from where they stand, well inside the screen and clear of the panels.
+SPOT = """() => { const { sim } = game, hero = sim.heroes[0], all = [];
+  for (let y = 0; y < sim.field.length; y++) for (let x = 0; x < sim.field.width; x++) {
+    const at = game.screenOf(x + 0.5, y + 0.5);
+    const far = Math.hypot(x - hero.post.x / 1000, y - hero.post.y / 1000);
+    if (far > 3 && !sim.towerAt(x, y) && !sim.whyNotMove(x, y) && document.elementFromPoint(at.x, at.y)?.tagName === 'CANVAS') all.push({ ...at, far });
+  }
+  return all.sort((a, b) => a.far - b.far)[0]; }"""
+POST = "(() => { const h = game.sim.heroes[0]; return `${h.post.x},${h.post.y}`; })()"
+
+async def check_buttons(page):
+    """The left button sends the selected hero, the right one only lets go."""
+    await start(page, "captain")
+    await page.click(".alone")
+    await page.wait_for_timeout(500)
+    for what in ("right click", "Esc"):
+        await page.click(".hero")
+        await page.wait_for_timeout(300)
+        check(f"{what}: the hero is selected first", await page.is_visible(".tower"))
+        at, post = await page.evaluate(SPOT), await page.evaluate(POST)
+        if what == "Esc": await page.keyboard.press("Escape")
+        else: await page.mouse.click(at["x"], at["y"], button="right")
+        await page.wait_for_timeout(400)
+        check(f"{what}: deselects the hero", not await page.is_visible(".tower"))
+        check(f"{what}: moves nobody", await page.evaluate(POST) == post)
+    await page.click(".hero")
+    await page.wait_for_timeout(300)
+    at, post = await page.evaluate(SPOT), await page.evaluate(POST)
+    await page.mouse.click(at["x"], at["y"])
+    await page.wait_for_timeout(400)
+    check("left click: moves the hero", await page.evaluate(POST) != post)
+    check("left click: keeps the hero selected", await page.is_visible(".tower"))
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
@@ -67,6 +100,7 @@ async def main():
             await page.wait_for_timeout(300)
             check("the panel explains the hero", "Train" in await page.inner_text(".tower"))
             await page.screenshot(path=f"{OUT}/hero-{hero}-panel.png")
+        await check_buttons(page)
         await page.reload()
         await page.wait_for_function("window.game")
         check("the choice is remembered", await page.evaluate("game.sim.heroes[0].id") == "captain")
@@ -80,6 +114,13 @@ async def main():
             await start(page, "runekeeper")
             await page.screenshot(path=f"{OUT}/hero-{name}-menu.png")
             await page.tap(".alone")
+            await page.tap(".hero")
+            await page.wait_for_timeout(300)
+            at, post = await page.evaluate(SPOT), await page.evaluate(POST)
+            await page.touchscreen.tap(at["x"], at["y"])
+            await page.wait_for_timeout(400)
+            check(f"{name}: a tap moves the hero", await page.evaluate(POST) != post)
+            check(f"{name}: and gives the tower buttons back", not await page.is_visible(".tower"))
             await page.evaluate(SCENE, "runekeeper")
             await page.tap(".power")
             at = await page.evaluate("game.screenOf(8, 12)")
